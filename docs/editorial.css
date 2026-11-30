@@ -38,3 +38,6 @@ body{margin:0}button{color:inherit}p{margin:0 0 1em}h3{margin:1em 0}img{vertical
 .dd-header{gap:22px}
 @media(max-width:1100px){.dd-header .dd-contact{display:none}.dd-header nav{gap:20px}}
 @media(max-width:600px){.dd-header{gap:14px}.dd-header .dd-brand{margin-right:auto}.dd-signin{font-size:12px!important;padding:10px 12px}.dd-menu{white-space:nowrap}}
+
+/* Purchase details remain readable beside each trial offer. */
+.drill-design .sales-terms{font-size:13px;line-height:1.65;margin-top:16px;max-width:600px;color:#56625b}.dd-productcopy small{font-size:13px;line-height:1.65;max-width:440px}.sales-start .actions{margin-top:26px}.sales-start .three-cols a{font-size:14px;font-weight:600}
