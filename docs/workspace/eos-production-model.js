@@ -101,7 +101,7 @@
   return {rows:out,duplicates};
  }
  function completionEvents(source){
-  const events=new Map(),groups=new Map(),marker='(?:end[ -]+of[ -]+hole|eoh|hole[ -]+complet(?:ed|e))';
+  const events=new Map(),groups=new Map(),marker='(?:end[ -]+of[ -]+hole|eoh|td|hole[ -]+complet(?:ed|e))';
   const positive=new RegExp('\\b'+marker+'\\b','i');
   const negative=new RegExp('\\b(?:no|not|before|until|planned|expected|target|awaiting)\\b[^.;\\n]{0,45}\\b'+marker+'\\b|\\b'+marker+'\\b\\s+(?:not|pending|tomorrow)','i');
   const order=r=>date(r.date)+'|'+(/night/i.test(text(r.shift))?'1':'0')+'|'+text(r.time_from).padStart(5,'0')+'|'+String(r.id??'').padStart(12,'0');
@@ -125,8 +125,10 @@
    if(!drilled)continue;
    const logged=rows.find(r=>order(r)>=order(drilled)&&(/_STANDBY_LOGGER_/.test(text(r.code))||/\b(?:logging|loggers?|geophysical)\b/i.test(text(r.notes)))&&!/\b(?:no|not|cancelled|planned|tomorrow)\b/i.test(text(r.notes)));
    if(!logged)continue;
+   const holePattern=text(rows[0].hole_num).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   const wholeHoleClose=new RegExp('^(?:cement(?:ing|ed)?|grout(?:ing|ed)?)\\s+(?:the\\s+)?(?:hole\\b|'+holePattern+'(?=$|[\\s.,;:()]))|^hole\\s+(?:fully\\s+)?(?:cemented|grouted)\\b','i');
    const closed=rows.find(r=>order(r)>order(logged)&&/^DEPCO_A_RIG_CEMENTING_/.test(text(r.code))&&
-    /^(?:cement(?:ing|ed)|grout(?:ing|ed))\s+(?:the\s+)?hole\b|^hole\s+(?:fully\s+)?(?:cemented|grouted)\b/i.test(text(r.notes))&&
+    wholeHoleClose.test(text(r.notes))&&
     !/\b(?:not|no|planned|tomorrow|partial|partially|casing|collar|plug|repair|lost circulation|awaiting|waiting)\b/i.test(text(r.notes)));
    if(closed)events.set(key,closed);
   }

@@ -119,6 +119,24 @@ test('DEPCO closing sequence counts the correct hole once on cementing date acro
  assert.equal(s.daily.find(d=>d.label==='2026-10-02').completedHoles,2);
  assert.equal(m.summarise(rows.slice().reverse()).completedHoles,2);
 });
+test('TD records completion once on the TD date, excluding planned or unachieved TD',()=>{
+ for(const notes of ['TD','Reached TD at 282.23m','td 282.23 m']){
+  const seq=closingSequence();
+  const td={...seq[0],notes};
+  const s=m.summarise([td,...seq.slice(1)]);
+  assert.equal(s.completedHoles,1,notes);
+  assert.equal(s.completedRows[0].date,td.date);
+ }
+ for(const notes of ['Planned TD 300m','Not at TD','TD pending','Expected TD tomorrow','Awaiting TD','TD tomorrow'])assert.equal(m.summarise([row({notes})]).completedHoles,0,notes);
+});
+test('November DR17 completion wording counts all three holes on their closing dates',()=>{
+ const rows=[['IB675','2026-11-04','Cementing hole'],['IB673C','2026-11-09','Cementing IB673C'],['IB671C','2026-11-23','Cement hole (IB671C)']].flatMap(([hole,date,notes],i)=>closingSequence(hole,'Ironbark','DR17').map((r,j)=>({...r,id:i*10+j,date,notes:j===2?notes:r.notes,time_from:['08:00','09:00','10:00'][j]})));
+ const s=m.summarise(rows);
+ assert.equal(s.completedHoles,3);
+ assert.deepEqual(s.completedRows.map(r=>[r.hole_num,r.date]),[['IB675','2026-11-04'],['IB673C','2026-11-09'],['IB671C','2026-11-23']]);
+ const seq=closingSequence('IB673C');
+ for(const notes of ['Cementing IB673C2','Cementing IB675','Cementing IB673C casing','Cementing IB673C partially','Planned cementing IB673C'])assert.equal(m.summarise([...seq.slice(0,2),{...seq[2],notes}]).completedHoles,0,notes);
+});
 test('moves, pack-up and logging do not count, and closing a previous hole cannot complete the new hole',()=>{
  const seq=closingSequence();
  for(const notes of ['Site move to next hole','Pack up rig','Stand by logger','Trip in to cement','Standby cement','Planned cementing hole','Cementing hole casing','Cementing hole partially','Cementing hole - abandoned']){
