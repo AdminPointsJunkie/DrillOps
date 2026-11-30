@@ -38,15 +38,15 @@ function eosTimeChart(s){
  return '<div class="eos-time-chart"><svg viewBox="0 0 148 148" role="img" aria-label="Displayed activity hours"><title>'+parts.map(p=>p.label+': '+productionNumber(p.hours)+' hours').join(', ')+'</title><circle cx="74" cy="74" r="54" fill="none" stroke="#edf1ed" stroke-width="17"/>'+circles+'<text x="74" y="73" text-anchor="middle" class="eos-time-total">'+productionNumber(chartHours)+'</text><text x="74" y="91" text-anchor="middle">displayed hours</text></svg><div>'+parts.map(p=>'<div class="eos-time-key"><i style="background:'+p.colour+'"></i><span>'+p.label+'</span><strong>'+productionNumber(p.hours)+' h</strong></div>').join('')+'</div></div>';
 }
 function eosStandbyNote(s){
- const parts=[s.includeNonChargeable?'Chargeable + non-chargeable standby':'Chargeable standby only'];
- if(!s.includeNonChargeable&&s.nonChargeableStandbyHours)parts.push(productionNumber(s.nonChargeableStandbyHours)+' h non-chargeable excluded');
+ const parts=[s.includeNonChargeable?'Chargeable + non-chargeable standby':'Chargeable standby + non-chargeable incident downtime'];
+ if(!s.includeNonChargeable&&s.excludedNonChargeableStandbyHours)parts.push(productionNumber(s.excludedNonChargeableStandbyHours)+' h non-chargeable excluded');
  if(s.unpaidFatigueHours)parts.push('Uncharged fatigue management excluded');
  if(s.unconfirmedStandbyRows)parts.push(s.unconfirmedStandbyRows+' entries awaiting a rate excluded ('+productionNumber(s.unconfirmedStandbyHours)+' h)');
  return parts.join(' · ');
 }
 function eosStandbyChart(s){
  const wet=s.reasons.find(r=>r.label==='Wet weather')?.hours||0;
- return '<div class="eos-standby-totals"><div><span>Wet weather</span><strong>'+productionNumber(wet)+' <small>h</small></strong></div><div><span>Other standby</span><strong>'+productionNumber(Math.max(0,s.standbyHours-wet))+' <small>h</small></strong></div></div>'+(s.includeNonChargeable?'<div class="eos-standby-legend"><span>● Chargeable</span><span>● Non-chargeable</span></div>':'')+eosBarChart(s.reasons,['chargeableHours','nonChargeableHours'],'h');
+ return '<div class="eos-standby-totals"><div><span>Wet weather</span><strong>'+productionNumber(wet)+' <small>h</small></strong></div><div><span>Other standby</span><strong>'+productionNumber(Math.max(0,s.standbyHours-wet))+' <small>h</small></strong></div></div>'+(s.reasons.some(r=>r.nonChargeableHours>0)?'<div class="eos-standby-legend"><span>● Chargeable</span><span>● Non-chargeable</span></div>':'')+eosBarChart(s.reasons,['chargeableHours','nonChargeableHours'],'h');
 }
 function eosPerformanceFigures(s){
  const rate=v=>v===null?'—':productionNumber(v),n=productionNumber;

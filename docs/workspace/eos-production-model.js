@@ -93,6 +93,8 @@
  function standbyIncluded(row,options={}){
   const status=standbyChargeability(row);
   if(standby(row)==='Fatigue management')return status==='chargeable';
+  // Incident downtime remains operationally relevant when confirmed at no charge.
+  if(standby(row)==='Incidents / investigations'&&status==='non-chargeable')return true;
   return status==='chargeable'||(options.includeNonChargeable===true&&status==='non-chargeable');
  }
  function cleanRows(rows){
@@ -150,7 +152,7 @@
  function summarise(source,options={}){
   const cleaned=cleanRows(source),rows=cleaned.rows,completed=new Set(options.completionEvents||completionEvents(options.completionSource||rows));
   const metric=()=>({timeCategories:{},metres:0,core:0,chip:0,other:0,hours:0,drillingHours:0,coreHours:0,chipHours:0,rateMetres:0,coreRateMetres:0,chipRateMetres:0,untimedDrillingMetres:0,standbyHours:0,movingHours:0,combinedMoveHours:0,otherHours:0,completedHoles:0});
-  const total={...metric(),unpaidFatigueHours:0,nonChargeableStandbyHours:0,unconfirmedStandbyHours:0,unconfirmedStandbyRows:0,excludedStandbyHours:0,missingMoveTime:0,missingTime:0,missingStandbyTime:0,invalidMetres:0,invalidDates:0,duplicates:cleaned.duplicates};
+  const total={...metric(),unpaidFatigueHours:0,nonChargeableStandbyHours:0,excludedNonChargeableStandbyHours:0,unconfirmedStandbyHours:0,unconfirmedStandbyRows:0,excludedStandbyHours:0,missingMoveTime:0,missingTime:0,missingStandbyTime:0,invalidMetres:0,invalidDates:0,duplicates:cleaned.duplicates};
   const days=new Map(),projects=new Map(),rigs=new Map(),reasons=new Map(),otherActivities=new Map(),reports=new Set(),holes=new Set(),productionRigDays=new Set(),moves=[];
   const add=(map,key,label,project,contractor)=>{if(!map.has(key))map.set(key,{label,project,contractor,...metric(),rows:0});return map.get(key);};
   for(const r of rows){
@@ -177,7 +179,7 @@
    if(reason){
     if(status==='non-chargeable'){
      if(reason==='Fatigue management')total.unpaidFatigueHours+=h||0;
-     else total.nonChargeableStandbyHours+=h||0;
+     else {total.nonChargeableStandbyHours+=h||0;if(!included)total.excludedNonChargeableStandbyHours+=h||0;}
     }
     if(status==='unconfirmed'){total.unconfirmedStandbyHours+=h||0;total.unconfirmedStandbyRows++;}
     if(!included)total.excludedStandbyHours+=h||0;

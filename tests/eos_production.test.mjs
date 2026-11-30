@@ -168,3 +168,17 @@ test('detailed time categories reconcile daily totals and exclude unpaid standby
  assert.deepEqual(s.daily[0].timeCategories,s.timeCategories);
  assert.equal(Object.keys(s.timeCategories).some(k=>k.includes('Fatigue')),false);
 });
+
+
+test('DR17 zero-dollar incident downtime stays visible without enabling other unpaid standby',()=>{
+ const incident=(id,date,total_time)=>row({id,contractor:'DEPCO Drilling',drill_rig:'DR17',date,code:'DEPCO_A_STANDBY_INCIDENTS_047',total_time,unit_rate:0,line_cost:0});
+ const rows=[incident(1,'25/11/2026','1:00'),incident(2,'25/11/2026','0:45'),incident(3,'25/11/2026','0:45'),incident(4,'26/11/2026','1:00'),incident(5,'26/11/2026','0:45'),incident(6,'26/11/2026','0:15'),incident(7,'26/11/2026','0:15'),row({id:8,code:'H_Standby_Water',total_time:'2:00',unit_rate:0,line_cost:0})];
+ const s=m.summarise(rows);
+ assert.equal(s.standbyHours,4.75);assert.equal(s.displayedHours,4.75);
+ assert.equal(s.reasons.length,1);assert.equal(s.reasons[0].label,'Incidents / investigations');
+ assert.equal(s.reasons[0].nonChargeableHours,4.75);assert.equal(s.reasons[0].chargeableHours||0,0);
+ assert.equal(s.excludedNonChargeableStandbyHours,2);assert.equal(s.excludedStandbyHours,2);
+ assert.equal(s.daily.find(d=>d.label==='2026-11-25').standbyHours,2.5);assert.equal(s.daily.find(d=>d.label==='2026-11-26').standbyHours,2.25);
+ assert.equal(m.summarise(rows,{includeNonChargeable:true}).standbyHours,6.75);
+ for(const date of ['21/11/2026','22/11/2026'])assert.equal(m.standby(row({date,code:'DEPCO_A_STANDBY_LOGGING_049',notes:'Stand by logger'})),'Geophysical logging in progress');
+});
