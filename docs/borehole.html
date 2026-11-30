@@ -17,6 +17,7 @@
 <style>
 :root{--bg:#eef2f6;--panel:#fff;--border:#d8e0ea;--text:#1f2d3d;--muted:#687789;--accent:#315d49;--green:#16a34a;--red:#dc2626;--yellow:#d97706;--shadow:0 1px 2px rgba(15,23,42,0.05);--font:'Inter',sans-serif;--mono:'JetBrains Mono',monospace;}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;}
 main{max-width:1540px;margin:0 auto;padding:18px;}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px;}
@@ -51,7 +52,7 @@ tbody td{padding:9px 12px;border-bottom:1px solid #edf0f3;color:#334155;vertical
 </style>
 <link rel="stylesheet" href="./drillops-theme.css"/>
 </head>
-<body>
+<body data-workspace-area="project">
 <main>
   <div class="head">
     <div>
@@ -67,9 +68,11 @@ tbody td{padding:9px 12px;border-bottom:1px solid #edf0f3;color:#334155;vertical
       </select>
       <button type="button" id="save-status">Save Status</button>
       <button type="button" onclick="window.print()">Print / PDF</button>
-      <a class="btn" href="index.html">Borehole planning</a>
+      <a class="btn" href="project.html?view=boreholes">Borehole planning</a>
     </div>
   </div>
+  <p id="load-status" role="status" aria-live="polite">Loading borehole details…</p>
+  <button id="retry-load" type="button" hidden>Retry loading</button>
   <div class="kpis">
     <div class="kpi"><div class="label">Status</div><div class="value" id="kpi-status">--</div></div>
     <div class="kpi"><div class="label">Actual Metres</div><div class="value" id="kpi-metres">--</div></div>
@@ -113,79 +116,69 @@ let currentBorehole=null;
 let currentActivities=[];
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function cur(v){return '$'+(parseFloat(v)||0).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function budgetMoney(v){return v==null||v===''?'Not recorded':cur(v);}
 function num(v){const n=parseFloat(v);return isNaN(n)?0:n;}
 function fmt(v,d=2){return v==null||v===''?'':num(v).toFixed(d);}
 function parseDateValue(value){const s=String(value||'');const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):s;}
 function detail(label,value){return '<div class="detail"><strong>'+esc(label)+'</strong>'+esc(value??'')+'</div>';}
-async function fetchJson(url){const res=await fetch(url,{signal:AbortSignal.timeout(25000)});if(!res.ok)throw new Error(await res.text());return res.json();}
-function statusClass(status){return String(status||'Planned').replace(/\s+/g,'');}
+// Bound authentication as well as network time; a pending session must not leave a blank page.
+async function fetchJson(url){
+ const controller=new AbortController();let timer;
+ try{return await Promise.race([
+  (async()=>{const res=await fetch(url,{signal:controller.signal});if(!res.ok)throw new Error('HTTP '+res.status);const rows=await res.json();if(!Array.isArray(rows))throw new Error('Invalid response');return rows;})(),
+  new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('Request timed out'));},20000);})
+ ]);}finally{clearTimeout(timer);}
+}
+function statusClass(status){return ['Planned','In Progress','Complete','Cancelled'].includes(status)?status.replace(/\s+/g,''):'Planned';}
 function matchBorehole(b){
-  return (hole&&(b.hole_id===hole||b.site_id===hole))||(site&&(b.site_id===site||b.hole_id===site));
+ return (!params.get('project')||b.project===params.get('project'))&&(!params.get('program')||b.program===params.get('program'))&&
+  ((hole&&(b.hole_id===hole||b.site_id===hole))||(site&&(b.site_id===site||b.hole_id===site)));
 }
-function activityKeys(bh){
-  return Array.from(new Set([hole,site,bh&&bh.hole_id,bh&&bh.site_id].filter(Boolean)));
+function activityKeys(bh){return [...new Set([hole,site,bh?.hole_id,bh?.site_id,...(bh?.activity_hole_ids||[])].filter(Boolean))];}
+function uniqueActivities(rows){
+ const seen=new Set();return rows.filter(r=>{const key=JSON.stringify([r.contractor,r.id??[r.date,r.source_file,r.hole_num,r.site_name,r.time_from,r.code,r.notes]]);if(seen.has(key))return false;seen.add(key);return true;})
+ .sort((a,b)=>parseDateValue(a.date).localeCompare(parseDateValue(b.date))||String(a.time_from||'').localeCompare(String(b.time_from||'')));
 }
-async function fetchActivitiesFor(contractorName,bh){
-  const keys=activityKeys(bh);
-  const requests=[];
-  keys.forEach(function(k){
-    requests.push(fetchJson(API+'/activities?contractor='+encodeURIComponent(contractorName)+'&holes='+encodeURIComponent(k)).catch(()=>[]));
-    requests.push(fetchJson(API+'/activities?contractor='+encodeURIComponent(contractorName)+'&sites='+encodeURIComponent(k)).catch(()=>[]));
-  });
-  const results=await Promise.all(requests.length?requests:[Promise.resolve([])]);
-  const seen=new Set();
-  return results.flat().filter(function(r){
-    const key=r.id||[r.date,r.hole_num,r.site_name,r.time_from,r.code,r.notes].join('|');
-    if(seen.has(key))return false;
-    seen.add(key);
-    return true;
-  }).sort((a,b)=>parseDateValue(a.date).localeCompare(parseDateValue(b.date))||String(a.time_from||'').localeCompare(String(b.time_from||'')));
-}
-async function loadCandidate(contractorName){
-  const boreholes=await fetchJson(API+'/boreholes?contractor='+encodeURIComponent(contractorName)).catch(()=>[]);
-  const bh=boreholes.find(matchBorehole)||null;
-  const activities=await fetchActivitiesFor(contractorName,bh);
-  return {contractor:contractorName,borehole:bh,activities};
-}
-async function contractorNames(){
-  try{
-    const rows=await fetchJson(API+'/contractors');
-    return rows.map(r=>r.name).filter(Boolean);
-  }catch(e){
-    return ['Allianz Drilling','Mitchells Drilling'];
-  }
-}
+let loading=false;
 async function loadBorehole(){
-  let candidate=await loadCandidate(contractor);
-  if(!candidate.activities.length){
-    const names=await contractorNames();
-    for(const name of names){
-      if(name===contractor)continue;
-      const next=await loadCandidate(name);
-      if(next.activities.length){
-        if(!next.borehole&&candidate.borehole)next.borehole=candidate.borehole;
-        candidate=next;
-        break;
-      }
-      if(!candidate.borehole&&next.borehole)candidate=next;
-    }
-  }
-  contractor=candidate.contractor;
-  currentBorehole=candidate.borehole;
-  currentActivities=candidate.activities;
-  document.getElementById('meta').innerHTML=[contractor,site?'Site '+site:'',hole?'Hole '+hole:''].filter(Boolean).map(v=>'<span>'+esc(v)+'</span>').join('');
-  if(currentBorehole){
-    document.getElementById('title').textContent=(currentBorehole.site_id||site||currentBorehole.hole_id)+' Borehole Details';
-    document.getElementById('status-select').value=currentBorehole.status||'Planned';
-  }
-  renderBorehole(currentBorehole,currentActivities);
+ if(loading)return;loading=true;
+ const status=document.getElementById('load-status'),retry=document.getElementById('retry-load'),save=document.getElementById('save-status');
+ retry.hidden=true;save.disabled=true;currentBorehole=null;currentActivities=[];
+ document.getElementById('title').textContent=(hole||site||'Borehole')+' — details';
+ status.textContent='Loading saved plan and EOS activity…';
+ if(!hole&&!site){status.textContent='No hole or site was specified. Open a hole from Borehole planning.';loading=false;return;}
+ const failures=[];
+ // One planner read only. Never replace the Company plan with a contractor record.
+ const planPromise=fetchJson(API+'/boreholes?contractor='+encodeURIComponent(contractor)).then(rows=>{
+  const matches=rows.filter(matchBorehole);if(matches.length>1)throw new Error('More than one plan matches this hole. Open it from the selected campaign.');
+  currentBorehole=matches[0]||null;
+  renderBorehole(currentBorehole,[]);
+  document.getElementById('meta').textContent=[currentBorehole?.project,currentBorehole?.program,hole,site&&site!==hole?'Site '+site:''].filter(Boolean).join(' · ');
+  if(currentBorehole){document.getElementById('status-select').value=currentBorehole.status||'Planned';save.disabled=false;}
+  status.textContent='Plan loaded. Loading EOS activity…';
+ }).catch(e=>{failures.push('Saved plan: '+e.message);});
+ const namesPromise=contractor==='Company'?fetchJson(API+'/contractors').then(rows=>[...new Set(rows.map(r=>r.name).filter(n=>n&&n!=='Company'))]).catch(e=>{failures.push('Contractor list: '+e.message);return [];}):Promise.resolve([contractor]);
+ try{
+  const [,names]=await Promise.all([planPromise,namesPromise]);
+  const keys=activityKeys(currentBorehole).join(','),jobs=names.flatMap(name=>['holes','sites'].map(field=>({name,field})));
+  // Bounded parallel reads, keeping the existing authenticated workspace/campaign scope.
+  let next=0;
+  await Promise.all(Array.from({length:Math.min(6,jobs.length)},async()=>{
+   while(next<jobs.length){const {name,field}=jobs[next++];try{
+    const rows=await fetchJson(API+'/activities?'+new URLSearchParams({contractor:name,[field]:keys}));
+    currentActivities=uniqueActivities(currentActivities.concat(rows));renderBorehole(currentBorehole,currentActivities);
+   }catch(e){failures.push(name+' '+field+': '+e.message);}}
+  }));
+  status.textContent=failures.length?'Some details could not load. '+failures.join('; '):'Loaded '+currentActivities.length+' EOS activity rows'+(currentBorehole?' and saved planning details.':'. No saved plan matches this hole.');
+  retry.hidden=!failures.length;
+ }finally{loading=false;}
 }
 function renderBorehole(bh,activities){
   const drilled=activities.filter(r=>num(r.total_metres)>0||num(r.metres_to)>0||num(r.metres_from)>0);
   const totalMetres=drilled.reduce((s,r)=>s+num(r.total_metres),0);
   const totalCost=activities.reduce((s,r)=>s+num(r.line_cost),0);
   const dates=activities.map(r=>r.date).filter(Boolean).sort((a,b)=>parseDateValue(a).localeCompare(parseDateValue(b)));
-  const status=bh?.status||'Planned';
+  const status=bh?.status||'Not recorded';
   document.getElementById('kpi-status').innerHTML='<span class="status '+statusClass(status)+'">'+esc(status)+'</span>';
   document.getElementById('kpi-metres').textContent=totalMetres.toFixed(2)+' m';
   document.getElementById('kpi-first').textContent=dates[0]||'--';
@@ -194,9 +187,10 @@ function renderBorehole(bh,activities){
   document.getElementById('kpi-rows').textContent=activities.length;
   document.getElementById('planned-details').innerHTML=bh?[
     detail('Project',bh.project),detail('Year',bh.planned_year),detail('Site ID',bh.site_id),detail('Hole ID',bh.hole_id),
+    detail('Program',bh.program),detail('Drill order',bh.drill_order),detail('Budgeted days',bh.days_budgeted),detail('Assigned rig',bh.assigned_rig),detail('Scheduled start',bh.scheduled_start),detail('Scheduled end',bh.scheduled_end),
     detail('Type',bh.bh_type||bh.type),detail('Bit',bh.bit_type),detail('Purpose',bh.purpose),detail('Easting',fmt(bh.easting,0)),
     detail('Northing',fmt(bh.northing,0)),detail('RL',fmt(bh.rl,2)),detail('Chip Depth',fmt(bh.chip_depth,2)+' m'),detail('EOH Depth',fmt(bh.eoh_depth,2)+' m'),
-    detail('Total Core',fmt(bh.total_core,2)+' m'),detail('Seam Tk',fmt(bh.seam_tk,2)+' m'),detail('Budget',cur(bh.budget_total)),detail('Notes',bh.notes)
+    detail('Total Core',fmt(bh.total_core,2)+' m'),detail('Seam Tk',fmt(bh.seam_tk,2)+' m'),detail('Total budget',budgetMoney(bh.budget_total)),detail('Drilling budget',budgetMoney(bh.drilling_budget_total)),detail('Earthworks budget',budgetMoney(bh.earthworks_budget_total)),detail('Geophysics budget',budgetMoney(bh.geophysical_budget_total)),detail('Geological support budget',budgetMoney(bh.geological_support_budget_total)),detail('Miscellaneous budget',budgetMoney(bh.misc_budget_total)),detail('Notes',bh.notes)
   ].join(''):'<div class="empty">No planned borehole row found for this site/hole.</div>';
   document.getElementById('actual-details').innerHTML=[
     detail('Imported Rows',activities.length),detail('Drilled Interval Rows',drilled.length),detail('Actual Metres',totalMetres.toFixed(2)+' m'),
@@ -209,14 +203,15 @@ function renderBorehole(bh,activities){
 async function saveStatus(){
   if(!currentBorehole?.hole_id){alert('No borehole row found to save.');return;}
   const status=document.getElementById('status-select').value;
-  const res=await fetch(API+'/boreholes/'+encodeURIComponent(currentBorehole.hole_id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({contractor,status})});
+  const res=await fetch(API+'/boreholes/'+encodeURIComponent(currentBorehole.hole_id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({contractor:currentBorehole.contractor||contractor,status})});
   if(!res.ok){alert('Status save failed: '+await res.text());return;}
   try{localStorage.setItem('drillops_borehole_status_changed',String(Date.now()));}catch(error){}
   currentBorehole.status=status;
   renderBorehole(currentBorehole,currentActivities);
 }
 document.getElementById('save-status').addEventListener('click',saveStatus);
-loadBorehole().catch(e=>{document.getElementById('planned-details').innerHTML='<div class="empty">Could not load borehole: '+esc(e.message)+'</div>';});
+document.getElementById('retry-load').addEventListener('click',loadBorehole);
+loadBorehole();
 </script>
 </body>
 </html>

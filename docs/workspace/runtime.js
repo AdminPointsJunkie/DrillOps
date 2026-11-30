@@ -7345,7 +7345,9 @@ function boreholeDetailUrl(b) {
   const p = new URLSearchParams({
     contractor: boreholePlanningContractor(),
     hole: b.hole_id || '',
-    site: b.site_id || ''
+    site: b.site_id || '',
+    project: b.project || '',
+    program: b.program || ''
   });
   return 'borehole.html?' + p.toString();
 }
@@ -8005,7 +8007,7 @@ function renderBhTable(rows) {
       +'<td contenteditable="true" data-col="project" style="font-size:12px;">'+ esc(b.project||'')+'</td>'
       +'<td contenteditable="true" data-col="planned_year" style="font-size:12px;">'+ esc(b.planned_year||'')+'</td>'
       +'<td style="font-size:12px;"><a href="'+boreholeDetailUrl(b)+'" target="_blank" onclick="event.stopPropagation()" style="font-weight:700;color:var(--accent);text-decoration:none;">'+ esc(b.site_id||'Open')+'</a></td>'
-      +'<td contenteditable="true" data-col="hole_id" onclick="event.stopPropagation()" style="font-weight:700;color:var(--accent);min-width:90px;">'+esc(displayHoleId(b))+'</td>'
+      +'<td style="min-width:90px;"><a href="'+boreholeDetailUrl(b)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="font-weight:700;color:var(--accent);">'+esc(displayHoleId(b))+'</a></td>'
       +'<td contenteditable="true" data-col="bh_type"><span class="badge '+(t==='Core'?'badge-drill':'badge-standby')+'">'+esc(t)+'</span></td>'
       +'<td contenteditable="true" data-col="bit_type" style="font-family:var(--font-mono);font-size:11px;">'+esc(b.bit_type||'')+'</td>'
       +'<td contenteditable="true" data-col="purpose" style="font-size:12px;max-width:130px;overflow:hidden;text-overflow:ellipsis;">'+esc(b.purpose||'')+'</td>'
