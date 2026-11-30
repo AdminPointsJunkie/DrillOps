@@ -76,6 +76,8 @@ test('period presets use inclusive Brisbane dates across month, year and leap-da
  const ctx=vm.createContext({window:{addEventListener(){}},document:{getElementById:id=>fields[id]},EosProduction:p});
  vm.runInContext(readFileSync(new URL('../docs/workspace/eos-period.js',import.meta.url),'utf8')+';renderEosPeriodReport=()=>{};',ctx);
  const range=(preset,now)=>{ctx.preset=preset;ctx.now=new Date(now);vm.runInContext('setEosPeriodRange(preset,now)',ctx);return [fields['eos-period-from'].value,fields['eos-period-to'].value];};
+ assert.deepEqual(range('7','2026-11-30T02:00:00Z'),['2026-11-24','2026-11-30']);
+ assert.deepEqual(range('7','2026-12-31T15:00:00Z'),['2026-12-26','2027-01-01']);
  assert.deepEqual(range('30','2026-11-16T15:00:00Z'),['2026-10-19','2026-11-17']);
  assert.deepEqual(range('60','2026-11-16T15:00:00Z'),['2026-09-19','2026-11-17']);
  assert.deepEqual(range('90','2026-11-16T15:00:00Z'),['2026-08-20','2026-11-17']);

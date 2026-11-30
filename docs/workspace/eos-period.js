@@ -32,7 +32,7 @@ function setEosPeriodRange(preset,now=new Date()){
    const part=type=>Number(parts.find(p=>p.type===type).value),year=part('year'),month=part('month')-1,day=part('day');
    const date=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
    to=date(year,month,day);
-   if(['30','60','90'].includes(preset))from=date(year,month,day-Number(preset)+1);
+   if(['7','30','60','90'].includes(preset))from=date(year,month,day-Number(preset)+1);
    else if(preset==='this-month')from=date(year,month,1);
    else if(preset==='last-month'){from=date(year,month-1,1);to=date(year,month,0);}
   }
