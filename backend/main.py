@@ -6692,13 +6692,40 @@ async def update_activity(row_id: int, request: Request):
         if not 0 <= updates["allocation_percent"] <= 100:
             raise HTTPException(400, "allocation_percent must be between 0 and 100")
     if not updates: raise HTTPException(400,"No valid fields")
-    set_clause = ",".join(f"{k}=%({k})s" for k in updates)
-    updates["row_id"] = row_id
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(f"UPDATE activities SET {set_clause} WHERE id=%(row_id)s", updates)
+            cur.execute("SELECT * FROM activities WHERE id=%s FOR UPDATE", (row_id,))
+            found = cur.fetchone()
+            if not found:
+                raise HTTPException(404, "Activity not found")
+            row = dict(found)
+            if activity_sheet_is_locked(cur, row.get("contractor") or "Allianz Drilling", row.get("date") or "", row.get("hole_num") or "", row.get("source_file") or ""):
+                raise HTTPException(409, "Unlock this report before editing its activities")
+            pricing_inputs = {"code", "total_time", "time_from", "time_to", "metres_from", "metres_to", "total_metres", "bit_type", "diameter", "date", "project", "program"}
+            changed = {key for key in updates if updates[key] != row.get(key)}
+            row.update(updates)
+            if changed & {"time_from", "time_to"} and "total_time" not in updates:
+                try:
+                    start = datetime.strptime(row.get("time_from") or "", "%H:%M")
+                    end = datetime.strptime(row.get("time_to") or "", "%H:%M")
+                except ValueError:
+                    raise HTTPException(400, "Enter both start and finish times as HH:MM")
+                minutes = int((end - start).total_seconds() / 60) % (24 * 60)
+                updates["total_time"] = row["total_time"] = f"{minutes // 60:02d}:{minutes % 60:02d}"
+            if changed & pricing_inputs or ("quantity" in changed and row.get("contractor") == "DEPCO Drilling"):
+                # Imported claim prices stay intact until an explicit pricing edit.
+                # The edit and its new charge must commit in the same transaction.
+                if row.get("contractor") == "DEPCO Drilling":
+                    row["rate_basis"] = None
+                    if "code" in changed and "quantity" not in updates:
+                        row["quantity"] = None
+                priced = price_activity(cur, row, row["contractor"])
+                updates.update({key: priced.get(key) for key in ("code", "rate_year", "unit_rate", "quantity", "line_cost", "rate_basis")})
+            set_clause = ",".join(f"{k}=%({k})s" for k in updates)
+            cur.execute(f"UPDATE activities SET {set_clause} WHERE id=%(row_id)s RETURNING *", {**updates, "row_id": row_id})
+            updated = dict(cur.fetchone())
         conn.commit()
-    return {"status":"updated"}
+    return updated
 
 
 @app.post("/activities/{row_id}/reprice")
@@ -10675,6 +10702,7 @@ async def apply_activity_contract_code(activity_id: int, request: Request):
                 row["quantity"] = payload["quantity"]
             elif row.get("code") != found.get("code"):
                 row["quantity"] = None
+            row["rate_basis"] = None  # Explicit code selection supersedes an imported claim price.
             row.update(price_depco_activity(row, lines))
             cur.execute("""
                 UPDATE activities SET code=%(code)s, rate_year=%(rate_year)s,

@@ -562,8 +562,9 @@ async function saveReportActivityEdit(cell){
   try{
     let res=await fetch(API+'/activities/'+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
     if(!res.ok)throw new Error(await res.text());
-    let updated=patch;
-    if(shouldReprice){
+    let updated=await res.json();
+    if(!updated?.id)updated=patch;
+    if(shouldReprice&&!updated.id){
       res=await fetch(API+'/activities/'+encodeURIComponent(id)+'/reprice',{method:'POST'});
       if(!res.ok)throw new Error(await res.text());
       updated=await res.json();
@@ -643,7 +644,8 @@ async function saveMccAssignmentPatch(control,patch){
   try{
     const res=await fetch(API+'/activities/'+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
     if(!res.ok)throw new Error(await res.text());
-    updateCachedActivity(id,patch);
+    const updated=await res.json();
+    updateCachedActivity(id,updated?.id?updated:patch);
     const fresh=reportRows.find(row=>Number(row.id)===Number(id))||patch;
     broadcastActivityUpdate(fresh);
     if(patch.program&&program)reportRows=reportRows.filter(belongsToThisReport);
@@ -797,7 +799,8 @@ async function saveReportEquipmentEdit(cell){
   try{
     const res=await fetch(API+'/activities/'+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
     if(!res.ok)throw new Error(await res.text());
-    updateCachedActivity(id,patch);
+    const updated=await res.json();
+    updateCachedActivity(id,updated?.id?updated:patch);
     const fresh=reportRows.find(r=>Number(r.id)===Number(id))||Object.assign({},row,patch);
     broadcastActivityUpdate(fresh);
     renderReport(reportRows,reportConsumables,reportCrew);

@@ -2553,12 +2553,14 @@ function renderActivities(rows){
     const n=parseFloat(raw);
     return Number.isFinite(n)?n:null;
   }
-  async function repriceRenderedActivityRow(row){
+  async function repriceRenderedActivityRow(row,updated){
     const id=row.dataset.id;
-    const res=await fetch(`${API}/activities/${id}/reprice`,{method:'POST'});
-    if(!res.ok)throw new Error(await res.text());
-    const updated=await res.json();
-    ['code','rate_year','unit_rate','quantity','line_cost','rate_basis'].forEach(function(col){setCellValue(row,col,updated[col]);});
+    if(!updated){
+      const res=await fetch(`${API}/activities/${id}/reprice`,{method:'POST'});
+      if(!res.ok)throw new Error(await res.text());
+      updated=await res.json();
+    }
+    ['total_time','code','rate_year','unit_rate','quantity','line_cost','rate_basis'].forEach(function(col){setCellValue(row,col,updated[col]);});
     updateActivityRowCache(id,updated);
     renderDailyReportSummary(activitiesData);
     refreshCostingIfActive(150);
@@ -2585,9 +2587,13 @@ function renderActivities(rows){
           await fetch(`${API}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({line_cost:parseFloat(nc)})}).catch(()=>{});}
       }
       try{
-        await fetch(`${API}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({[col]:val})});
-        updateActivityRowCache(id,{[col]:val});
-        if(scheduleRepriceCols.has(col)||(col==='quantity'&&activitiesData.find(r=>Number(r.id)===Number(id))?.contractor==='DEPCO Drilling')){
+        const saved=await fetch(`${API}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({[col]:val})});
+        if(!saved.ok)throw new Error(await saved.text());
+        const updated=await saved.json();
+        updateActivityRowCache(id,updated?.id?updated:{[col]:val});
+        if(updated?.id){
+          await repriceRenderedActivityRow(row,updated);
+        }else if(scheduleRepriceCols.has(col)||(col==='quantity'&&activitiesData.find(r=>Number(r.id)===Number(id))?.contractor==='DEPCO Drilling')){
           await repriceRenderedActivityRow(row);
         }else if(col==='unit_rate'||col==='quantity'||col==='line_cost'){
           updateActivityRowCache(id,{
