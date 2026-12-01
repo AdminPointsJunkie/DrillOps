@@ -4,6 +4,17 @@ function setEosSectionExpanded(section,expanded){
  section.querySelector(':scope > .eos-section-content').hidden=!expanded;
  section.querySelector('.eos-section-toggle').setAttribute('aria-expanded',String(expanded));
 }
+function setEosSectionsExpanded(sections,expanded){
+ for(const section of sections.filter(s=>s.classList.contains('eos-collapsible'))){
+  setEosSectionExpanded(section,expanded);
+  // Standby reasons are created lazily when their parent is opened. Build them
+  // before opening descendants so one click includes every activity row.
+  const standby=section.querySelector('#eos-standby-details');
+  if(standby&&expanded){standby.open=true;renderEosStandbyReasons();}
+  for(const detail of section.querySelectorAll('details'))detail.open=expanded;
+  if(standby)expandEosStandbyReasons(expanded);
+ }
+}
 for(const page of document.querySelectorAll('#page-app-home,#page-production,#page-reports')){
  const sections=[...page.querySelectorAll('.eos-panel,.production-panel,.eos-document-section')];
  sections.forEach((section,index)=>{
@@ -19,7 +30,7 @@ for(const page of document.querySelectorAll('#page-app-home,#page-production,#pa
  const toolbar=document.createElement('div');toolbar.className='eos-section-controls';
  for(const expanded of [true,false]){
   const button=document.createElement('button');button.type='button';button.className='btn-ghost';button.textContent=expanded?'Expand all':'Collapse all';
-  button.addEventListener('click',()=>sections.filter(s=>s.classList.contains('eos-collapsible')).forEach(s=>setEosSectionExpanded(s,expanded)));toolbar.append(button);
+  button.addEventListener('click',()=>setEosSectionsExpanded(sections,expanded));toolbar.append(button);
  }
 
  const anchor=page.id==='page-reports'?page.querySelector('#eos-period-document'):page.id==='page-app-home'?page.querySelector('.eos-workspace-grid'):page.querySelector('.production-panel');
