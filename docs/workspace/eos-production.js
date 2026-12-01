@@ -78,8 +78,9 @@ function eosRateChart(s){
 
 function renderEosOtherActivities(prefix,summary,unavailable=false){
  const host=document.getElementById(prefix+'-other-chart');if(!host)return;
- host.innerHTML=unavailable?'':eosBarChart(summary.otherActivities.filter(r=>r.hours>0),['hours'],'h');
- productionSet(prefix+'-other-summary',unavailable?'':productionNumber(summary.otherHours)+' h · by recorded activity code');
+ const displayed=unavailable?[]:summary.otherActivities.filter(r=>r.hours>0&&!['Uncoded activity','Validation 57'].includes(r.label));
+ host.innerHTML=unavailable?'':eosBarChart(displayed,['hours'],'h');
+ productionSet(prefix+'-other-summary',unavailable?'':productionNumber(displayed.reduce((sum,r)=>sum+r.hours,0))+' h · displayed activities');
 }
 
 function eosDailyTimeChart(s){

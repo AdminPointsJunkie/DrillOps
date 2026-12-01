@@ -6,6 +6,7 @@
  const code=row=>text(row.code).toUpperCase().replace(/[ -]/g,'_').replace(/^DEPCO_[A-Z]_/,'').replace(/_\d{3}$/,'').replace(/^(?:H_|MCC_)/,'');
  function category(row){
   const c=code(row);
+  if(production.rigUnavailable(row))return 'repairs';
   if(/(?:^|_)(?:REPAIR\w*|BREAKDOWN|BREAK_DOWN)(?:_|$)/.test(c))return 'repairs';
   if(/(?:^|_)(?:MAINT\w*|SERVICE|SERVICING)(?:_|$)/.test(c))return 'maintenance';
   if(production.inspection(row)==='rig')return 'inspections';
@@ -20,7 +21,7 @@
   }
   return '';
  }
- function excluded(row){return /(?:^|_)(?:MIN_SHIFT|MINIMUM_SHIFT|TOP_UP|CREW_TRAVEL)(?:_|$)/.test(code(row));}
+ function excluded(row){return /(?:^|_)(?:MIN_SHIFT|MINIMUM_SHIFT|TOP_UP|CREW_TRAVEL)(?:_|$)/.test(code(row))||code(row)==='VALIDATION_57'||/Rig unavailable:\s*wire[ -]?line failure/i.test(text(row.notes))&&/^(?:on[ -]?site travel|travel (?:to|from|back))/i.test(text(row.notes));}
  function summarise(source){
   const rigs=new Map(),entries=[];
   for(const row of production.cleanRows(source).rows){

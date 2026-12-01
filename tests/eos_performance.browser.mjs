@@ -32,7 +32,7 @@ try{
  await page.goto('http://localhost:8766/eos.html?view=production');await page.waitForFunction(()=>document.getElementById('eos-period-narrative').textContent.startsWith('120.0 m'));
  assert.equal(await page.locator('#page-production').count(),0);assert.equal(await page.locator('#drawer [data-page="production"]').count(),0);assert.equal(await page.locator('#drawer [data-page="reports"]').innerText(),'Production Report');
  assert.equal(await page.locator('#page-reports h1').innerText(),'Production Report');assert.match(page.url(),/view=reports/);
- assert.match(await value('eos-period-metrics'),/Holes completed\s*2/);assert.match(await value('eos-period-standby-summary'),/^5\.0 hours/);
+ assert.match(await value('eos-period-metrics'),/2 completed/);assert.match(await value('eos-period-standby-summary'),/^5\.0 hours/);
  assert.match(await value('eos-period-performance'),/Penetration rate\s*15\.0/);assert.match(await value('eos-period-performance'),/Core penetration\s*12\.0/);assert.match(await value('eos-period-performance'),/Chip penetration\s*20\.0/);assert.match(await value('eos-period-performance'),/Metres \/ production day\s*60\.0/);
  assert.doesNotMatch(await value('eos-period-performance'),/Chipped \/ production day|producing rig-day|Site-move time/);
  assert.equal(await page.locator('#eos-period-chart .eos-average-line').count(),1);assert.equal(await page.locator('#eos-period-rate-chart .eos-average-line').count(),1);

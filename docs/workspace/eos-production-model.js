@@ -49,6 +49,11 @@
   const c=text(row.code).toUpperCase().replace(/[ -]/g,'_'),notes=text(row.notes).toUpperCase();
   const weatherStop=!(Number(row.total_metres)>0)&&(/^(?:WET WEATHER|RAIN DELAY|RAINED OFF)\b/.test(notes)||/TOO? WET TO (?:WORK|DRILL|MOVE)/.test(notes));
   if(!/STAND_?BY|INACTIVE/.test(c)&&c!=='H_SAFETY_GAS'&&!weatherStop&&!/^\s*(?:STAND[ -]?BY|WAITING\b|ON HOLD\b)/.test(notes))return '';
+  if(/^DEPCO_A_STANDBY_LOGGER_/.test(c)){
+   if(/\b(?:VERT(?:ICALITY)?|VENT)[ -]?CHECK\b/.test(notes))return 'Waiting for verticality / vent check';
+   if(/\b(?:ARRIV\w*|ON[ -]?ROUTE|EN[ -]?ROUTE)\b/.test(notes))return 'Waiting for geophysical logger';
+   return 'Logger standby · reason unspecified';
+  }
   const reason=s=>{
    if(/WEAT|RAIN|WET[ _-]/.test(s))return 'Wet weather';
    if(/NO_?GAS_?MON|GAS[ _-]?MONITOR/.test(s))return 'Gas monitor unavailable';
@@ -149,6 +154,9 @@
   const labels={CREW_TRAVEL_ON:'Crew travel to site',CREW_TRAVEL_OFF:'Crew travel from site',CIRCULATION_FLUSH:'Circulation / flushing',CIRCULATION_FLUS:'Circulation / flushing',CIRCULATION_LOST:'Lost circulation',TRIPPING_RODS:'Tripping rods',SAFETY_CONTRACTOR:'Contractor safety / meetings',SAFETY_COMPANY:'Company safety / meetings',SAFETY_PRESTART:'Pre-start checks',ACTIVE:'Other active work',SURFACE_SETUP:'Surface setup / pack-up',SETUP_PACKUP_SITE:'Surface setup / pack-up',MIN_SHIFT:'Minimum-shift top-up',RIG_CEMENTING:'Rig cementing',CASING_INSTALL:'Casing installation',REAMING:'Reaming',REPAIRS:'Repairs',SERVICE_MAINTENANCE:'Servicing / maintenance',MOB_ON:'Mobilisation',MOB_OFF:'Demobilisation',MOB:'Mobilisation',TRAINING:'Training',CANGE_DRILL_MTD:'Changing drilling method'};
   return labels[code]||(code?code.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()):'Uncoded activity');
  }
+ function rigUnavailable(row){
+  return !(Number(row.total_metres)>0)&&/Rig unavailable:\s*wire[ -]?line failure/i.test(text(row.notes))&&!/^(?:on[ -]?site travel|travel (?:to|from|back))/i.test(text(row.notes));
+ }
  function summarise(source,options={}){
   const cleaned=cleanRows(source),rows=cleaned.rows,completed=new Set(options.completionEvents||completionEvents(options.completionSource||rows));
   const metric=()=>({timeCategories:{},metres:0,core:0,chip:0,other:0,hours:0,drillingHours:0,coreHours:0,chipHours:0,rateMetres:0,coreRateMetres:0,chipRateMetres:0,untimedDrillingMetres:0,standbyHours:0,movingHours:0,combinedMoveHours:0,otherHours:0,completedHoles:0});
@@ -160,7 +168,7 @@
    let m=raw==null||text(raw)===''?0:Number(raw);if(!Number.isFinite(m)||m<0){total.invalidMetres++;m=0;}
    if(!d)total.invalidDates++;
    const drilling=!reason&&!move&&(m>0||(kind!=='other'&&text(r.code))||text(r.code).toUpperCase()==='H_DRILLING');
-   const timeLabel=reason?(included?'Standby · '+reason:null):move?(move==='combined'?'Site move + setup':'Site move'):drilling?(kind==='core'?'Cored drilling':kind==='chip'?'Chipped / open-hole drilling':'Other drilling'):otherActivity(r);
+   const timeLabel=rigUnavailable(r)?'Repairs / breakdown · wireline failure':reason?(included?'Standby · '+reason:null):move?(move==='combined'?'Site move + setup':'Site move'):drilling?(kind==='core'?'Cored drilling':kind==='chip'?'Chipped / open-hole drilling':'Other drilling'):otherActivity(r);
    const project=text(r.project)||'Unassigned project',contractor=text(r.contractor)||'Not recorded',rig=text(r.drill_rig)||'Not recorded';
    const groups=[total,add(projects,project.toLowerCase(),project,project,contractor),add(rigs,JSON.stringify([contractor,rig]),rig,project,contractor)];
    if(d)groups.push(add(days,d,d));
@@ -212,6 +220,20 @@
   const recorded=completionEvents(rows);
   return recorded.length+undatedCompletionRows(rows,confirmed,recorded).length;
  }
+ // Current status of holes worked in the selection; dated production completions stay separate.
+ function workedHoles(rows,confirmed=[],history=rows){
+  const key=r=>JSON.stringify([r.workspace_id,r.contractor,r.project,r.program,r.hole_num].map(v=>text(v).toUpperCase()));
+  const valid=r=>text(r.hole_num)&&!(/^(?:N\/?A|NONE|UNKNOWN|NOT RECORDED|NO HOLE|-+)$/i.test(text(r.hole_num))||/[,;/&\n]|\s+(?:and|to)\s+/i.test(text(r.hole_num)));
+  const completions=new Map(completionEvents(history).map(r=>[key(r),r]));
+  for(const r of confirmed)if(valid(r)&&!completions.has(key(r)))completions.set(key(r),{...r,date:'',source_file:'Confirmed complete'});
+  const holes=new Map();
+  for(const r of cleanRows(rows).rows){
+   if(!valid(r))continue;const k=key(r);
+   if(!holes.has(k))holes.set(k,{hole_num:text(r.hole_num),project:r.project,contractor:r.contractor,metres:0,completion:completions.get(k)||null});
+   const metres=Number(r.total_metres);if(Number.isFinite(metres)&&metres>0)holes.get(k).metres+=metres;
+  }
+  return [...holes.values()].sort((a,b)=>text(a.project).localeCompare(text(b.project))||a.hole_num.localeCompare(b.hole_num));
+ }
  function rigShiftCounts(rows){
   const rigs=new Map();
   for(const r of cleanRows(rows).rows){const rig=text(r.drill_rig)||'Not recorded',contractor=text(r.contractor)||'Not recorded',key=JSON.stringify([contractor,rig]);
@@ -227,6 +249,6 @@
   if(scope.program&&!text(row.program).split(',').some(p=>norm(p)===norm(scope.program)))return false;
   return true;
  }
- const api={inspection,rigShiftCounts,date,duration,hours,method,standby,standbyChargeability,standbyIncluded,siteMove,otherActivity,completionEvents,undatedCompletionRows,completedHoleCount,cleanRows,summarise,scopeMatch};
+ const api={inspection,rigUnavailable,rigShiftCounts,date,duration,hours,method,standby,standbyChargeability,standbyIncluded,siteMove,otherActivity,completionEvents,undatedCompletionRows,completedHoleCount,workedHoles,cleanRows,summarise,scopeMatch};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EosProduction=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
