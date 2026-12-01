@@ -31,17 +31,28 @@ export function legendEntries(layer){
 export function wrapText(text,maxWidth,size=12){const result=[];for(const paragraph of String(text??'').split('\n')){let line='';for(const char of paragraph){if((line.length+1)*size*.56>maxWidth&&line){result.push(line);line='';}line+=char;}result.push(line);}return result;}
 export function textSVG(text,x,y,width,size=12,extra=''){return wrapText(text,width,size).map((line,i)=>`<text x="${x}" y="${y+i*size*1.25}" font-family="Arial" font-size="${size}" fill="#17382b" ${extra}>${xml(line)}</text>`).join('');}
 export function legendSVG(layers,item,width,height,{title='Legend',description=''}={}){
+ const columns=Math.max(1,Math.min(4,Math.floor(Number(item.columns)||1)));
+ if(columns>1){
+  const visible=layers.filter(l=>!item.hiddenLayers?.includes(l.id)),count=Math.ceil(visible.length/columns),columnWidth=width/columns,heading=item.fontSize||12,top=heading+14;
+  let markup=`<rect width="${width}" height="${height}" fill="white"/>`+textSVG(item.title||title,8,heading+5,width-16,heading,'font-weight="bold"'),used=top;
+  for(let c=0;c<columns;c++){
+   const part=legendSVG(visible.slice(c*count,(c+1)*count),{...item,columns:1,title:'',hideTitle:true,gradientPrefix:'column-'+c+'-'},columnWidth,height-top,{title:'',description:c===0?description:''});
+   markup+=`<g transform="translate(${c*columnWidth} ${top})">${part.markup}</g>`;used=Math.max(used,top+part.height);
+  }
+  return {markup,height:used,overflow:used>height};
+ }
+ title=item.title??title;
  const size=item.fontSize||12;let y=10+size,out=`<rect width="${width}" height="${height}" fill="white" fill-opacity=".94"/>`;
- out+=textSVG(title,8,y,width-16,size,'font-weight="bold"');y+=wrapText(title,width-16,size).length*size*1.25+7;
+ if(!item.hideTitle){out+=textSVG(title,8,y,width-16,size,'font-weight="bold"');y+=wrapText(title,width-16,size).length*size*1.25+7;}else y=4;
  if(description){out+=textSVG(description,8,y,width-16,size);y+=wrapText(description,width-16,size).length*size*1.25+7;}
  for(const layer of layers){if(item.hiddenLayers?.includes(layer.id))continue;const entries=legendEntries(layer).filter(e=>!item.hiddenEntries?.includes(e.key)),classified=layer.metadata?.style?.rules&&layer.metadata.style.rules.mode!=='single';
   if(classified){out+=textSVG(layer.name,8,y,width-16,size,'font-weight="bold"');y+=wrapText(layer.name,width-16,size).length*size*1.25+5;}
-  for(const entry of entries){if(entry.gradient){const id='gradient-'+layers.indexOf(layer);out+=`<defs><linearGradient id="${id}">${entry.gradient.map((c,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(c)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${y}" width="${width-16}" height="12" fill="url(#${id})"/>`;y+=27;out+=textSVG(entry.min,8,y,width/2-8,size)+`<text x="${width-8}" y="${y}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;y+=14;continue;}const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:''),lines=wrapText(label,width-72,size),row=Math.max(size*1.25*lines.length,entry.kinds.includes('point')?entry.pointSize+4:18),cy=y+row/2-size*.35;
+  for(const entry of entries){if(entry.gradient){const id='gradient-'+(item.gradientPrefix||'')+layers.indexOf(layer);out+=`<defs><linearGradient id="${id}">${entry.gradient.map((c,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(c)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${y}" width="${width-16}" height="12" fill="url(#${id})"/>`;y+=27;out+=textSVG(entry.min,8,y,width/2-8,size)+`<text x="${width-8}" y="${y}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;y+=14;continue;}const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:''),lines=wrapText(label,width-72,size),row=Math.max(size*1.25*lines.length,entry.kinds.includes('point')?entry.pointSize+4:18),cy=y+row/2-size*.35;
    if(entry.kinds.includes('point'))out+=symbolSVG(entry,34,cy);
    else if(entry.kinds.includes('shape')||entry.kinds.includes('raster'))out+=`<rect x="10" y="${cy-6}" width="28" height="12" fill="${xml(entry.fillColor||entry.color)}" fill-opacity="${entry.kinds.includes('raster')?1:entry.fillOpacity}" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':'none'}"/>`;
    else out+=`<path d="M10 ${cy}H38" fill="none" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':'none'}" opacity="${entry.opacity}"/>`;
-   out+=textSVG(label,66,y+size*.65,width-72,size);y+=row+5;
-  }y+=5;
+    out+=textSVG(label,66,y+size*.65,width-72,size);y+=row+(item.compact?0:5);
+   }y+=item.compact?0:5;
  }
  return {markup:out,height:y+4,overflow:y+4>height};
 }

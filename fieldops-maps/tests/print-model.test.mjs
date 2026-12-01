@@ -11,8 +11,20 @@ test('text tokens render current map values without interpreting HTML',()=>{asse
 test('sample layouts keep map frames and all page items inside printable margins',async()=>{
  const {sampleLayouts}=await import('../src/print-model.js');
  const templates=sampleLayouts({center:[-27,153],zoom:12,layers:[{id:'one'}]});
- assert.equal(templates.length,3);
+ assert.equal(templates.length,4);
  for(const {page} of templates){for(const item of page.items){assert.ok(item.x>=0&&item.y>=0);assert.ok(item.x+item.w<=page.width);assert.ok(item.y+item.h<=page.height);if(item.type==='map')assert.equal(item.frame,true);}}
+});
+
+test('permit frame uses current map and optional workspace logo without copying permit data',async()=>{
+ const {permitPage}=await import('../src/print-model.js');
+ const page=permitPage({...context,workspaceLogo:'data:image/png;base64,example'}),map=page.items.find(i=>i.type==='map');
+ assert.deepEqual([page.width,page.height],[420,297]);
+ assert.deepEqual(map.center,context.center);assert.notEqual(map.center,context.center);
+ assert.deepEqual(map.layers,['one']);assert.equal(page.items.find(i=>i.type==='legend').target,map.id);
+ assert.equal(page.items.find(i=>i.workspaceLogo).src,'data:image/png;base64,example');
+ assert.equal(page.items.find(i=>i.label==='Scale').text,'SCALE: NTS');
+ assert.equal(page.items.find(i=>i.label==='Drawing title').text,'{{ map.title }}');
+ assert.ok(permitPage(context).items.some(i=>i.label==='Company logo placeholder'));
 });
 
 

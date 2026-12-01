@@ -28,7 +28,28 @@ export function sampleLayouts(context){
  Object.assign(portrait.items[2],{x:12,y:240,w:120,h:40});Object.assign(portrait.items[3],{x:145,y:240,w:53,h:40});Object.assign(portrait.items[4],{x:12,y:285,w:186,h:8});
  const figure=standardPage(context);figure.name='Report figure';figure.items=figure.items.filter(i=>['map','text'].includes(i.type));Object.assign(figure.items.find(i=>i.type==='map'),{x:12,y:28,w:273,h:165});
  for(const page of [report,portrait,figure])for(const item of page.items)if(item.type==='map')item.frame=true;
- return [report,portrait,figure].map(page=>({name:page.name,page}));
+ return [report,portrait,figure,permitPage(context)].map(page=>({name:page.name,page}));
+}
+
+// A3 engineering sheet: large map above an editable drawing register.
+export function permitPage(context){
+ const id=()=>crypto.randomUUID(),mapId=id(),items=[];
+ const box=(type,label,x,y,w,h,extra={})=>items.push({id:id(),type,label,x,y,w,h,frame:true,frameColor:'#000000',frameWidth:.7,...extra});
+ const text=(label,x,y,w,h,value,size=10,extra={})=>box('text',label,x,y,w,h,{text:value,fontSize:size,textColor:'#000000',textPadding:4,textBackground:true,backgroundColor:'#ffffff',...extra});
+ box('map','Permit map',2,2,416,265,{id:mapId,center:[...context.center],zoom:context.zoom,layers:context.layers.map(l=>l.id),north:false,scale:false,measurement:'metric'});
+ box('legend','Services / features legend',2,267,232,28,{target:mapId,fontSize:9,columns:3,title:'LEGEND - SERVICES / FEATURES',compact:true});
+ text('Drawn by',234,267,29,7,'DRAWN BY:',7);
+ text('Drawing date',234,274,29,7,'DATE: {{ current.date }}',7);
+ text('Revision number',234,281,29,7,'REVISION:',7);
+ text('Revision date',234,288,29,7,'REVISION DATE:',7);
+ text('Site / company',263,267,87,10,'SITE / COMPANY',17,{textAlign:'center'});
+ text('Drawing title',263,277,87,11,'{{ map.title }}',13,{textAlign:'center'});
+ text('Scale',263,288,31,7,'SCALE: NTS',8);
+ text('Drawing number',294,288,44,7,'DRAWING No.:',8);
+ text('Sheet size',338,288,12,7,'A3',9,{textAlign:'center'});
+ if(context.workspaceLogo)box('image','Company logo',350,267,68,28,{src:context.workspaceLogo,workspaceLogo:true});
+ else text('Company logo placeholder',350,267,68,28,'COMPANY LOGO',15,{textAlign:'center',textPadding:24});
+ return {id:id(),name:'Permit map frame (A3)',width:420,height:297,dpi:300,format:'PDF',units:'mm',items};
 }
 
 // Shared by the page preview and vector output so printed frames match the editor.

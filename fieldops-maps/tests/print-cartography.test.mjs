@@ -5,6 +5,15 @@ const layer={id:'holes',name:'Holes',color:'#123456',opacity:1,metadata:{style:{
 test('classified legends retain symbols, sizes, zero-count classes and fallback',()=>{const rows=legendEntries(layer);assert.deepEqual(rows.map(r=>[r.label,r.count,r.symbol]),[['Complete',1,'square'],['Planned',0,'triangle'],['Other / missing',1,'circle']]);assert.equal(rows[0].pointSize,18);});
 test('numeric ranges include final upper boundary and missing data',()=>{const l=structuredClone(layer);l.metadata.style.rules={mode:'graduated',field:'n',classes:[{min:0,max:10},{min:10,max:20}]};l.fc.features=[0,10,20,null].map(n=>({properties:{n}}));assert.deepEqual(legendEntries(l).map(r=>r.count),[1,2,1]);});
 test('legend escapes labels, hides individual entries and reports overflow',()=>{const output=legendSVG([layer],{showCounts:true,entryLabels:{'holes:0':'<script>'},hiddenEntries:['holes:1']},180,25);assert.match(output.markup,/&lt;script&gt;/);assert.doesNotMatch(output.markup,/Planned/);assert.equal(output.overflow,true);});
+test('permit columns preserve legend entries and flag crowded sheets',()=>{
+ const layers=Array.from({length:12},(_,i)=>({id:'line'+i,name:'Service '+i,color:'#0000ff',metadata:{},fc:{features:[]}}));
+ const item={columns:3,fontSize:9,compact:true,title:'Services'};
+ const result=legendSVG(layers,item,877,106);
+ assert.equal(result.overflow,false);
+ for(const l of layers)assert.equal(result.markup.split('>'+l.name+'</text>').length-1,1);
+ assert.equal(legendSVG(layers,item,877,30).overflow,true);
+ assert.doesNotMatch(legendSVG(layers,{...item,hiddenLayers:['line0']},877,106).markup,/>Service 0</);
+});
 test('polygon holes stay compound vector paths with even-odd fill',()=>{const svg=geometrySVG({type:'Polygon',coordinates:[[[0,0],[10,0],[10,10],[0,0]],[[2,2],[3,2],[2,3],[2,2]]]},c=>c,{color:'#000000'});assert.match(svg,/fill-rule="evenodd"/);assert.equal((svg.match(/Z/g)||[]).length,2);assert.doesNotMatch(svg,/<image/);});
 test('rotation and inverse map footprint agree at 90 degrees',()=>{assert.equal(bearing(-90),270);const map={_printFrame:{width:200,height:100,bearing:90},getSize:()=>({x:300,y:300}),latLngToContainerPoint:p=>({x:p[0],y:p[1]}),containerPointToLatLng:p=>p};const p=framePoint(map,[170,150]);assert.ok(Math.abs(p[0]-100)<1e-8);assert.ok(Math.abs(p[1]-70)<1e-8);assert.deepEqual(frameLatLng(map,...p),[170,150]);assert.ok(Math.abs(rotatePoint(1,0,90)[1]-1)<1e-8);});
 
