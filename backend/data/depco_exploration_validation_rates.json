@@ -2354,6 +2354,48 @@
       "rig_type": "All",
       "sort_order": 900,
       "reference_name": "User confirmed 1 December 2026: Other_Work_Rate $485/hour"
+    },
+    {
+      "scope": "A",
+      "cost_code": "DEPCO_A_CEMENT_C24273",
+      "name": "Cement - Quarrico C24273",
+      "unit": "lump sum",
+      "charge": 1899.73,
+      "section": "Consumables",
+      "status": "Active",
+      "review": false,
+      "category": "Claim-specific cement delivery",
+      "rig_type": "All",
+      "sort_order": 1035,
+      "reference_name": "Claim 1 DR17!141; 15/10/2026; As per Quarrico docket #C24273, Invoice 00034737"
+    },
+    {
+      "scope": "A",
+      "cost_code": "DEPCO_A_CEMENT_C24370",
+      "name": "Cement - Quarrico C24370",
+      "unit": "lump sum",
+      "charge": 1925.72,
+      "section": "Consumables",
+      "status": "Active",
+      "review": false,
+      "category": "Claim-specific cement delivery",
+      "rig_type": "All",
+      "sort_order": 1036,
+      "reference_name": "Claim 1 DR17!220; 30/10/2026; As per Quarrico docket #C24370, Quarrico Inv 00034863 (2.4m3)"
+    },
+    {
+      "scope": "A",
+      "cost_code": "DEPCO_A_CEMENT_C24405",
+      "name": "Cement - Quarrico C24405",
+      "unit": "lump sum",
+      "charge": 1849.26,
+      "section": "Consumables",
+      "status": "Active",
+      "review": false,
+      "category": "Claim-specific cement delivery",
+      "rig_type": "All",
+      "sort_order": 1037,
+      "reference_name": "Claim 1 DR17!308; 04/11/2026; Quarrico Docket #C24405, Quarrico Invoice 00034897"
     }
   ]
 }
