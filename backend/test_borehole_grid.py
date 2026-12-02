@@ -58,3 +58,48 @@ def test_patch_checks_write_access_revision_and_audit(monkeypatch):
     assert client.patch('/borehole-library/cell',json=body).status_code==403
     assert client.patch('/borehole-library/cell',json={**body,'column':'Borehole'}).status_code==400
     assert len(events)==1
+
+def test_range_is_atomic_on_validation_conflict_and_permission_failure(monkeypatch):
+    from copy import deepcopy
+    iid='00000000-0000-4000-a000-000000000001'
+    saved={};events=[];denied_row=None
+    class Cur:
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def execute(self,sql,args):
+            self.sql=sql;self.args=args
+            if sql.startswith('INSERT INTO borehole_library_cells'):
+                saved[(args[4],args[5])]={'value':args[6].adapted,'revision':args[7]}
+        def fetchone(self):
+            if 'FROM borehole_library_imports' in self.sql:return dict(workspace_id='w',business_project_id='p',summary={'columns':{'Drilling':['HoleSize','Comments']}})
+            if 'SELECT fields' in self.sql:
+                if self.args[1]==denied_row:raise HTTPException(403,'Denied')
+                return {'fields':{'HoleSize':90}}
+            if 'SELECT value,revision' in self.sql:return saved.get((self.args[2],self.args[3]))
+    class Conn:
+        def cursor(self):return Cur()
+    @contextmanager
+    def conn():
+        before=deepcopy(saved);before_events=list(events)
+        try:yield Conn()
+        except Exception:
+            saved.clear();saved.update(before);events[:]=before_events;raise
+    monkeypatch.setattr(grid,'library_scope',lambda *args:None)
+    monkeypatch.setattr(grid,'record_audit_event',lambda cur,**event:events.append(event))
+    app=FastAPI();app.include_router(grid.create_borehole_grid_router(conn));client=TestClient(app)
+    def cell(row,value,revision=0):return dict(import_id=iid,sheet='Drilling',source_row=row,column='HoleSize',value=value,expected_revision=revision)
+    def paste(cells):return client.patch('/borehole-library/cells',json={'cells':cells})
+    response=paste([cell(2,'96'),cell(3,'invalid')]);assert response.status_code==400
+    assert 'Nothing pasted' in response.json()['detail'];assert saved=={} and events==[]
+    denied_row=3
+    assert paste([cell(2,'96'),cell(3,'100')]).status_code==403;assert saved=={}
+    denied_row=None
+    assert paste([cell(2,'96'),cell(3,'100')]).json()['saved']==2
+    assert len(events)==2 and saved[(2,'HoleSize')]['value']==96
+    assert paste([cell(2,'101',1),cell(3,'102',0)]).status_code==409
+    assert saved[(2,'HoleSize')]['value']==96 and len(events)==2
+    assert paste([cell(2,'1'),cell(2,'2')]).status_code==400
+    assert paste([]).status_code==422
+    assert paste([cell(i,'1') for i in range(2001)]).status_code==422
+    assert paste([cell(2,'1',1),{**cell(3,'2',1),'column':'Borehole'}]).status_code==400
+    assert saved[(2,'HoleSize')]['value']==96

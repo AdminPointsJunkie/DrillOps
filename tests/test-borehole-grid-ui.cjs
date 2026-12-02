@@ -8,8 +8,9 @@ const record={import_id:'00000000-0000-4000-a000-000000000001',source_row:2,fiel
 let requests=[],conflict=false;
 w.fetch=async(url,options={})=>{requests.push({url,options});
  if(new URL(url).pathname.endsWith('/imports'))return {ok:true,json:async()=>[]};
+ if(new URL(url).pathname.endsWith('/cells')){if(conflict)return {ok:false,json:async()=>({detail:'Nothing pasted. This cell changed.'})};return {ok:true,json:async()=>({saved:JSON.parse(options.body).cells.length})};}
  if(options.method==='PATCH'){const b=JSON.parse(options.body);if(conflict)return {ok:false,json:async()=>({detail:'This cell changed. Refresh before editing again.'})};record.fields[b.column]=b.value;record.revisions[b.column]=(record.revisions[b.column]||0)+1;return {ok:true,json:async()=>({value:b.value,revision:record.revisions[b.column]})};}
- return {ok:true,json:async()=>({columns:['Borehole','HoleSize','Comments','Blank'],rows:[structuredClone(record)],total:150,writable_imports:[record.import_id],counts:{'Borehole Header':150,Drilling:90}})};
+ return {ok:true,json:async()=>({columns:['Borehole','HoleSize','Comments','Blank'],rows:[{...structuredClone(record),source_row:2+Number(new URL(url).searchParams.get("offset")||0)}],total:150,writable_imports:[record.import_id],counts:{'Borehole Header':150,Drilling:90}})};
 };
 w.eval(fs.readFileSync(path.join(base,'project-sites.js'),'utf8'));
 w.eval(fs.readFileSync(path.join(base,'borehole-library.js'),'utf8'));
@@ -27,6 +28,18 @@ const el=id=>w.document.getElementById('bl-'+id),wait=()=>new Promise(r=>setTime
  await el('next').onclick();await wait();assert.equal(new URL(requests.at(-1).url).searchParams.get('offset'),'100');
  assert.equal(el('site').options.length,6);el('site').value='Carborough Downs';el('site').dispatchEvent(new w.Event('change'));await wait();assert.equal(new URL(requests.at(-1).url).searchParams.get('site'),'Carborough Downs');assert.equal(new URL(requests.at(-1).url).searchParams.has('project_id'),false);
  el('manage').click();await wait();assert.equal(el('import-dialog').open,true);assert.equal(el('import-site').value,'Carborough Downs');el('import-close').click();assert.equal(el('import-dialog').open,false);
+ const paste=async(raw,col=1)=>{const target=el('rows').querySelector('[data-col="'+col+'"]'),event=new w.Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:{getData:()=>raw}});target.dispatchEvent(event);await wait();};
+ const batches=()=>requests.filter(r=>new URL(r.url).pathname.endsWith('/cells'));
+ await paste('96\t"Line one\nLine two with ""quotes"""\t\r\n100\tsecond\tlast\r\n');
+ let batch=JSON.parse(batches().at(-1).options.body).cells;assert.equal(batch.length,6);assert.equal(batch[1].value,'Line one\nLine two with "quotes"');assert.equal(batch[2].value,'');assert.equal(batch[3].value,'100');assert.equal(batch[3].source_row,3);assert.match(el('message').textContent,/Pasted 6 cells/);
+ let n=batches().length;
+ await paste('96\ttoo\twide\textra');assert.equal(batches().length,n);assert.match(el('message').textContent,/last column/);
+ await paste('CD2',0);assert.equal(batches().length,n);assert.match(el('message').textContent,/read-only identity/);
+ await paste('1\t2\n3');assert.equal(batches().length,n);assert.match(el('message').textContent,/rectangular/);
+ await paste('1\n'.repeat(2001));assert.equal(batches().length,n);assert.match(el('message').textContent,/2,000/);
+ await paste('1\n'.repeat(151));assert.equal(batches().length,n);assert.match(el('message').textContent,/last matching row/);
+ conflict=true;await paste('97');assert.match(el('message').textContent,/Nothing pasted/);assert.equal(w.document.getElementById('page-borehole-library').inert,false);conflict=false;
+ await paste('98');assert.match(el('message').textContent,/Pasted 1 cells/);
  if(process.env.GRID_PREVIEW_DIR){fs.mkdirSync(process.env.GRID_PREVIEW_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.GRID_PREVIEW_DIR,'index.html'),'<!doctype html><meta charset="utf-8"><style>body{font:12px Arial;margin:12px}'+fs.readFileSync(path.join(base,'tracking.css'),'utf8')+fs.readFileSync(path.join(base,'borehole-library.css'),'utf8')+'</style>'+w.document.body.innerHTML);}
  console.log('Spreadsheet UI passed: all tabs/columns, search/filter/sort, double-click edit, save, Escape, conflict recovery and pagination.');dom.window.close();
 })().catch(e=>{console.error(e);dom.window.close();process.exitCode=1});

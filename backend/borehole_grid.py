@@ -4,7 +4,7 @@ import math
 from uuid import UUID
 from typing import Any
 from fastapi import APIRouter,HTTPException,Query,Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from psycopg2.extras import Json
 from borehole_library import library_scope
 from borehole_library_parser import SHEETS
@@ -20,6 +20,9 @@ class CellEdit(BaseModel):
     column:str
     value:Any=None
     expected_revision:int=0
+
+class RangeEdit(BaseModel):
+    cells:list[CellEdit]=Field(min_length=1,max_length=2000)
 
 def converted(value,original,column):
     if value is None or value=='':return None
@@ -108,32 +111,53 @@ def create_borehole_grid_router(get_conn):
                 return dict(columns=columns,rows=rows,total=total,sheet=sheet,readonly_columns=sorted(IDENTITY),writable_imports=writable,
                     counts={s:sum(j['summary'].get('counts',{}).get(s,0) for j in jobs) for s in SHEETS})
 
-    @router.patch('/cell')
-    def edit(request:Request,body:CellEdit):
+    def save_cell(cur,request,body):
         if body.sheet not in SHEETS or body.source_row<1:raise HTTPException(400,'Invalid source cell.')
         if body.column in IDENTITY:raise HTTPException(400,'Borehole identity columns are read-only to preserve record links.')
+        cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published'",(str(body.import_id),));job=cur.fetchone()
+        if not job:raise HTTPException(404,'Library not found.')
+        library_scope(cur,request,True,job['business_project_id'])
+        if body.column not in job['summary'].get('columns',{}).get(body.sheet,[]):raise HTTPException(400,'Unknown column.')
+        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(body.import_id)+body.sheet+str(body.source_row),))
+        table='borehole_library_headers' if body.sheet=='Borehole Header' else 'borehole_library_records'
+        sql=f'SELECT fields FROM {table} WHERE import_id=%s AND source_row=%s'
+        args=[str(body.import_id),body.source_row]
+        if body.sheet!='Borehole Header':sql+=' AND sheet=%s';args.append(body.sheet)
+        cur.execute(sql,args);row=cur.fetchone()
+        if not row:raise HTTPException(404,'Source row not found.')
+        original=row['fields'].get(body.column)
+        cur.execute('SELECT value,revision FROM borehole_library_cells WHERE import_id=%s AND sheet=%s AND source_row=%s AND column_name=%s', (str(body.import_id),body.sheet,body.source_row,body.column));existing=cur.fetchone()
+        revision=existing['revision'] if existing else 0
+        if revision!=body.expected_revision:raise HTTPException(409,'This cell changed since you loaded it. Refresh before editing again.')
+        value=converted(body.value,original,body.column);before=existing['value'] if existing else original
+        cur.execute('''INSERT INTO borehole_library_cells(import_id,workspace_id,business_project_id,sheet,source_row,column_name,value,revision)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(import_id,sheet,source_row,column_name)
+          DO UPDATE SET value=excluded.value,revision=excluded.revision,updated_at=now()''',
+          (str(body.import_id),job['workspace_id'],job['business_project_id'],body.sheet,body.source_row,body.column,Json(value),revision+1))
+        record_audit_event(cur,action='update',entity_type='borehole_library_cell',entity_key=str(body.import_id),details=dict(sheet=body.sheet,source_row=body.source_row,column=body.column,original=original,before=before,after=value,revision=revision+1))
+        return dict(value=value,revision=revision+1)
+
+    @router.patch('/cell')
+    def edit(request:Request,body:CellEdit):
         with get_conn() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published'",(str(body.import_id),));job=cur.fetchone()
-                if not job:raise HTTPException(404,'Library not found.')
-                library_scope(cur,request,True,job['business_project_id'])
-                if body.column not in job['summary'].get('columns',{}).get(body.sheet,[]):raise HTTPException(400,'Unknown column.')
-                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(body.import_id)+body.sheet+str(body.source_row),))
-                table='borehole_library_headers' if body.sheet=='Borehole Header' else 'borehole_library_records'
-                sql=f'SELECT fields FROM {table} WHERE import_id=%s AND source_row=%s'
-                args=[str(body.import_id),body.source_row]
-                if body.sheet!='Borehole Header':sql+=' AND sheet=%s';args.append(body.sheet)
-                cur.execute(sql,args);row=cur.fetchone()
-                if not row:raise HTTPException(404,'Source row not found.')
-                original=row['fields'].get(body.column)
-                cur.execute('SELECT value,revision FROM borehole_library_cells WHERE import_id=%s AND sheet=%s AND source_row=%s AND column_name=%s', (str(body.import_id),body.sheet,body.source_row,body.column));existing=cur.fetchone()
-                revision=existing['revision'] if existing else 0
-                if revision!=body.expected_revision:raise HTTPException(409,'This cell changed since you loaded it. Refresh before editing again.')
-                value=converted(body.value,original,body.column);before=existing['value'] if existing else original
-                cur.execute('''INSERT INTO borehole_library_cells(import_id,workspace_id,business_project_id,sheet,source_row,column_name,value,revision)
-                  VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(import_id,sheet,source_row,column_name)
-                  DO UPDATE SET value=excluded.value,revision=excluded.revision,updated_at=now()''',
-                  (str(body.import_id),job['workspace_id'],job['business_project_id'],body.sheet,body.source_row,body.column,Json(value),revision+1))
-                record_audit_event(cur,action='update',entity_type='borehole_library_cell',entity_key=str(body.import_id),details=dict(sheet=body.sheet,source_row=body.source_row,column=body.column,original=original,before=before,after=value,revision=revision+1))
-                return dict(value=value,revision=revision+1)
+                return save_cell(cur,request,body)
+
+    @router.patch('/cells')
+    def edit_range(request:Request,body:RangeEdit):
+        keys=[(str(c.import_id),c.sheet,c.source_row,c.column) for c in body.cells]
+        if len(set(keys))!=len(keys):raise HTTPException(400,'The paste contains duplicate destination cells.')
+        if len({c.sheet for c in body.cells})!=1:raise HTTPException(400,'Paste into one worksheet at a time.')
+        if sum(len(str(c.value)) for c in body.cells)>1000000:raise HTTPException(400,'Paste is too large. Copy a smaller range.')
+        # The connection context rolls back corrections AND audit entries on any failure.
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                results=[None]*len(body.cells)
+                # Stable row-lock order also prevents overlapping pastes deadlocking.
+                for i in sorted(range(len(keys)),key=lambda i:keys[i]):
+                    cell=body.cells[i]
+                    try:results[i]=save_cell(cur,request,cell)
+                    except HTTPException as exc:
+                        raise HTTPException(exc.status_code,f'Nothing pasted. Row {cell.source_row}, {cell.column}: {exc.detail}') from exc
+                return dict(cells=results,saved=len(results))
     return router

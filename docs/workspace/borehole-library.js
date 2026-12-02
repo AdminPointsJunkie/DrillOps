@@ -2,7 +2,8 @@
  'use strict';
  if(!document.getElementById('page-borehole-library'))return;
  const el=id=>document.getElementById('bl-'+id),pid=()=>el('site').value;
- let columnFilters={},sortColumn="",sortDirection="asc",columns=[],writable=[],editState=null;
+ let columnFilters={},sortColumn="",sortDirection="asc",columns=[],writable=[],editState=null,pasting=false,loadedView='';
+ const viewKey=()=>JSON.stringify([pid(),category,el('search').value,columnFilters,sortColumn,sortDirection,offset]);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const text=v=>v===null||v===undefined||v===''?'—':String(v);
  const sheets=['Borehole Header','Casing','Cementing','Drilling','Geologists','Lithology','Point Loads','Sample Dispatch','RMU & Defects'];
@@ -66,13 +67,14 @@
   return e.pending;
  }
  async function list(g=generation,p=pid()){
+  if(pasting)return;
   if(!await finishEdit())return;
-  const req=++listRequest;el('message').textContent='Loading '+category+'…';el('results').setAttribute('aria-busy','true');
+  const req=++listRequest,view=viewKey();el('message').textContent='Loading '+category+'…';el('results').setAttribute('aria-busy','true');
   el('prev').disabled=true;el('next').disabled=true;
   el('clear').hidden=!el('search').value&&!Object.values(columnFilters).some(Boolean);
   try{const data=await api('/grid',{site:p,sheet:category,search:el('search').value,filters:JSON.stringify(columnFilters),sort:sortColumn,direction:sortDirection,offset,limit:100});if(!valid(g,p)||req!==listRequest)return;
-   rows=data.rows;total=data.total;writable=data.writable_imports||[];renderTabs(data.counts);renderColumns(data.columns);
-   el('message').textContent=total.toLocaleString()+' rows · Double-click a cell to edit · Enter saves · Esc cancels';el('message').classList.remove('tracking-error');
+   loadedView=view;rows=data.rows;total=data.total;writable=data.writable_imports||[];renderTabs(data.counts);renderColumns(data.columns);
+   el('message').textContent=total.toLocaleString()+' rows · Double-click to edit · Click a cell and Ctrl+V to paste an Excel range';el('message').classList.remove('tracking-error');
    el('empty').hidden=true;el('results').hidden=false;
    el('rows').innerHTML=rows.map((r,i)=>'<tr><th class="bl-row-number" scope="row">'+r.source_row+'</th>'+columns.map((c,j)=>'<td tabindex="0" data-row="'+i+'" data-col="'+j+'" class="'+(r.revisions[c]?'bl-edited':'')+'" title="'+esc(r.fields[c]??'')+'">'+esc(r.fields[c]??'')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+(columns.length+1)+'">No matching rows.</td></tr>';
    el('grid-head').querySelectorAll('[data-sort]').forEach(b=>{const selected=columns[Number(b.dataset.sort)]===sortColumn;b.parentElement.setAttribute('aria-sort',selected?(sortDirection==='asc'?'ascending':'descending'):'none');b.querySelector('span').textContent=selected?(sortDirection==='asc'?'↑':'↓'):'↕';});
@@ -81,6 +83,7 @@
   finally{if(valid(g,p)&&req===listRequest)el('results').removeAttribute('aria-busy');}
  }
  window.loadBoreholeLibrary=async()=>{
+  if(pasting)return;
   if(!await finishEdit())return;const g=++generation;clearTimeout(timer);clearTimeout(searchTimer);job=null;rows=[];active=null;offset=0;renderTabs();
   if(el('import-dialog').open)el('import-dialog').close();
   el('results').hidden=true;el('empty').hidden=true;el('rows').innerHTML='';el('history').innerHTML='';el('preview').innerHTML='';el('publish').hidden=true;el('import-message').textContent='';el('file').value='';
@@ -106,7 +109,7 @@
  el('grid-head').onclick=e=>{const b=e.target.closest('[data-sort]');if(!b)return;const c=columns[Number(b.dataset.sort)];sortDirection=sortColumn===c&&sortDirection==='asc'?'desc':'asc';sortColumn=c;offset=0;list();};
  el('grid-head').oninput=e=>{if(!e.target.matches('[data-filter]'))return;columnFilters[columns[Number(e.target.dataset.filter)]]=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{offset=0;list();},300);};
  async function beginEdit(cell){
-  if(!cell||!await finishEdit())return;
+  if(pasting||!cell||!await finishEdit())return;
   const row=rows[Number(cell.dataset.row)],column=columns[Number(cell.dataset.col)];
   if(!writable.includes(row.import_id)){el('message').textContent='You have read-only access to this library.';return;}
   if(['Project','Borehole','Borehole Version'].includes(column)){el('message').textContent='Identity columns are read-only to preserve borehole links.';return;}
@@ -116,6 +119,66 @@
   input.onblur=()=>{if(editState?.input===input)finishEdit();};
  }
  el('rows').ondblclick=e=>beginEdit(e.target.closest('td[data-col]'));
+ // Excel clipboard text is TSV, with quoted tabs/newlines and doubled quotes.
+ function clipboardRows(raw){
+  if(raw.length>1000000)throw Error('Copy a smaller range (maximum 2,000 cells).');
+  const out=[];let row=[],value='',quoted=false,closed=false;
+  const field=()=>{row.push(value);value='';closed=false;};
+  for(let i=0;i<raw.length;i++){
+   const c=raw[i];
+   if(quoted){if(c==='"'){if(raw[i+1]==='"'){value+='"';i++;}else{quoted=false;closed=true;}}else value+=c;continue;}
+   if(c==='"'&&value===''&&!closed){quoted=true;continue;}
+   if(c==='\t'){field();continue;}
+   if(c==='\r'||c==='\n'){field();out.push(row);row=[];if(c==='\r'&&raw[i+1]==='\n')i++;continue;}
+   if(closed)throw Error('Clipboard contains an invalid quoted cell. Copy the Excel range again.');
+   value+=c;
+  }
+  if(quoted)throw Error('Clipboard contains an unfinished quoted cell. Copy the Excel range again.');
+  if(value!==''||row.length||closed||!out.length){field();out.push(row);}
+  if(out.some(r=>r.length!==out[0].length))throw Error('Copy a rectangular range from Excel. Nothing pasted.');
+  if(out.length*out[0].length>2000)throw Error('Paste up to 2,000 cells at a time. Nothing pasted.');
+  return out;
+ }
+ async function pasteRange(cell,raw){
+  if(pasting)return;
+  const page=document.getElementById('page-borehole-library');
+  try{
+   if(el('results').getAttribute('aria-busy')==='true'||loadedView!==viewKey())throw Error('Wait for the worksheet to finish loading, then paste again.');
+   const values=clipboardRows(raw),r0=Number(cell.dataset.row),c0=Number(cell.dataset.col),width=values[0].length;
+   if(c0+width>columns.length)throw Error('The copied range extends past the last column. Nothing pasted.');
+   if(offset+r0+values.length>total)throw Error('The copied range extends past the last matching row. Nothing pasted.');
+   const targetColumns=columns.slice(c0,c0+width);
+   if(targetColumns.some(c=>['Project','Borehole','Borehole Version'].includes(c)))throw Error('The range includes read-only identity columns. Copy only editable columns. Nothing pasted.');
+   // Replace an open editor with the range, without separately saving a partial paste.
+   if(editState&&!await finishEdit(true))return;
+   clearTimeout(searchTimer);pasting=true;page.inert=true;el('message').textContent='Checking pasted range…';
+   const targets=rows.slice(r0,r0+values.length);
+   // Continue beyond the visible page in the same filtered and sorted order.
+   for(let fetched=targets.length;fetched<values.length;){
+    const data=await api('/grid',{site:pid(),sheet:category,search:el('search').value,filters:JSON.stringify(columnFilters),sort:sortColumn,direction:sortDirection,offset:offset+r0+fetched,limit:Math.min(200,values.length-fetched)});
+    if(JSON.stringify(data.columns)!==JSON.stringify(columns)||!data.rows.length)throw Error('The worksheet changed. Refresh before pasting. Nothing pasted.');
+    targets.push(...data.rows);fetched+=data.rows.length;
+    for(const r of data.rows)if(!data.writable_imports.includes(r.import_id))throw Error('You have read-only access to part of this range. Nothing pasted.');
+   }
+   const cells=[];
+   targets.forEach((r,i)=>{
+    if(i<rows.length-r0&&!writable.includes(r.import_id))throw Error('You have read-only access to this library. Nothing pasted.');
+    targetColumns.forEach((column,j)=>cells.push({import_id:r.import_id,sheet:category,source_row:r.source_row,column,value:values[i][j],expected_revision:r.revisions[column]||0}));
+   });
+   el('message').textContent='Saving '+cells.length.toLocaleString()+' pasted cells…';
+   const result=await api('/cells',{}, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({cells})});
+   // Refresh because changing a filtered/sorted column may move rows.
+   pasting=false;await list();
+   el('message').textContent='Pasted '+result.saved.toLocaleString()+' cells ('+values.length+' rows × '+width+' columns).';el('message').classList.remove('tracking-error');
+  }catch(error){el('message').textContent=error.message;el('message').classList.add('tracking-error');}
+  finally{pasting=false;page.inert=false;}
+ }
+ el('rows').onpaste=e=>{
+  const cell=e.target.closest('td[data-col]');if(!cell||!e.clipboardData)return;
+  const raw=e.clipboardData.getData('text/plain');
+  if(e.target.matches('input')&&!/[\t\r\n]/.test(raw))return;
+  e.preventDefault();pasteRange(cell,raw);
+ };
  el('rows').onkeydown=e=>{if(e.key==='F2'&&e.target.matches('td[data-col]')){e.preventDefault();beginEdit(e.target);}};
  el('history').onclick=e=>{const b=e.target.closest('[data-job]');if(b){el('import-panel').open=true;poll(b.dataset.job,generation,pid());}};
  el('prev').onclick=()=>{offset=Math.max(0,offset-100);list();};el('next').onclick=()=>{offset+=100;list();};
