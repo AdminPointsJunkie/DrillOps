@@ -50,7 +50,7 @@
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
 <link rel="stylesheet" href="./workspace/project-budget-ledger.css?v=20261108-unallocated1"><link rel="stylesheet" href="./workspace/project-dashboard.css?v=20261108-report1">
-<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-sitearchive3"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="project">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Project…</div>
@@ -558,22 +558,31 @@
  <dialog id="labs-rate-dialog" class="tracking-dialog"><form id="labs-rate-form"><header><h2>Lab rate</h2><button type="button" class="btn-ghost" onclick="document.getElementById('labs-rate-dialog').close()" aria-label="Close rate">×</button></header><div class="tracking-form-grid"><label>Lab<input name="lab" required maxlength="200" list="labs-lab-names"></label><label>Category<select name="category"><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Test / suite<input name="test_name" required maxlength="200"></label><label>Unit<input name="unit" value="sample" required maxlength="200"></label><label>Rate ($)<input name="unit_price" type="number" required min="0" max="1000000000" step="0.01"></label><label>Available for new samples<select name="active"><option value="true">Active</option><option value="false">Inactive</option></select></label></div><p id="labs-rate-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary">Save rate</button></footer></form></dialog>
 </section>
 
-    <section class="page tracking-page" id="page-borehole-library">
- <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / BOREHOLE DATA</div><h1>Borehole library</h1><p id="bl-scope"></p></div><button class="btn-secondary" id="bl-refresh">Refresh</button></header>
- <p><a href="./project.html?view=borehole-qaqc">Open QA/QC report</a></p>
- <p>Find a borehole and view its collar, drilling, geology, casing, cementing, samples and test results in one place.</p>
- <details class="tracking-panel" id="bl-import-panel"><summary>Import 1Point drillhole workbook</summary>
-  <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this campaign’s library snapshot; previous imports remain in history.</p>
+    <section class="page tracking-page bl-page" id="page-borehole-library">
+ <header class="bl-heading"><div><h1>Borehole library</h1><p id="bl-scope"></p></div><div class="bl-actions"><a class="btn-secondary" href="./project.html?view=borehole-qaqc">QA/QC report</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
+ <div class="bl-toolbar">
+  <label class="bl-search">Find a borehole<input type="search" id="bl-search" placeholder="Search hole ID or source project…"></label>
+  <label>Site<select id="bl-site" aria-label="Site"></select></label>
+ </div>
+ <div class="bl-status"><p id="bl-message" role="status" aria-live="polite"></p><button id="bl-clear" class="btn-secondary" hidden>Clear filters</button></div>
+ <div id="bl-kpis" hidden></div>
+ <div id="bl-results" hidden>
+  <div class="tracking-table-wrap bl-results-table"><table class="tracking-table"><thead><tr><th>Borehole / version</th><th>Site</th><th>Type</th><th>Total depth (m)</th><th>Header</th><th><span class="bl-sr-only">Details</span></th></tr></thead><tbody id="bl-rows"></tbody></table></div>
+  <div class="bl-pagination"><span id="bl-page"></span><button class="btn-secondary" id="bl-prev" disabled>Previous</button><button class="btn-secondary" id="bl-next" disabled>Next</button></div>
+ </div>
+ <div id="bl-empty" class="bl-empty" hidden><strong id="bl-empty-title">No boreholes to display</strong><p id="bl-empty-description"></p></div>
+ <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Workbook imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
+ <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole workbook</summary>
+  <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
+  <label>Site library<select id="bl-import-site" aria-label="Import site"></select></label>
   <label class="bl-file">Workbook <input type="file" id="bl-file" accept=".xlsx"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
-  <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to this campaign</button>
+  <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to site library</button>
  </details>
- <div class="tracking-toolbar"><label>Site<select id="bl-site" aria-label="Site"></select></label><label>Find borehole or source project<input type="search" id="bl-search" placeholder="e.g. CD1749C"></label></div>
- <p>Sites follow the workbook’s source project. Unrecognised source projects appear under Unassigned.</p>
- <p id="bl-message" role="status"></p><div class="tracking-kpis" id="bl-kpis"></div>
- <div class="tracking-panel"><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Borehole</th><th>Version</th><th>Site</th><th>Source project</th><th>Type</th><th>Total depth (m)</th><th>Datum / zone</th><th>Header</th><th></th></tr></thead><tbody id="bl-rows"></tbody></table></div><div class="bl-pagination"><button class="btn-secondary" id="bl-prev">Previous</button><span id="bl-page"></span><button class="btn-secondary" id="bl-next">Next</button></div></div>
- <details class="tracking-panel"><summary>Import history</summary><div id="bl-history"></div></details>
+ <details class="tracking-panel" id="bl-history-panel"><summary>Import history</summary><div id="bl-history"></div></details>
+ </dialog>
  <dialog id="bl-dialog" class="tracking-dialog bl-dialog"><header><div><h2 id="bl-title"></h2><p id="bl-source"></p></div><button class="btn-secondary" id="bl-close" aria-label="Close borehole details">Close</button></header>
   <p id="bl-hole-note"></p><div id="bl-tabs" class="bl-tabs" role="group" aria-label="Borehole information categories"></div><p id="bl-detail-message" role="status"></p>
+  <label class="bl-empty-toggle" id="bl-empty-toggle"><input type="checkbox" id="bl-show-empty"> Show empty header fields</label>
   <dl id="bl-header-fields" class="bl-fields"></dl><div class="tracking-table-wrap" id="bl-detail-table"><table class="tracking-table"><thead id="bl-detail-head"></thead><tbody id="bl-detail-rows"></tbody></table></div>
   <div class="bl-pagination"><button class="btn-secondary" id="bl-detail-prev">Previous</button><span id="bl-detail-page"></span><button class="btn-secondary" id="bl-detail-next">Next</button></div>
  </dialog>
@@ -581,8 +590,9 @@
 
     <section class="page tracking-page" id="page-borehole-qaqc">
  <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / DATA QUALITY</div><h1>Borehole QA/QC report</h1><p id="bq-scope"></p></div><div class="bq-actions"><button class="btn-primary" id="bq-run">Run / refresh report</button><button class="btn-secondary" id="bq-print" disabled>Print report / PDF</button><button class="btn-secondary" id="bq-export" disabled>Export findings CSV</button></div></header>
- <p>Review 1Point data against source checks and EOS drill-size evidence. Filter by check to find missing diameters, size disagreements and interval changes. Proposed corrections include source reports for review; this report never changes 1Point or the uploaded data.</p>
- <p id="bq-message" role="status" aria-live="polite">Select a campaign to begin.</p>
+ <p>Review the historical site library for source-data errors. This archive is independent of drilling campaigns; campaign membership and EOS comparisons are not inferred.</p>
+ <label>Site library workbook<select id="bq-library" aria-label="Site library workbook"></select></label>
+ <p id="bq-message" role="status" aria-live="polite">Choose a site library workbook.</p>
  <div id="bq-report" hidden>
   <div id="bq-kpis" class="tracking-kpis"></div><p id="bq-source" class="bq-source"></p>
   <div class="tracking-panel bq-outcome"><h2 id="bq-outcome"></h2><p>Errors identify invalid or missing source relationships. Review items may be legitimate and need confirmation. No automatic findings does not mean the data has been signed off.</p></div>
@@ -793,7 +803,7 @@
 <script src="./workspace/navigation.js?v=20261202-qaqc1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261118-workspaces1"></script>
 <script src="./workspace/runtime.js?v=20261202-sites1"></script>
-<script src="./workspace/project-sites.js?v=20261202-sites1"></script>
+<script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 
 
 <script src="./workspace/project-budget-ledger-model.js?v=20261108-unallocated1"></script>
@@ -807,8 +817,8 @@
 <script src="./workspace/accounts-overview-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report.js?v=20261118-scope2"></script>
-<script src="./workspace/borehole-library.js?v=20261202-sites1"></script>
-<script src="./workspace/borehole-qaqc.js?v=20261202-1"></script>
+<script src="./workspace/borehole-library.js?v=20261202-sitearchive3"></script>
+<script src="./workspace/borehole-qaqc.js?v=20261202-sitearchive3"></script>
 <script src="./workspace/project-registers.js?v=20261110-1"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>
 <script src="./workspace/labs.js?v=20261108-tracking3"></script>

@@ -9,24 +9,25 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query
 from psycopg2.extras import Json, execute_values
 from starlette.concurrency import run_in_threadpool
 from audit import record_audit_event
-from project_registers import access
-from project_sites import library_site_filter, source_site
+from business_platform import current_business_scope
+from project_sites import validate_site
 from borehole_library_parser import MAX_BYTES, SHEETS, read_workbook
 
 log = logging.getLogger(__name__)
 
 
-def project_scope(cur, request, project_id, write=False):
-    access(cur, request, project_id)
-    cur.execute('SELECT * FROM projects WHERE id=%s', (project_id,))
-    project = cur.fetchone()
-    if not project or not all(project.get(k) for k in ('workspace_id','business_project_id','campaign_id')):
-        raise HTTPException(409, 'Select a campaign with a complete workspace mapping.')
-    scope = tuple(str(project[k]) for k in ('workspace_id','business_project_id','campaign_id'))
-    cur.execute('SELECT business_private.allowed(%s::uuid,%s::uuid,%s::uuid,%s,false) AS allowed', (*scope,write))
-    if not cur.fetchone()['allowed']:
-        raise HTTPException(403, 'Campaign access denied.')
-    return project, scope
+def library_scope(cur, request, write=False, project_id=None):
+    scope = current_business_scope.get()
+    if scope is None:
+        raise HTTPException(403, 'Workspace access required.')
+    project = project_id or scope.project_id
+    if write and not project:
+        raise HTTPException(409, 'Select a workspace project before importing a site library.')
+    if project:
+        cur.execute('SELECT business_private.library_allowed(%s::uuid,%s::uuid,%s) AS allowed', (scope.workspace_id,project,write))
+        if not cur.fetchone()['allowed']:
+            raise HTTPException(403, 'Site library access denied.')
+    return scope.workspace_id, project, None
 
 
 def stage_workbook(get_conn, job, path):
@@ -64,12 +65,22 @@ def stage_workbook(get_conn, job, path):
 def create_borehole_library_router(get_conn):
     router = APIRouter(prefix='/borehole-library', tags=['Borehole library'])
 
+    @router.get('/libraries')
+    def libraries(request:Request):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                library_scope(cur,request)
+                cur.execute('SELECT id,site_name,filename,summary FROM borehole_library_imports WHERE active ORDER BY site_name')
+                return cur.fetchall()
+
     @router.post('/imports')
-    async def upload(request:Request, background:BackgroundTasks, project_id:int=Form(...), file:UploadFile=File(...)):
+    async def upload(request:Request, background:BackgroundTasks, site:str=Form(...), file:UploadFile=File(...)):
         # Authorize before accepting or parsing workbook contents.
         with get_conn() as conn:
             with conn.cursor() as cur:
-                _,scope = project_scope(cur,request,project_id,True)
+                scope = library_scope(cur,request,True)
+                site = validate_site(site)
+                if not site: raise HTTPException(400, 'Choose a site for the library.')
         if not (file.filename or '').lower().endswith('.xlsx'):
             raise HTTPException(400,'Choose an .xlsx drillhole export.')
         path = None
@@ -85,16 +96,16 @@ def create_borehole_library_router(get_conn):
                     await run_in_threadpool(temp.write,chunk)
             with get_conn() as conn:
                 with conn.cursor() as cur:
-                    cur.execute('SELECT pg_advisory_xact_lock(%s,%s)', (94733,project_id))
+                    cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (str(scope[0])+site,))
                     # Reuse validated snapshots and idempotently handle repeat uploads.
-                    cur.execute("SELECT * FROM borehole_library_imports WHERE project_id=%s AND sha256=%s AND (status IN ('ready','published') OR (status='processing' AND updated_at>now()-interval '30 minutes')) ORDER BY created_at DESC LIMIT 1", (project_id,digest.hexdigest()))
+                    cur.execute("SELECT * FROM borehole_library_imports WHERE workspace_id=%s AND site_name=%s AND sha256=%s AND (status IN ('ready','published') OR (status='processing' AND updated_at>now()-interval '30 minutes')) ORDER BY created_at DESC LIMIT 1", (scope[0],site,digest.hexdigest()))
                     existing = cur.fetchone()
                     if existing:
                         return existing
-                    cur.execute("SELECT 1 FROM borehole_library_imports WHERE project_id=%s AND status='processing' AND updated_at>now()-interval '30 minutes'", (project_id,))
+                    cur.execute("SELECT 1 FROM borehole_library_imports WHERE workspace_id=%s AND site_name=%s AND status='processing' AND updated_at>now()-interval '30 minutes'", (scope[0],site))
                     if cur.fetchone():
-                        raise HTTPException(409,'Another workbook is being validated for this campaign. Wait for it to finish.')
-                    cur.execute("INSERT INTO borehole_library_imports(id,project_id,workspace_id,business_project_id,campaign_id,filename,sha256,status) VALUES (%s,%s,%s,%s,%s,%s,%s,'processing') RETURNING *", (str(uuid4()),project_id,*scope,Path(file.filename).name,digest.hexdigest()))
+                        raise HTTPException(409,'Another workbook is being validated for this site. Wait for it to finish.')
+                    cur.execute("INSERT INTO borehole_library_imports(id,site_name,workspace_id,business_project_id,campaign_id,filename,sha256,status) VALUES (%s,%s,%s,%s,%s,%s,%s,'processing') RETURNING *", (str(uuid4()),site,*scope,Path(file.filename).name,digest.hexdigest()))
                     job = dict(cur.fetchone())
             context = copy_context()
             background.add_task(context.run,stage_workbook,get_conn,job,path)
@@ -105,67 +116,68 @@ def create_borehole_library_router(get_conn):
                 Path(path).unlink(missing_ok=True)
 
     @router.get('/imports')
-    def history(request:Request, project_id:int):
+    def history(request:Request, site:str=''):
         with get_conn() as conn:
             with conn.cursor() as cur:
-                project_scope(cur,request,project_id)
-                cur.execute('SELECT * FROM borehole_library_imports WHERE project_id=%s ORDER BY created_at DESC LIMIT 20',(project_id,))
+                library_scope(cur,request)
+                if site:validate_site(site)
+                cur.execute("SELECT * FROM borehole_library_imports WHERE (%s='' OR site_name=%s) ORDER BY created_at DESC LIMIT 20",(site,site))
                 return cur.fetchall()
 
     @router.get('/imports/{import_id}')
-    def status(request:Request, import_id:UUID, project_id:int):
+    def status(request:Request, import_id:UUID):
         with get_conn() as conn:
             with conn.cursor() as cur:
-                project_scope(cur,request,project_id)
-                cur.execute('SELECT *, (status=\'processing\' AND updated_at<now()-interval \'30 minutes\') AS interrupted FROM borehole_library_imports WHERE id=%s AND project_id=%s',(str(import_id),project_id))
+                library_scope(cur,request)
+                cur.execute("SELECT *, (status='processing' AND updated_at<now()-interval '30 minutes') AS interrupted FROM borehole_library_imports WHERE id=%s",(str(import_id),))
                 result=cur.fetchone()
                 if not result: raise HTTPException(404,'Import not found.')
                 return result
 
     @router.post('/imports/{import_id}/publish')
-    def publish(request:Request, import_id:UUID, project_id:int):
+    def publish(request:Request, import_id:UUID):
         with get_conn() as conn:
             with conn.cursor() as cur:
-                project_scope(cur,request,project_id,True)
-                cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94733,project_id))
-                cur.execute('SELECT * FROM borehole_library_imports WHERE id=%s AND project_id=%s FOR UPDATE',(str(import_id),project_id))
+                cur.execute('SELECT * FROM borehole_library_imports WHERE id=%s',(str(import_id),))
                 job=cur.fetchone()
                 if not job: raise HTTPException(404,'Import not found.')
+                library_scope(cur,request,True,job['business_project_id'])
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(job['workspace_id'])+job['site_name'],))
+                cur.execute('SELECT * FROM borehole_library_imports WHERE id=%s FOR UPDATE',(str(import_id),))
+                job=cur.fetchone()
                 if job['active']: return job
                 if job['status'] not in ('ready','published'): raise HTTPException(409,'Wait for successful validation before publishing.')
-                cur.execute('UPDATE borehole_library_imports SET active=false WHERE project_id=%s AND active',(project_id,))
+                cur.execute('UPDATE borehole_library_imports SET active=false WHERE workspace_id=%s AND site_name=%s AND active',(job['workspace_id'],job['site_name']))
                 cur.execute("UPDATE borehole_library_imports SET active=true,status='published',updated_at=now() WHERE id=%s RETURNING *",(str(import_id),))
                 result=cur.fetchone()
-                record_audit_event(cur,action='import',entity_type='borehole_library',entity_key=str(import_id),project_id=project_id,details=job['summary'])
+                record_audit_event(cur,action='import',entity_type='borehole_library',entity_key=str(import_id),details={'site':job['site_name'],'summary':job['summary']})
                 return result
 
     @router.get('/holes')
-    def holes(request:Request, project_id:int, site:str=Query('',max_length=100), search:str=Query('',max_length=100), offset:int=Query(0,ge=0), limit:int=Query(50,ge=1,le=200)):
+    def holes(request:Request, site:str=Query('',max_length=100), search:str=Query('',max_length=100), offset:int=Query(0,ge=0), limit:int=Query(50,ge=1,le=200)):
         with get_conn() as conn:
             with conn.cursor() as cur:
-                project_scope(cur,request,project_id)
-                cur.execute('SELECT id,filename,summary FROM borehole_library_imports WHERE project_id=%s AND active',(project_id,))
-                active=cur.fetchone()
-                if not active:return dict(import_info=None,rows=[],total=0)
+                library_scope(cur,request)
+                if site and site!='unassigned':validate_site(site)
+                cur.execute("SELECT id,site_name,filename,summary FROM borehole_library_imports WHERE active AND (%s='' OR site_name=%s)",(site,site))
+                imports=cur.fetchall()
+                if not imports:return dict(import_info=None,rows=[],total=0)
+                active=imports[0] if len(imports)==1 else dict(filename=str(len(imports))+' site libraries')
                 pattern='%'+search.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
-                where="import_id=%s AND (borehole ILIKE %s ESCAPE '!' OR source_project ILIKE %s ESCAPE '!')"
-                args=(active['id'],pattern,pattern)
-                if site:
-                    clause, values = library_site_filter(site)
-                    where += ' AND ' + clause
-                    args += values
-                cur.execute('SELECT count(*) AS n FROM borehole_library_headers WHERE '+where,args)
+                where="h.import_id=ANY(%s::uuid[]) AND (h.borehole ILIKE %s ESCAPE '!' OR h.source_project ILIKE %s ESCAPE '!')"
+                args=([str(i['id']) for i in imports],pattern,pattern)
+                cur.execute('SELECT count(*) AS n FROM borehole_library_headers h WHERE '+where,args)
                 total=cur.fetchone()['n']
-                cur.execute('SELECT * FROM borehole_library_headers WHERE '+where+' ORDER BY borehole,source_project,version LIMIT %s OFFSET %s',(*args,limit,offset))
-                return dict(import_info=active,rows=[dict(r,site_name=source_site(r['source_project'])) for r in cur.fetchall()],total=total)
+                cur.execute('SELECT h.*,i.site_name FROM borehole_library_headers h JOIN borehole_library_imports i ON i.id=h.import_id WHERE '+where+' ORDER BY h.borehole,h.source_project,h.version,h.import_id LIMIT %s OFFSET %s',(*args,limit,offset))
+                return dict(import_info=active,rows=cur.fetchall(),total=total)
 
     @router.get('/details')
-    def details(request:Request,project_id:int,import_id:UUID,source_project:str,borehole:str,version:str,sheet:str='Borehole Header',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):
+    def details(request:Request,import_id:UUID,source_project:str,borehole:str,version:str,sheet:str='Borehole Header',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):
         if sheet not in SHEETS:raise HTTPException(400,'Unknown detail category.')
         with get_conn() as conn:
             with conn.cursor() as cur:
-                project_scope(cur,request,project_id)
-                cur.execute("SELECT summary FROM borehole_library_imports WHERE id=%s AND project_id=%s AND status='published'",(str(import_id),project_id))
+                library_scope(cur,request)
+                cur.execute("SELECT summary,site_name,filename FROM borehole_library_imports WHERE id=%s AND status='published'",(str(import_id),))
                 job=cur.fetchone()
                 if not job:raise HTTPException(404,'Published import not found.')
                 args=(str(import_id),source_project,borehole,version)
@@ -180,5 +192,5 @@ def create_borehole_library_router(get_conn):
                 else:
                     cur.execute('SELECT source_row,fields,from_depth,to_depth FROM borehole_library_records WHERE '+where+' AND sheet=%s ORDER BY source_row LIMIT %s OFFSET %s',(*args,sheet,limit,offset))
                     rows=cur.fetchall()
-                return dict(header=header,counts=counts,columns=job['summary'].get('columns',{}).get(sheet,[]),rows=rows,total=counts.get(sheet,0))
+                return dict(header=header,site_name=job['site_name'],filename=job['filename'],counts=counts,columns=job['summary'].get('columns',{}).get(sheet,[]),rows=rows,total=counts.get(sheet,0))
     return router

@@ -56,13 +56,15 @@ def test_library_route_requires_project_app():
 
 def test_scope_requires_write_permission(monkeypatch):
     import borehole_library as lib
+    from business_platform import BusinessScope
     from fastapi import HTTPException
-    monkeypatch.setattr(lib,'access',lambda *a:None)
+    token=lib.current_business_scope.set(BusinessScope('w','p','unrelated-campaign'))
     class Cur:
         def execute(self,q,p):self.q=q;self.p=p
         def fetchone(self):
-            if 'SELECT *' in self.q:return dict(workspace_id='w',business_project_id='p',campaign_id='c')
-            assert self.p[-1] is True
+            assert self.p == ('w','p',True)
             return {'allowed':False}
-    with pytest.raises(HTTPException) as exc:lib.project_scope(Cur(),None,3,True)
-    assert exc.value.status_code==403
+    try:
+        with pytest.raises(HTTPException) as exc:lib.library_scope(Cur(),None,True)
+        assert exc.value.status_code==403
+    finally:lib.current_business_scope.reset(token)

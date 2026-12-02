@@ -6,6 +6,7 @@
  window.ProjectSites={sites,options};
  for(const id of ['bh-site-filter','bl-site']){const select=document.getElementById(id);if(select)select.innerHTML=options(null,true);}
  const add=document.getElementById('add-bh-mine-site');if(add)add.innerHTML=options('');
+ const librarySite=document.getElementById('bl-import-site');if(librarySite)librarySite.innerHTML='<option value="">Choose site</option>'+sites.map(s=>'<option>'+esc(s)+'</option>').join('');
  window.setBhSite=async function(select){
   const holeId=select.closest('tr').dataset.hole,bh=bhData.find(b=>b.hole_id===holeId);
   if(!bh)return;

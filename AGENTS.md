@@ -22,3 +22,8 @@
 - Contractors belong to the company workspace and are reusable across its projects and campaigns. Weatherfords is Geophysical Logging, not Drilling; contractor type selects the KPI set and report layout.
 - Workspace Settings is a full page. The company workspace landing page presents projects and campaigns; do not restore the redundant top workspace/project/campaign dropdown bar.
 - EOS and Weatherfords imports must target the selected workspace/project/campaign. Weatherfords shows only its own logging importer.
+
+## Historical borehole library (confirmed 2 December 2026)
+
+- Imported historical boreholes belong to workspace site libraries, not drilling campaigns. Do not attach a historical archive to the 2026 campaign or infer campaign membership from its import date.
+- Library browsing, imports and QA/QC must work independently of the campaign selector. Campaign plans remain separate. EOS comparisons require an explicit confirmed linkage.

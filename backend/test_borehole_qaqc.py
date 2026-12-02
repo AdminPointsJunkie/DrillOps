@@ -109,31 +109,30 @@ def test_report_routes_require_scope_even_when_result_is_cached(monkeypatch):
     from fastapi import FastAPI,HTTPException
     from fastapi.testclient import TestClient
     calls=[];allowed=True
-    def scope(cur,req,pid):
-        calls.append(pid)
+    def scope(cur,req):
+        calls.append(True)
         if not allowed:raise HTTPException(403,'Denied')
         return dict(name='Test',program='Exploration',year=2026),()
     class Cur:
         def __enter__(self):return self
         def __exit__(self,*a):pass
         def execute(self,sql,args):self.args=args
-        def fetchone(self):return dict(id='123',summary={}) if self.args[0]==3 else None
+        def fetchone(self):return dict(id='123',site_name='Carborough Downs',summary={}) if self.args[0]=='00000000-0000-4000-a000-000000000001' else None
     class Conn:
         def cursor(self):return Cur()
     @contextmanager
     def conn():yield Conn()
-    monkeypatch.setattr(api,'project_scope',scope)
+    monkeypatch.setattr(api,'library_scope',scope)
     data=Audit([header()]).finish();data['source']={'import_id':'123'}
     monkeypatch.setattr(api,'load_report',lambda *a:data)
     app=FastAPI();app.include_router(api.create_borehole_qaqc_router(conn));client=TestClient(app)
-    assert client.get('/borehole-library/qaqc/report?project_id=3').json()['status']=='complete'
+    assert client.get('/borehole-library/qaqc/report?import_id=00000000-0000-4000-a000-000000000001').json()['status']=='complete'
     allowed=False
-    assert client.get('/borehole-library/qaqc/report?project_id=3').status_code==403
-    assert client.get('/borehole-library/qaqc/export?project_id=3&import_id=00000000-0000-4000-a000-000000000001').status_code==403
+    assert client.get('/borehole-library/qaqc/report?import_id=00000000-0000-4000-a000-000000000001').status_code==403
+    assert client.get('/borehole-library/qaqc/export?import_id=00000000-0000-4000-a000-000000000001').status_code==403
     allowed=True
-    empty=client.get('/borehole-library/qaqc/report?project_id=4').json()
-    assert empty['status']=='no_data' and 'summary' not in empty
-    assert client.get('/borehole-library/qaqc/report?project_id=4&import_id=00000000-0000-4000-a000-000000000001').status_code==404
+    assert client.get('/borehole-library/qaqc/report').status_code==400
+    assert client.get('/borehole-library/qaqc/report?import_id=00000000-0000-4000-a000-000000000002').status_code==404
     assert len(calls)==5
 
 
@@ -150,3 +149,20 @@ def test_failed_reconciliation_never_returns_a_complete_report():
         def cursor(self,**kwargs):return Cur()
     with pytest.raises(ValueError,match='row counts'):
         load_report(Conn(),dict(id='count-test',summary={'records':10,'columns':{}}))
+
+
+def test_historical_archive_never_reads_campaign_activity():
+    from borehole_qaqc_api import load_report
+    class Cur:
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def execute(self,sql,*a):
+            assert 'activities' not in sql and 'campaign_id' not in sql
+        def fetchall(self):return [header()]
+        def __iter__(self):return iter([])
+    class Conn:
+        def cursor(self,**kwargs):return Cur()
+    result=load_report(Conn(),dict(id='archive-only-test',site_name='Carborough Downs',filename='historical.xlsx',sha256='test',created_at='2026-12-02',summary={'records':1,'columns':{}}))
+    assert result['source']['site_name']=='Carborough Downs'
+    assert 'project_id' not in result['source']
+    assert any('No campaign activity' in note for note in result['limitations'])

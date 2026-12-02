@@ -8,9 +8,10 @@ const w=dom.window;w.API='https://api.drillops.com.au';w.activeProjectName='Prev
 w.activeWorkspaceProject=()=>({id:pid,year:2026});w.triggerPageLoad=()=>{};w.print=()=>{printed++;};
 w.URL.createObjectURL=()=> 'blob:test';w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){};
 const findings=Array.from({length:105},(_,i)=>({id:String(i),rule:'reversed_interval',severity:i%2?'Review':'Error',title:'Reversed depth interval',source_project:'CDOWNS',borehole:'CD'+String(i+1).padStart(4,'0'),version:'1',sheet:'Lithology',source_row:i+2,related_row:null,evidence:{FromDepth:20,ToDepth:10,Comment:'<img src=x onerror=alert(1)>'},action:'Confirm the source log before correcting the depth values.'}));
-const fixture={status:'complete',source:{import_id:'00000000-0000-4000-a000-000000000001',filename:'Preview-workbook.xlsx',sha256:'preview-sha256',project_id:3},campaign:{name:'Preview campaign',program:'Exploration',year:2026},ruleset_version:'1.0',generated_at:'2026-12-02T03:00:00Z',summary:{borehole_versions:105,source_rows:210,errors:53,reviews:52,findings:105,affected_boreholes:105},coverage:[{sheet:'Lithology',supplied:true,source_rows:105,borehole_versions:105}],checks:[{rule:'reversed_interval',title:'Reversed depth interval',severity:'Error',evaluations:105,findings:105}],limitations:['Synthetic preview only. Automated data-integrity checks are not geological sign-off.']};
+const fixture={status:'complete',source:{import_id:'00000000-0000-4000-a000-000000000001',filename:'Preview-workbook.xlsx',sha256:'preview-sha256',project_id:3},library:{name:'Carborough Downs'},ruleset_version:'1.0',generated_at:'2026-12-02T03:00:00Z',summary:{borehole_versions:105,source_rows:210,errors:53,reviews:52,findings:105,affected_boreholes:105},coverage:[{sheet:'Lithology',supplied:true,source_rows:105,borehole_versions:105}],checks:[{rule:'reversed_interval',title:'Reversed depth interval',severity:'Error',evaluations:105,findings:105}],limitations:['Synthetic preview only. Automated data-integrity checks are not geological sign-off.']};
 const requests=[];
 w.fetch=async url=>{requests.push(url);const u=new URL(url),params=u.searchParams;
+ if(u.pathname.endsWith('/libraries'))return {ok:true,json:async()=>noData?[]:[{id:'00000000-0000-4000-a000-000000000001',site_name:'Carborough Downs',filename:'Preview-workbook.xlsx'}]};
  if(u.pathname.endsWith('/export'))return {ok:true,blob:async()=>new w.Blob(['test'])};
  if(noData)return {ok:true,json:async()=>({status:'no_data',message:'No published borehole library.'})};
  const filter=Object.fromEntries(['severity','rule','sheet','search'].map(k=>[k,params.get(k)||'']));
@@ -41,7 +42,8 @@ const el=id=>w.document.getElementById('bq-'+id),wait=()=>new Promise(r=>setTime
   fs.writeFileSync(path.join(dir,'print.html'),'<!doctype html><html><head><meta charset="utf-8"><title>QA/QC print layout test</title>'+style+'</head><body>'+w.document.getElementById('bq-print-document').innerHTML+'</body></html>');
  }
  pid=4;noData=true;await w.loadBoreholeQaqc();assert.equal(el('report').hidden,true);assert.equal(el('print').disabled,true);assert.equal(el('export').disabled,true);assert.match(el('message').textContent,/No published/);
- assert.match(requests.at(-1),/project_id=4/);assert.doesNotMatch(requests.at(-1),/import_id=/);
+ assert.match(requests.at(-1),/libraries/);assert.ok(requests.every(url=>!url.includes('project_id=')));
+ assert.doesNotMatch(w.document.getElementById('bq-print-document').textContent,/Preview campaign/);
  console.log('QA/QC UI passed: filters, pagination, complete filtered printing, safe source rendering, snapshot-pinned CSV, campaign change and empty state.');
  dom.window.close();
 })().catch(error=>{console.error(error);process.exitCode=1;dom.window.close();});

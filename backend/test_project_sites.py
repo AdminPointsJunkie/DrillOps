@@ -35,25 +35,29 @@ class Cursor:
     def fetchall(self): return [{'source_project':'CDOWNS','borehole':'CD1'}]
 
 
-def test_library_site_filter_is_scoped_before_count_and_pagination(monkeypatch):
+def test_library_site_filter_is_independent_of_campaign_and_applies_before_pagination(monkeypatch):
     import borehole_library as lib
-    cur=Cursor();scopes=[]
-    monkeypatch.setattr(lib,'project_scope',lambda c,r,p:scopes.append(p))
-    app=FastAPI();app.include_router(lib.create_borehole_library_router(lambda:cur))
-    client=TestClient(app)
-    result=client.get('/borehole-library/holes',params={'project_id':7,'site':'Carborough Downs','offset':50,'search':'CD%'} )
-    assert result.status_code==200 and scopes==[7]
+    class LibraryCursor(Cursor):
+        def fetchall(self):
+            if 'FROM borehole_library_imports' in self.calls[-1][0]:return [{'id':'00000000-0000-4000-a000-000000000001','site_name':'Carborough Downs','filename':'source.xlsx','summary':{}}]
+            return [{'source_project':'CDOWNS','borehole':'CD1','site_name':'Carborough Downs'}]
+    cur=LibraryCursor();scopes=[]
+    monkeypatch.setattr(lib,'library_scope',lambda c,r:scopes.append(True))
+    app=FastAPI();app.include_router(lib.create_borehole_library_router(lambda:cur));client=TestClient(app)
+    result=client.get('/borehole-library/holes',params={'site':'Carborough Downs','offset':50,'search':'CD%'})
+    assert result.status_code==200 and scopes==[True]
     assert result.json()['rows'][0]['site_name']=='Carborough Downs'
+    assert cur.calls[0][1]==('Carborough Downs','Carborough Downs')
     for sql,args in cur.calls[-2:]:
-        assert 'import_id=%s' in sql and '= ANY(%s)' in sql
-        assert args[:3]==('snapshot','%CD!%%','%CD!%%')
-        assert args[3]==['carboroughdowns','cdowns']
+        assert 'h.import_id=ANY(%s::uuid[])' in sql
+        assert 'campaign_id' not in sql and 'project_id' not in sql
+        assert args[1:3]==('%CD!%%','%CD!%%')
     assert cur.calls[-1][1][-2:]==(50,50)
-    assert client.get('/borehole-library/holes?project_id=7&site=Bad').status_code==400
+    assert client.get('/borehole-library/holes?site=Bad').status_code==400
     def denied(*args):raise HTTPException(403,'Denied')
-    monkeypatch.setattr(lib,'project_scope',denied)
+    monkeypatch.setattr(lib,'library_scope',denied)
     before=len(cur.calls)
-    assert client.get('/borehole-library/holes?project_id=8&site=Broadlea').status_code==403
+    assert client.get('/borehole-library/holes?site=Broadlea').status_code==403
     assert len(cur.calls)==before
 
 
