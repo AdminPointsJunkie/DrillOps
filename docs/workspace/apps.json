@@ -118,6 +118,7 @@
       "boreholes",
       "drilling-schedule",
       "borehole-library",
+      "borehole-qaqc",
       "project-registers",
       "labs",
       "reports",
@@ -143,6 +144,10 @@
       [
         "borehole-library",
         "Borehole library"
+      ],
+      [
+        "borehole-qaqc",
+        "QA/QC report"
       ],
       [
         "project-registers",
