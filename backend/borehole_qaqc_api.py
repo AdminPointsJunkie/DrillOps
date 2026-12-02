@@ -80,6 +80,14 @@ def csv_rows(report,rows):
 def create_borehole_qaqc_router(get_conn):
     router=APIRouter(prefix='/borehole-library/qaqc',tags=['Borehole QA/QC'])
 
+    @router.get('/libraries')
+    def libraries(request:Request):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                library_scope(cur,request)
+                cur.execute("SELECT id AS import_id,site_name,filename FROM borehole_library_imports WHERE active AND status='published' ORDER BY site_name")
+                return cur.fetchall()
+
     def authorised_report(request,import_id):
         with get_conn() as conn:
             with conn.cursor() as cur:
