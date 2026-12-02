@@ -143,8 +143,8 @@ def test_failed_reconciliation_never_returns_a_complete_report():
     class Cur:
         def __enter__(self):return self
         def __exit__(self,*a):pass
-        def execute(self,*a):pass
-        def fetchall(self):return [header()]
+        def execute(self,sql,*a):self.sql=sql
+        def fetchall(self):return [] if 'FROM activities' in self.sql else [header()]
         def __iter__(self):return iter([])
     class Conn:
         def cursor(self,**kwargs):return Cur()

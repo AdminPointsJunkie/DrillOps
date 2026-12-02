@@ -2,6 +2,8 @@
 from collections import OrderedDict
 import csv
 import io
+import json
+from hashlib import sha256
 from threading import Lock
 from time import monotonic
 from uuid import UUID, uuid4
@@ -16,7 +18,17 @@ CACHE_SECONDS=600
 
 
 def load_report(conn,job):
-    cache_key=(str(job['id']),RULESET_VERSION)
+    # Read scoped evidence before cache lookup: changes and RLS visibility must
+    # invalidate comparisons, including on filtered requests and exports.
+    with conn.cursor() as cur:
+        cur.execute("""SELECT id,source_file,date,hole_num,metres_from,metres_to,
+                       diameter,bit_type,contractor,code FROM activities
+                       WHERE workspace_id=%s AND business_project_id=%s AND campaign_id=%s
+                       AND code IN ('Drill_Core','Drill_Chip_or_Open_hole') ORDER BY id""",
+                    tuple(job.get(k) for k in ('workspace_id','business_project_id','campaign_id')))
+        activities=cur.fetchall()
+    evidence_hash=sha256(json.dumps(activities,sort_keys=True,default=str).encode()).hexdigest()
+    cache_key=(str(job['id']),RULESET_VERSION,evidence_hash)
     with _lock:
         cached=_cache.get(cache_key)
         if cached and monotonic()-cached[0]<CACHE_SECONDS:
@@ -24,7 +36,7 @@ def load_report(conn,job):
             return cached[1]
         with conn.cursor() as cur:
             cur.execute('SELECT source_project,borehole,version,source_row,fields FROM borehole_library_headers WHERE import_id=%s ORDER BY source_project,borehole,version',(str(job['id']),))
-            engine=Audit(cur.fetchall(),job['summary'].get('columns',{}))
+            engine=Audit(cur.fetchall(),job['summary'].get('columns',{}),activities)
         # Server-side cursor avoids materialising the whole detail dataset in memory.
         with conn.cursor(name='borehole_qaqc_'+uuid4().hex) as cur:
             cur.itersize=2000
@@ -36,6 +48,7 @@ def load_report(conn,job):
             raise ValueError('Stored row counts do not match the published import. The audit is incomplete; check the import before using a report.')
         report['source']=dict(import_id=str(job['id']),filename=job['filename'],sha256=job['sha256'],
                               imported_at=str(job['created_at']),project_id=job['project_id'])
+        report['source']['eos_evidence_sha256']=evidence_hash
         _cache[cache_key]=(monotonic(),report)
         _cache.move_to_end(cache_key)
         while len(_cache)>2:_cache.popitem(last=False)
@@ -61,11 +74,11 @@ def csv_rows(report,rows):
     import json
     buffer=io.StringIO();writer=csv.writer(buffer)
     yield '\ufeff'
-    columns=['Source workbook','Source SHA256','Import ID','Ruleset','Generated UTC','Finding ID','Severity','Check','Source project','Borehole','Version','Worksheet','Source row','Related row','Evidence','Suggested action']
+    columns=['Source workbook','Source SHA256','Import ID','Ruleset','Generated UTC','Finding ID','Severity','Check','Source project','Borehole','Version','Worksheet','Source row','Related row','Evidence','Suggested action','EOS evidence SHA256']
     writer.writerow(columns);yield buffer.getvalue();buffer.seek(0);buffer.truncate(0)
     for f in rows:
         values=[report['source']['filename'],report['source']['sha256'],report['source']['import_id'],report['ruleset_version'],report['generated_at'],
-                f['id'],f['severity'],f['title'],f['source_project'],f['borehole'],f['version'],f['sheet'],f['source_row'],f['related_row'],json.dumps(f['evidence'],ensure_ascii=False),f['action']]
+                f['id'],f['severity'],f['title'],f['source_project'],f['borehole'],f['version'],f['sheet'],f['source_row'],f['related_row'],json.dumps(f['evidence'],ensure_ascii=False),f['action'],report['source'].get('eos_evidence_sha256','')]
         writer.writerow([csv_cell(v) for v in values]);yield buffer.getvalue();buffer.seek(0);buffer.truncate(0)
 
 

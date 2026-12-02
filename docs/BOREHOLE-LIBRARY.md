@@ -14,6 +14,12 @@ Validation: backend parser/access tests, existing register and application acces
 
 ## QA/QC report
 
+Ruleset 1.1 adds drill-size QA/QC against EOS drilling activities visible in the selected campaign. Missing hole/core diameters and core designations, invalid diameters, core >= hole, EOS diameter disagreements and size changes within intervals are review findings. EOS source file, activity ID, date, interval, contractor and raw diameter accompany comparisons in the report, print and CSV. Existing filters include each new check.
+
+Only explicit EOS mm/inch values are compared to 1Point HoleSize (numeric 1Point diameters are interpreted as mm). No nominal-size table, bit-to-diameter inference or casing-to-hole substitution is used. The tolerance is 0.5 mm for diameters and 0.01 m for interval coverage. A missing HoleSize receives a proposed value only with complete interval coverage, one consistent measured size, no unparsed diameter and no source Reamed flag. Conflicts and size transitions require source review. Core size is never inferred from EOS hole diameter. A unique exact borehole or SiteId match is required; multiple versions are excluded. Other campaigns and unallocated activities are not compared. The limitations section states evidence coverage, including no-evidence cases.
+
+EOS rows are read under the current request scope before every cache lookup; their hash invalidates cached reports when values or visibility change. CSV includes that evidence hash. Source workbook data and 1Point remain unchanged. These are proposed corrections, not an automatic write-back integration.
+
 Open **Project → QA/QC report** after publishing a workbook. The report runs read-only data-integrity checks against the complete published snapshot. Filters select findings by severity, check, worksheet and borehole/source/version. Summary totals, coverage and the check inventory always describe the complete snapshot, with filtered finding counts shown separately.
 
 Each finding includes the exact source workbook row, borehole version, triggering values and a suggested action. Errors and review items are distinct; optional missing sheets are informational coverage. Review findings do not authorize correction. No automatic findings is not geological sign-off or laboratory QA/QC certification. Source datum codes, survey accuracy, assay standards, blanks, analytical duplicates and laboratory precision are not independently assessed.

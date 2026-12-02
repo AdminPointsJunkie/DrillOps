@@ -4,8 +4,9 @@ from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
 import math
+from borehole_qaqc_sizes import SizeAudit, SIZE_RULES
 
-RULESET_VERSION = '1.0'
+RULESET_VERSION = '1.1'
 DEPTH_TOLERANCE = 0.01
 SHEETS = ('Borehole Header','Casing','Cementing','Drilling','Geologists','Lithology','Point Loads','Sample Dispatch','RMU & Defects')
 # Review findings require interpretation; they are not asserted source errors.
@@ -30,6 +31,7 @@ RULES = {
  'date_order': ('Error', 'Completion precedes start', 'Verify the start and completion dates against drilling records.'),
  'missing_sample_id': ('Review', 'Sample dispatch has no sample ID', 'Locate the sample identifier in the dispatch record.'),
 }
+RULES.update(SIZE_RULES)
 
 
 def blank(value):
@@ -58,7 +60,7 @@ def parse_date(value):
 
 
 class Audit:
-    def __init__(self, headers, sheet_columns=None):
+    def __init__(self, headers, sheet_columns=None, activities=None):
         self.headers={tuple(str(h[k]) for k in ('source_project','borehole','version')):h for h in headers}
         self.columns=sheet_columns or {}
         self.findings=[]
@@ -69,6 +71,7 @@ class Audit:
         self.intervals=defaultdict(dict)
         self.depths={}
         for key,h in self.headers.items():self.header(key,h)
+        self.sizes=SizeAudit(self,activities or [])
 
     def check(self, rule, bad, key, sheet, row, evidence, related_row=None):
         self.checked[rule]+=1
@@ -79,7 +82,7 @@ class Audit:
         identity=json.dumps([key,sheet,row,rule,evidence],sort_keys=True,default=str)
         self.findings.append(dict(id=sha256(identity.encode()).hexdigest()[:20],rule=rule,severity=severity,
           title=title,source_project=key[0],borehole=key[1],version=key[2],sheet=sheet,
-          source_row=row or None,related_row=related_row,evidence=evidence,action=action))
+          source_row=row or None,related_row=related_row,evidence=json.loads(json.dumps(evidence,default=str)),action=action))
 
     def measurement(self, key, sheet, row, fields, label, nonnegative=False):
         value=fields.get(label)
@@ -150,6 +153,7 @@ class Audit:
             percent=self.measurement(key,sheet,row,f,'LithoPerc')
             if percent is not None:self.check('invalid_percentage',not 0<=percent<=100,key,sheet,row,{'LithoPerc':percent})
         if sheet=='Drilling':
+            self.sizes.record(key,row,f,a,b)
             recovery=self.measurement(key,sheet,row,f,'RecovLength',True)
             if recovery is not None and a is not None and b is not None and b>=a:
                 self.check('recovery_exceeds_interval',recovery>b-a+DEPTH_TOLERANCE,key,sheet,row,{'RecovLength':recovery,'run_length':b-a})
@@ -187,4 +191,4 @@ class Audit:
             'Overlap and internal gap findings require review; repeated runs and secondary descriptions may be valid. Lithology intervals are compared within each RecordSeqFlag value. Equal intervals are not treated as overlap. Unlogged sections above the first or below the last interval are not assessed.',
             'Depth comparisons use a 0.01 m tolerance. Reversed intervals use the exact source values. Coordinate datum codes and survey accuracy are not independently verified.',
             'No assay control results, reference standards or acceptance limits were supplied, so laboratory accuracy and precision are not assessed.',
-          ],findings=self.findings)
+          ]+self.sizes.limitations(),findings=self.findings)
