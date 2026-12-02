@@ -90,6 +90,20 @@
   el('prev').disabled=true;el('next').disabled=true;updateScope();await list(g,pid());
  };
  el('manage').onclick=()=>{updateScope();el('import-site').value=pid();el('import-dialog').showModal();history(generation,pid()).catch(e=>el('import-message').textContent=e.message);};
+ el('export').onclick=async()=>{
+  if(pasting||el('export').disabled||!await finishEdit())return;
+  const sheet=category,site=pid(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),120000);
+  el('export').disabled=true;el('message').textContent='Exporting full '+sheet+' tab…';
+  try{
+   const response=await fetch(API+'/borehole-library/export?'+new URLSearchParams({site,sheet}),{cache:'no-store',signal:controller.signal});
+   if(!response.ok){const error=await response.json();throw Error(error.detail||'Export failed.');}
+   const blob=await response.blob(),header=response.headers.get('Content-Disposition')||'',match=header.match(/filename\*=UTF-8''([^;]+)/i);
+   const filename=match?decodeURIComponent(match[1]):sheet+'.csv';
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   el('message').textContent='Exported '+sheet+' · all rows · original 1Point columns.';el('message').classList.remove('tracking-error');
+  }catch(error){el('message').textContent=error.name==='AbortError'?'Export took too long. Please retry.':error.message;el('message').classList.add('tracking-error');}
+  finally{clearTimeout(timeout);el('export').disabled=false;}
+ };
  el('import-close').onclick=()=>el('import-dialog').close();
  el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('search').value='';offset=0;list();};
  el('upload').onclick=async()=>{

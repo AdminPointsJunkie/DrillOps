@@ -5,9 +5,12 @@ const dom=new JSDOM(fs.readFileSync(path.join(base,'panels/borehole-library.html
 const w=dom.window;w.API='https://api.drillops.com.au';w.triggerPageLoad=()=>{};
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
 const record={import_id:'00000000-0000-4000-a000-000000000001',source_row:2,fields:{Borehole:'CD1',HoleSize:96,Comments:'<script>bad</script>',Blank:null},revisions:{}};
-let requests=[],conflict=false;
+let requests=[],conflict=false,exportFailure=false,downloads=[];
+w.URL.createObjectURL=()=> 'blob:test';w.URL.revokeObjectURL=()=>{};
+w.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download)};
 w.fetch=async(url,options={})=>{requests.push({url,options});
  if(new URL(url).pathname.endsWith('/imports'))return {ok:true,json:async()=>[]};
+ if(new URL(url).pathname.endsWith('/export'))return exportFailure?{ok:false,json:async()=>({detail:'Export denied'})}:{ok:true,blob:async()=>new w.Blob(['Borehole,HoleSize\r\nCD1,96']),headers:{get:()=>"attachment; filename*=UTF-8''CDOWNS%20-%20Drilling.csv"}};
  if(new URL(url).pathname.endsWith('/cells')){if(conflict)return {ok:false,json:async()=>({detail:'Nothing pasted. This cell changed.'})};return {ok:true,json:async()=>({saved:JSON.parse(options.body).cells.length})};}
  if(options.method==='PATCH'){const b=JSON.parse(options.body);if(conflict)return {ok:false,json:async()=>({detail:'This cell changed. Refresh before editing again.'})};record.fields[b.column]=b.value;record.revisions[b.column]=(record.revisions[b.column]||0)+1;return {ok:true,json:async()=>({value:b.value,revision:record.revisions[b.column]})};}
  return {ok:true,json:async()=>({columns:['Borehole','HoleSize','Comments','Blank'],rows:[{...structuredClone(record),source_row:2+Number(new URL(url).searchParams.get("offset")||0)}],total:150,writable_imports:[record.import_id],counts:{'Borehole Header':150,Drilling:90}})};
@@ -28,6 +31,8 @@ const el=id=>w.document.getElementById('bl-'+id),wait=()=>new Promise(r=>setTime
  await el('next').onclick();await wait();assert.equal(new URL(requests.at(-1).url).searchParams.get('offset'),'100');
  assert.equal(el('site').options.length,6);el('site').value='Carborough Downs';el('site').dispatchEvent(new w.Event('change'));await wait();assert.equal(new URL(requests.at(-1).url).searchParams.get('site'),'Carborough Downs');assert.equal(new URL(requests.at(-1).url).searchParams.has('project_id'),false);
  el('manage').click();await wait();assert.equal(el('import-dialog').open,true);assert.equal(el('import-site').value,'Carborough Downs');el('import-close').click();assert.equal(el('import-dialog').open,false);
+ await el('export').onclick();assert.equal(downloads.at(-1),'CDOWNS - Drilling.csv');let exportQuery=new URL(requests.at(-1).url).searchParams;assert.equal(exportQuery.get('sheet'),'Drilling');assert.equal(exportQuery.get('site'),'Carborough Downs');assert.equal(exportQuery.has('offset'),false);assert.equal(exportQuery.has('filters'),false);assert.equal(el('export').disabled,false);
+ exportFailure=true;await el('export').onclick();assert.match(el('message').textContent,/Export denied/);assert.equal(downloads.length,1);assert.equal(el('export').disabled,false);exportFailure=false;
  const paste=async(raw,col=1)=>{const target=el('rows').querySelector('[data-col="'+col+'"]'),event=new w.Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:{getData:()=>raw}});target.dispatchEvent(event);await wait();};
  const batches=()=>requests.filter(r=>new URL(r.url).pathname.endsWith('/cells'));
  await paste('96\t"Line one\nLine two with ""quotes"""\t\r\n100\tsecond\tlast\r\n');
