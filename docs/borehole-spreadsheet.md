@@ -6,7 +6,7 @@ At the top, choose **Filter column**, optionally **Find value**, then choose **F
 
 Date columns use **dd/mm/yyyy**, including leading zeros. Edits, Excel pastes and imports convert valid ISO dates and day/month/year values into that format. Dates sort chronologically. Invalid dates are rejected when editing or pasting; invalid imported evidence remains available for QA/QC review.
 
-Choose a worksheet tab and click **Export CSV** to download the complete tab in its original uploaded 1Point format: exact column names and order, blank columns, and original source row order. Exports include saved corrections and dd/mm/yyyy dates, with no added DrillOps columns. All rows are exported, regardless of search filters or pagination. When several site libraries are available, select one site first. CSV files contain one worksheet; select each tab to export it separately.
+Click **Export all tabs** to download one Excel (.xlsx) workbook with all original 1Point worksheet tabs, their exact names and column order, blank columns, and source row order. Exports include saved corrections and dd/mm/yyyy dates, with no added DrillOps columns. All rows and tabs are included regardless of the selected tab, search filters or pagination. When several site libraries are available, select one site first. The CSV endpoint remains available for individual-tab integrations.
 
 Open Project → Borehole library. Choose a site and worksheet tab. Every source column is included, including blank columns; scroll horizontally for wider worksheets. Column headings sort, and each column has a search filter. Use `[empty]` or `[not empty]` to find missing or populated values. Filtering and sorting cover the complete worksheet before pagination.
 

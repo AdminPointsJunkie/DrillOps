@@ -111,7 +111,7 @@ def read_workbook(path, emit, progress=lambda *args: None):
             raise ValueError('No borehole headers found.')
         if missing:
             warnings.insert(0, f'{len(missing)} borehole versions have detail rows but no source header. They are retained and labelled Missing header.')
-        return dict(counts=counts, columns=columns, boreholes=len(keys), source_headers=header_count,
+        return dict(counts=counts, columns=columns, sheet_order=wb.sheetnames, boreholes=len(keys), source_headers=header_count,
                     missing_headers=len(missing), records=total,
                     source_projects=sorted(sources), warnings=warnings)
     finally:

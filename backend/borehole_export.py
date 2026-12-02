@@ -13,6 +13,9 @@ from borehole_library import library_scope
 from borehole_library_parser import SHEETS
 from borehole_grid import grid_query
 from borehole_dates import normalise_date_fields
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ERROR_CODES
 
 
 def write_csv(output, columns, records):
@@ -28,8 +31,99 @@ def write_csv(output, columns, records):
     return count
 
 
+def write_workbook(output, columns_by_sheet, records, sheet_order=None):
+    """Stream the original tabs and columns; source text never becomes a formula."""
+    book = Workbook(write_only=True)
+    order = [s for s in (sheet_order or SHEETS) if s in columns_by_sheet]
+    sheets = {name: book.create_sheet(name) for name in order}
+    counts = {name: 0 for name in order}
+
+    def cells(sheet, values):
+        for value in values:
+            if isinstance(value, str) and (value.startswith('=') or value in ERROR_CODES):
+                cell = WriteOnlyCell(sheet, value=value)
+                cell.data_type = 's'
+                yield cell
+            else:
+                yield value
+
+    try:
+        for name, sheet in sheets.items():
+            sheet.append(list(cells(sheet, columns_by_sheet[name])))
+        for row in records:
+            name = row['sheet']
+            fields = normalise_date_fields(row['fields'])
+            sheets[name].append(list(cells(sheets[name], [fields.get(c) for c in columns_by_sheet[name]])))
+            counts[name] += 1
+        book.save(output)
+    finally:
+        book.close()
+    return counts
+
+
+def download(output, filename, media_type, count):
+    output.seek(0)
+    fallback = re.sub(r'[^A-Za-z0-9._ -]', '_', filename)
+
+    def chunks():
+        try:
+            while data := output.read(65536):
+                yield data
+        finally:
+            output.close()
+
+    return StreamingResponse(chunks(), media_type=media_type, headers={
+        'Content-Disposition': f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename, safe="")}',
+        'Cache-Control': 'no-store', 'X-Export-Rows': str(count),
+    })
+
+
 def create_borehole_export_router(get_conn):
     router = APIRouter(prefix='/borehole-library', tags=['Borehole spreadsheet'])
+
+    @router.get('/export-workbook', summary='Export all original 1Point worksheet tabs in one Excel workbook')
+    def export_workbook(request: Request, site: str = ''):
+        output = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode='w+b')
+        try:
+            with get_conn() as conn:
+                with conn.cursor() as cur:
+                    library_scope(cur, request)
+                    cur.execute("SELECT id,filename,summary FROM borehole_library_imports WHERE active AND status='published' AND (%s='' OR site_name=%s)", (site, site))
+                    jobs = cur.fetchall()
+                if not jobs:
+                    raise HTTPException(404, 'No published library to export.')
+                if len(jobs) != 1:
+                    raise HTTPException(409, 'Choose one site before exporting its 1Point workbook.')
+                job = jobs[0]
+                columns = job['summary'].get('columns', {})
+                order = job['summary'].get('sheet_order') or list(SHEETS)
+                order = [s for s in order if s in columns and s in SHEETS]
+                if not order:
+                    raise HTTPException(422, 'The library has no original worksheet columns.')
+                # All sheets and corrections share one database-query snapshot.
+                with conn.cursor(name='borehole_workbook_' + uuid4().hex) as cur:
+                    cur.itersize = 2000
+                    cur.execute('''WITH source AS (
+                        SELECT import_id,'Borehole Header'::text sheet,source_row,fields
+                        FROM borehole_library_headers WHERE import_id=%s AND source_row>0
+                        UNION ALL SELECT import_id,sheet,source_row,fields
+                        FROM borehole_library_records WHERE import_id=%s
+                    ), edits AS (
+                        SELECT sheet,source_row,jsonb_object_agg(column_name,value) patch
+                        FROM borehole_library_cells WHERE import_id=%s GROUP BY sheet,source_row
+                    ) SELECT r.sheet,r.source_row,r.fields||coalesce(e.patch,'{}'::jsonb) fields
+                    FROM source r LEFT JOIN edits e USING(sheet,source_row)
+                    WHERE r.sheet=ANY(%s::text[]) ORDER BY array_position(%s::text[],r.sheet),r.source_row''',
+                    (str(job['id']), str(job['id']), str(job['id']), order, order))
+                    counts = write_workbook(output, columns, cur, order)
+                expected = job['summary'].get('counts', {})
+                if any(name in expected and counts[name] != expected[name] for name in order):
+                    raise HTTPException(422, 'Export row counts do not match the original import. No workbook was downloaded.')
+            return download(output, Path(job['filename']).stem + ' - DrillOps.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sum(counts.values()))
+        except Exception:
+            output.close()
+            raise
 
     @router.get('/export', summary='Export a complete worksheet in uploaded 1Point column order')
     def export(request: Request, site: str = '', sheet: str = 'Borehole Header'):
