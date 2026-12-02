@@ -8011,6 +8011,7 @@ function renderBhTable(rows) {
     return '<tr data-hole="'+esc(b.hole_id)+'" style="cursor:pointer;" onclick="bhMap&&bhMap.setView(['+b.lat+','+b.lng+'],16)">'
       +'<td style="color:var(--muted);font-size:11px;">'+(b.drill_order||'')+'</td>'
       +'<td contenteditable="true" data-col="project" style="font-size:12px;">'+ esc(b.project||'')+'</td>'
+      +'<td><select aria-label="Site for '+esc(b.hole_id)+'" onclick="event.stopPropagation()" onchange="setBhSite(this)">'+ProjectSites.options(b.site_name||'')+'</select></td>'
       +'<td contenteditable="true" data-col="planned_year" style="font-size:12px;">'+ esc(b.planned_year||'')+'</td>'
       +'<td style="font-size:12px;"><a href="'+boreholeDetailUrl(b)+'" target="_blank" onclick="event.stopPropagation()" style="font-weight:700;color:var(--accent);text-decoration:none;">'+ esc(b.site_id||'Open')+'</a></td>'
       +'<td style="min-width:90px;"><a href="'+boreholeDetailUrl(b)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="font-weight:700;color:var(--accent);">'+esc(displayHoleId(b))+'</a></td>'
@@ -8037,7 +8038,7 @@ function renderBhTable(rows) {
       +'</tr>';
   }).join('');
 
-  if(!rows.length)document.getElementById('bh-body').innerHTML='<tr><td colspan="24" style="padding:20px;color:var(--muted);">No boreholes match this project, year and filters. Add a borehole or import the plan for '+esc(activeProjectName||'this project')+'.</td></tr>';
+  if(!rows.length)document.getElementById('bh-body').innerHTML='<tr><td colspan="25" style="padding:20px;color:var(--muted);">No boreholes match this project, year and filters. Add a borehole or import the plan for '+esc(activeProjectName||'this project')+'.</td></tr>';
   document.getElementById('bh-body').querySelectorAll('[contenteditable]').forEach(function(cell) {
     cell.addEventListener('blur', async function() {
       const row = cell.closest('tr');
@@ -8089,6 +8090,7 @@ async function addBorehole() {
     program:activeProgram||'Exploration',
     planned_year:document.getElementById('add-bh-year').value,
     site_id:document.getElementById('add-bh-site').value,
+    site_name:document.getElementById('add-bh-mine-site').value||null,
     bh_type:document.getElementById('add-bh-type').value,
     type:document.getElementById('add-bh-type').value,
     bit_type:document.getElementById('add-bh-bit').value,
@@ -8114,7 +8116,7 @@ async function addBorehole() {
       body:JSON.stringify({contractor:boreholePlanningContractor(), source_filename:'Manual borehole entry', boreholes:[newBh]})
     });
     if(!res.ok) { toast('Failed to add','err'); return; }
-    ['add-bh-project','add-bh-year','add-bh-site','add-bh-id','add-bh-purpose','add-bh-days','add-bh-east','add-bh-north','add-bh-rl','add-bh-depth','add-bh-eoh','add-bh-core','add-bh-seam','add-bh-budget','add-bh-drilling-budget','add-bh-notes'].forEach(function(id){
+    ['add-bh-project','add-bh-year','add-bh-mine-site','add-bh-site','add-bh-id','add-bh-purpose','add-bh-days','add-bh-east','add-bh-north','add-bh-rl','add-bh-depth','add-bh-eoh','add-bh-core','add-bh-seam','add-bh-budget','add-bh-drilling-budget','add-bh-notes'].forEach(function(id){
       const el=document.getElementById(id); if(el) el.value='';
     });
     document.getElementById('bh-add-form').style.display='none';
@@ -10162,6 +10164,8 @@ function currentFilteredBoreholes() {
   const proj = (projectEl && projectEl.value) || activeProjectName || "";
   const year = (yearEl && yearEl.value) || "";
   let filtered = bhData.slice();
+  const mineSite = document.getElementById("bh-site-filter")?.value || "";
+  if(mineSite) filtered = filtered.filter(b => mineSite === "unassigned" ? !b.site_name : b.site_name === mineSite);
   if(program) filtered = filtered.filter(boreholeMatchesActiveProgram);
   if(clientId) {
     var clientProjects = new Set(projects.filter(function(p){ return Number(p.client_id)===clientId; }).map(function(p){ return p.name; }));

@@ -33,12 +33,12 @@
  }
  async function list(g=generation,p=pid()){
   const req=++listRequest;el('message').textContent='Loading boreholes…';
-  try{const data=await api('/holes',{project_id:p,search:el('search').value,offset});if(!valid(g,p)||req!==listRequest)return;
+  try{const data=await api('/holes',{project_id:p,site:el('site').value,search:el('search').value,offset});if(!valid(g,p)||req!==listRequest)return;
    rows=data.rows;active=data.import_info;total=data.total;
    el('message').textContent=active?'Source: '+active.filename+' · '+total.toLocaleString()+' matching borehole versions':'No published borehole library for this campaign. Import a workbook to begin.';
    const summary=active?.summary||{};
    el('kpis').innerHTML=[['Borehole versions',summary.boreholes||0],['Source rows',summary.records||0],['Missing headers',summary.missing_headers||0]].map(([label,n])=>'<div><span>'+label+'</span><strong>'+Number(n).toLocaleString()+'</strong></div>').join('');
-   el('rows').innerHTML=rows.map((r,i)=>'<tr><td>'+esc(r.borehole)+'</td><td>'+esc(r.version)+'</td><td>'+esc(r.source_project)+'</td><td>'+esc(text(r.fields.BoreholeType))+'</td><td>'+esc(text(r.fields.TotalDepth))+'</td><td>'+esc([r.fields.GeodeticDatum,r.fields.UtmZone].filter(v=>v!==undefined).join(' / ')||'—')+'</td><td>'+(r.source_row?'Available':'Missing header')+'</td><td><button class="btn-secondary" data-hole="'+i+'">Open</button></td></tr>').join('');
+   el('rows').innerHTML=rows.map((r,i)=>'<tr><td>'+esc(r.borehole)+'</td><td>'+esc(r.version)+'</td><td>'+esc(r.site_name||'Unassigned')+'</td><td>'+esc(r.source_project)+'</td><td>'+esc(text(r.fields.BoreholeType))+'</td><td>'+esc(text(r.fields.TotalDepth))+'</td><td>'+esc([r.fields.GeodeticDatum,r.fields.UtmZone].filter(v=>v!==undefined).join(' / ')||'—')+'</td><td>'+(r.source_row?'Available':'Missing header')+'</td><td><button class="btn-secondary" data-hole="'+i+'">Open</button></td></tr>').join('');
    el('prev').disabled=offset===0;el('next').disabled=offset+rows.length>=total;el('page').textContent=total?(offset+1)+'–'+(offset+rows.length)+' of '+total:'0 boreholes';
   }catch(e){if(valid(g,p)&&req===listRequest)el('message').textContent=e.message;}
  }
@@ -84,6 +84,7 @@
  el('close').onclick=()=>{detailRequest++;el('dialog').close();};
  el('detail-prev').onclick=()=>{detailOffset=Math.max(0,detailOffset-100);details();};el('detail-next').onclick=()=>{detailOffset+=100;details();};
  el('prev').onclick=()=>{offset=Math.max(0,offset-50);list();};el('next').onclick=()=>{offset+=50;list();};
+ el('site').onchange=()=>{clearTimeout(searchTimer);offset=0;if(pid())list();};
  el('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{offset=0;if(pid())list();},250);};el('refresh').onclick=loadBoreholeLibrary;
  const previous=triggerPageLoad;triggerPageLoad=function(page){previous(page);if(page==='borehole-library')loadBoreholeLibrary();};
 })();

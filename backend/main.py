@@ -32,6 +32,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from admin_api import create_admin_router
 from borehole_reads import borehole_actuals_query
+from project_sites import validate_site
 from eos_weather import create_eos_weather_router
 from audit import record_audit_event, record_import_batch
 from dar_workflow import ensure_dar_schema
@@ -945,6 +946,7 @@ def init_db():
                 ("program", "TEXT DEFAULT 'Exploration'"),
                 ("planned_year", "TEXT"),
                 ("site_id", "TEXT"),
+                ("site_name", "TEXT"),
                 ("eoh_depth", "FLOAT"),
                 ("total_core", "FLOAT"),
                 ("assigned_rig", "TEXT"),
@@ -9840,6 +9842,7 @@ async def import_budget(request: Request):
     if not boreholes:
         raise HTTPException(400, "No boreholes provided")
     for b in boreholes:
+        if "site_name" in b: b["site_name"] = validate_site(b["site_name"])
         lat, lng = agd84_amg55_to_wgs84(b.get("easting"), b.get("northing"))
         b["_lat"] = lat if lat is not None else b.get("lat")
         b["_lng"] = lng if lng is not None else b.get("lng")
@@ -9872,11 +9875,12 @@ async def import_budget(request: Request):
                 (contractor,project,program,planned_year,site_id,hole_id,drill_order,days_budgeted,
                  bh_type,bit_type,purpose,easting,northing,rl,chip_depth,eoh_depth,total_core,
                  seam_tk,lat,lng,status,drilling_budget_total,earthworks_budget_total,
-                 geophysical_budget_total,geological_support_budget_total,misc_budget_total,budget_total)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                 geophysical_budget_total,geological_support_budget_total,misc_budget_total,budget_total,site_name)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (workspace_id, contractor,hole_id) DO UPDATE SET
                     project=EXCLUDED.project, program=EXCLUDED.program, planned_year=EXCLUDED.planned_year,
                     site_id=EXCLUDED.site_id, drill_order=EXCLUDED.drill_order,
+                    site_name=CASE WHEN %s THEN EXCLUDED.site_name ELSE boreholes.site_name END,
                     days_budgeted=EXCLUDED.days_budgeted,
                     bh_type=EXCLUDED.bh_type, bit_type=EXCLUDED.bit_type,
                     purpose=EXCLUDED.purpose, easting=EXCLUDED.easting,
@@ -9903,7 +9907,7 @@ async def import_budget(request: Request):
                    b.get("geophysical_budget_total"),
                    b.get("geological_support_budget_total"),
                    b.get("misc_budget_total"),
-                   b.get("budget_total")))
+                   b.get("budget_total"), b.get("site_name"), "site_name" in b))
                 imported += 1
                 if merge_hole_id != incoming_hole_id and site_id:
                     cur.execute("""
@@ -9937,8 +9941,9 @@ async def update_borehole(hole_id: str, request: Request):
     """Update a borehole; saved planner statuses survive workbook refreshes."""
     payload = await request.json()
     contractor = payload.pop("contractor", "Allianz Drilling")
-    safe = {"status","notes","days_budgeted","drilling_budget_total","earthworks_budget_total","geophysical_budget_total","geological_support_budget_total","misc_budget_total","budget_total","actual_total","drill_order","project","program","planned_year","site_id","bh_type","bit_type","purpose","easting","northing","rl","chip_depth","eoh_depth","total_core","seam_tk","lat","lng","assigned_rig","scheduled_start","scheduled_end","hole_id"}
+    safe = {"status","notes","days_budgeted","drilling_budget_total","earthworks_budget_total","geophysical_budget_total","geological_support_budget_total","misc_budget_total","budget_total","actual_total","drill_order","project","program","planned_year","site_id","bh_type","bit_type","purpose","easting","northing","rl","chip_depth","eoh_depth","total_core","seam_tk","lat","lng","assigned_rig","scheduled_start","scheduled_end","hole_id","site_name"}
     u = {k:v for k,v in payload.items() if k in safe}
+    if "site_name" in u: u["site_name"] = validate_site(u["site_name"])
     if not u: raise HTTPException(400, "No valid fields")
     params = {**u, "old_hole_id": hole_id, "contractor": contractor}
     set_clause = ",".join(f"{k}=%({k})s" for k in u)

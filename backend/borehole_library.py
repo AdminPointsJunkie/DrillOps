@@ -10,6 +10,7 @@ from psycopg2.extras import Json, execute_values
 from starlette.concurrency import run_in_threadpool
 from audit import record_audit_event
 from project_registers import access
+from project_sites import library_site_filter, source_site
 from borehole_library_parser import MAX_BYTES, SHEETS, read_workbook
 
 log = logging.getLogger(__name__)
@@ -139,7 +140,7 @@ def create_borehole_library_router(get_conn):
                 return result
 
     @router.get('/holes')
-    def holes(request:Request, project_id:int, search:str=Query('',max_length=100), offset:int=Query(0,ge=0), limit:int=Query(50,ge=1,le=200)):
+    def holes(request:Request, project_id:int, site:str=Query('',max_length=100), search:str=Query('',max_length=100), offset:int=Query(0,ge=0), limit:int=Query(50,ge=1,le=200)):
         with get_conn() as conn:
             with conn.cursor() as cur:
                 project_scope(cur,request,project_id)
@@ -149,10 +150,14 @@ def create_borehole_library_router(get_conn):
                 pattern='%'+search.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
                 where="import_id=%s AND (borehole ILIKE %s ESCAPE '!' OR source_project ILIKE %s ESCAPE '!')"
                 args=(active['id'],pattern,pattern)
+                if site:
+                    clause, values = library_site_filter(site)
+                    where += ' AND ' + clause
+                    args += values
                 cur.execute('SELECT count(*) AS n FROM borehole_library_headers WHERE '+where,args)
                 total=cur.fetchone()['n']
                 cur.execute('SELECT * FROM borehole_library_headers WHERE '+where+' ORDER BY borehole,source_project,version LIMIT %s OFFSET %s',(*args,limit,offset))
-                return dict(import_info=active,rows=cur.fetchall(),total=total)
+                return dict(import_info=active,rows=[dict(r,site_name=source_site(r['source_project'])) for r in cur.fetchall()],total=total)
 
     @router.get('/details')
     def details(request:Request,project_id:int,import_id:UUID,source_project:str,borehole:str,version:str,sheet:str='Borehole Header',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):

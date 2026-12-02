@@ -26,6 +26,7 @@
             <button onclick="showNewProjectDialog()" style="background:var(--accent);color:#fff;border:none;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;font-weight:600;" title="New Project">+</button>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
+            <label for="bh-site-filter" style="font-size:12px;font-weight:500;color:var(--muted);">Site</label><select id="bh-site-filter" onchange="filterBoreholesByProject()" aria-label="Site"></select>
             <label style="font-size:12px;font-weight:500;color:var(--muted);">Year</label>
             <select id="bh-year-select" onchange="filterBoreholesByProject()" style="background:#fff;border:1.5px solid var(--border);padding:6px 12px;border-radius:6px;font-size:13px;outline:none;color:var(--text);min-width:90px;">
               <option value="">All</option>
@@ -107,6 +108,7 @@
           <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:10px;">
             <div class="filter-group"><label>Workspace project</label><select id="add-bh-project" disabled><option value="">Select project</option></select></div>
             <div class="filter-group"><label>Year</label><input type="text" id="add-bh-year" placeholder="2026" value="2026"/></div>
+            <div class="filter-group"><label for="add-bh-mine-site">Site</label><select id="add-bh-mine-site"></select></div>
             <div class="filter-group"><label>Site ID</label><input type="text" id="add-bh-site" placeholder="CD-26-004"/></div>
             <div class="filter-group"><label>Hole ID *</label><input type="text" id="add-bh-id" placeholder="26-062"/></div>
             <div class="filter-group"><label>Type</label>
@@ -144,7 +146,7 @@
         <div class="tbl-scroll">
           <table id="bh-table">
             <thead><tr>
-              <th>#</th><th>Project</th><th>Year</th><th>Site ID</th><th>Hole ID</th><th>Type</th><th>Bit</th><th>Purpose</th>
+              <th>#</th><th>Project</th><th>Site</th><th>Year</th><th>Site ID</th><th>Hole ID</th><th>Type</th><th>Bit</th><th>Purpose</th>
               <th>Easting</th><th>Northing</th><th>RL</th><th>Chip Depth</th><th>EOH Depth</th><th>Total Core</th><th>Seam Tk</th>
               <th>Days</th><th>Status</th><th>Total Budget $</th><th>Drilling Budget $</th><th>Drilling Spend $</th><th>Total EOS $</th><th>Drilling Variance</th><th>Notes</th><th></th>
             </tr></thead>
