@@ -98,7 +98,7 @@ def create_borehole_qaqc_router(get_conn):
             try:return load_report(conn,job),project
             except ValueError as exc:raise HTTPException(422,str(exc))
 
-    @router.get('/report')
+    @router.get('/report',summary='Borehole QA/QC with EOS drill-size comparisons (ruleset 1.1)')
     def report(request:Request,project_id:int,import_id:UUID|None=None,severity:str='',rule:str='',sheet:str='',search:str=Query('',max_length=100),offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=5000)):
         data,project=authorised_report(request,project_id,import_id)
         if data is None:
