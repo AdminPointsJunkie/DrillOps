@@ -26,6 +26,38 @@ def test_filters_and_sort_are_parameterised_and_apply_before_pagination():
         with pytest.raises(HTTPException):grid.grid_query([],'Drilling',['HoleSize'],{},'',sort,direction)
     with pytest.raises(HTTPException):grid.grid_query([],'Drilling',['HoleSize'],{'bad':'x'},'','','asc')
 
+def test_exact_dropdown_filters_do_not_match_substrings_or_wildcards():
+    _,where,args,_,_=grid.grid_query([],'Drilling',['Comments'],{'Comments':{'equals':'96%_'}},'','','asc')
+    assert "coalesce(fields->>%s,'')=%s" in where
+    assert args[-2:]==['Comments','96%_']
+    _,where,args,_,_=grid.grid_query([],'Drilling',['Comments'],{'Comments':{'equals':''}},'','','asc')
+    assert args[-1]==''
+    with pytest.raises(HTTPException):grid.grid_query([],'Drilling',['Comments'],{'Comments':{'equals':[]}},'','','asc')
+
+def test_value_choices_are_scoped_corrected_searchable_and_allowlisted(monkeypatch):
+    calls=[];allowed=True
+    class Cur:
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def execute(self,sql,args):self.sql=sql;calls.append((sql,args))
+        def fetchall(self):
+            if self.sql.startswith('SELECT id,summary'):return [dict(id='00000000-0000-4000-a000-000000000001',summary={'columns':{'Drilling':['HoleSize']}})]
+            return [dict(value='96',occurrences=15,total=1)]
+    class Conn:
+        def cursor(self):return Cur()
+    @contextmanager
+    def conn():yield Conn()
+    def scope(*a):
+        if not allowed:raise HTTPException(403,'Denied')
+    monkeypatch.setattr(grid,'library_scope',scope)
+    app=FastAPI();app.include_router(grid.create_borehole_grid_router(conn));client=TestClient(app)
+    result=client.get('/borehole-library/values',params=dict(sheet='Drilling',column='HoleSize',site='Carborough Downs',search='96%')).json()
+    assert result==dict(values=[dict(value='96',count=15)],total=1,source='existing_library_values')
+    assert calls[0][1]==('Carborough Downs','Carborough Downs')
+    assert 'r.fields||coalesce(e.patch' in calls[-1][0] and calls[-1][1][-2]=='%96!%%'
+    assert client.get('/borehole-library/values?sheet=Drilling&column=bad').status_code==400
+    allowed=False;assert client.get('/borehole-library/values?sheet=Drilling&column=HoleSize').status_code==403
+
 def test_patch_checks_write_access_revision_and_audit(monkeypatch):
     calls=[];allowed=True;revision=0
     iid='00000000-0000-4000-a000-000000000001'

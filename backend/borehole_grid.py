@@ -73,6 +73,9 @@ def grid_query(imports,sheet,columns,filters,search,sort,direction):
     if search:
         clauses.append("EXISTS(SELECT 1 FROM jsonb_each_text(fields) v WHERE v.value ILIKE %s ESCAPE '!')");args.append(pattern(search))
     for column,value in filters.items():
+        if isinstance(value,dict):
+            if column not in columns or set(value)!={'equals'} or not isinstance(value['equals'],str) or len(value['equals'])>10000:raise HTTPException(400,'Invalid exact-value filter.')
+            clauses.append("coalesce(fields->>%s,'')=%s");args.extend((column,value['equals']));continue
         if column not in columns or not isinstance(value,str) or len(value)>200:raise HTTPException(400,'Invalid column filter.')
         if not value:continue
         if value in ('[empty]','[not empty]'):
@@ -93,6 +96,21 @@ def grid_query(imports,sheet,columns,filters,search,sort,direction):
 
 def create_borehole_grid_router(get_conn):
     router=APIRouter(prefix='/borehole-library',tags=['Borehole spreadsheet'])
+
+    @router.get('/values')
+    def values(request:Request,column:str,site:str='',sheet:str='Borehole Header',search:str=Query('',max_length=200)):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                library_scope(cur,request)
+                cur.execute("SELECT id,summary FROM borehole_library_imports WHERE active AND status='published' AND (%s='' OR site_name=%s)",(site,site))
+                jobs=cur.fetchall()
+                columns=list(dict.fromkeys(c for j in jobs for c in j['summary'].get('columns',{}).get(sheet,[])))
+                if column not in columns:raise HTTPException(400,'Unknown worksheet column.')
+                sql,_,args,_,_=grid_query([str(j['id']) for j in jobs],sheet,columns,{},'','','asc')
+                sql+=", choices AS (SELECT coalesce(fields->>%s,'') value,count(*) occurrences FROM grid GROUP BY 1) SELECT value,occurrences,count(*) OVER() total FROM choices WHERE value ILIKE %s ESCAPE '!' ORDER BY (lower(value)=lower(%s)) DESC,value LIMIT 200"
+                pattern='%'+search.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+                cur.execute(sql,(*args,column,pattern,search));found=cur.fetchall()
+                return dict(values=[dict(value=r['value'],count=r['occurrences']) for r in found],total=found[0]['total'] if found else 0,source='existing_library_values')
 
     @router.get('/grid')
     def grid(request:Request,site:str='',sheet:str='Borehole Header',search:str=Query('',max_length=200),filters:str=Query('{}',max_length=50000),sort:str='',direction:str='asc',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):

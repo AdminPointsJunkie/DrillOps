@@ -9,6 +9,7 @@
  const sheets=['Borehole Header','Casing','Cementing','Drilling','Geologists','Lithology','Point Loads','Sample Dispatch','RMU & Defects'];
  let generation=0,listRequest=0,detailRequest=0,offset=0,total=0,rows=[],active=null,job=null,timer=null,busy=false,searchTimer=null;
  let category='Borehole Header';
+ let valueRequest=0,valueTimer=null,choiceRequest=0,choiceTimer=null,choiceTarget=null,choiceValues=[];
  async function api(path,params={},options={}){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),options.method?120000:30000);
   try{
@@ -51,8 +52,64 @@
  function renderColumns(next){
   if(JSON.stringify(columns)===JSON.stringify(next)&&el('grid-head').children.length)return;
   columns=next;
-  el('grid-head').innerHTML='<tr><th class="bl-row-number">Row</th>'+columns.map((c,i)=>'<th scope="col" aria-sort="none"><button data-sort="'+i+'" title="Sort '+esc(c)+'">'+esc(c)+' <span class="bl-sort-icon">↕</span></button><input data-filter="'+i+'" aria-label="Filter '+esc(c)+'" placeholder="Filter…" title="Search values; use [empty] or [not empty]" value="'+esc(columnFilters[c]||'')+'"></th>').join('')+'</tr>';
+  const oldColumn=el('value-column').value;el('value-column').innerHTML='<option value="">Choose column…</option>'+columns.map(c=>'<option>'+esc(c)+'</option>').join('');el('value-column').value=columns.includes(oldColumn)?oldColumn:'';
+  loadFilterValues();
+  el('grid-head').innerHTML='<tr><th class="bl-row-number">Row</th>'+columns.map((c,i)=>'<th scope="col" aria-sort="none"><button data-sort="'+i+'" title="Sort '+esc(c)+'">'+esc(c)+' <span class="bl-sort-icon">↕</span></button><input data-filter="'+i+'" aria-label="Filter '+esc(c)+'" placeholder="Filter…" title="Search values; use [empty] or [not empty]" value="'+esc(typeof columnFilters[c]==='string'?columnFilters[c]:'')+'"></th>').join('')+'</tr>';
+  el('grid-head').querySelectorAll('[data-filter]').forEach(input=>{const f=columnFilters[columns[Number(input.dataset.filter)]];if(f&&typeof f==='object')input.placeholder='Equals: '+(f.equals||'(blank)');});
  }
+ async function loadFilterValues(){
+  const req=++valueRequest,column=el('value-column').value,sheet=category,site=pid();
+  el('value-search').disabled=!column;el('value-filter').disabled=true;el('value-filter').innerHTML='<option value="">All values</option>';
+  if(!column)return;
+  try{
+   const data=await api('/values',{site,sheet,column,search:el('value-search').value});
+   if(req!==valueRequest||site!==pid()||sheet!==category)return;
+   el('value-filter').innerHTML='<option value="">All values</option>'+data.values.map(v=>'<option value="'+esc(JSON.stringify(v.value))+'">'+esc(v.value||'(blank)')+' ('+v.count+')</option>').join('');
+   const f=columnFilters[column];if(f&&typeof f==='object'){
+    const key=JSON.stringify(f.equals);if(!Array.from(el('value-filter').options).some(o=>o.value===key))el('value-filter').add(new Option(f.equals||'(blank)',key));
+    el('value-filter').value=key;
+   }
+   el('value-filter').disabled=false;el('value-filter').title=data.total>data.values.length?'Showing 200 values. Search to narrow the list.':'Exact value filter';
+  }catch(error){if(req===valueRequest)el('message').textContent=error.message;}
+ }
+ el('value-column').onchange=()=>{clearTimeout(valueTimer);el('value-search').value='';loadFilterValues();};
+ el('value-search').oninput=()=>{clearTimeout(valueTimer);++valueRequest;el('value-filter').disabled=true;valueTimer=setTimeout(loadFilterValues,250);};
+ el('value-filter').onchange=()=>{
+  const column=el('value-column').value;if(!column)return;
+  if(el('value-filter').value==='')delete columnFilters[column];else columnFilters[column]={equals:JSON.parse(el('value-filter').value)};
+  clearTimeout(searchTimer);offset=0;el('grid-head').innerHTML='';list();
+ };
+ async function openChoices(cell){
+  if(!cell||pasting||el('results').getAttribute('aria-busy')==='true'||loadedView!==viewKey()||!await finishEdit())return;
+  const row=rows[Number(cell.dataset.row)],column=columns[Number(cell.dataset.col)];
+  if(!writable.includes(row.import_id)||['Project','Borehole','Borehole Version'].includes(column)){el('message').textContent='This cell is read-only.';return;}
+  choiceTarget={row,column,sheet:category,site:pid(),cell};el('choice-title').textContent='Choose '+column+' · row '+row.source_row;
+  el('choice-search').value='';el('choice-dialog').showModal();el('choice-search').focus();await loadChoices();
+ }
+ async function loadChoices(){
+  const req=++choiceRequest,target=choiceTarget;if(!target)return;
+  el('choice-save').disabled=true;el('choice-values').innerHTML='';el('choice-message').textContent='Loading values…';
+  try{
+   const data=await api('/values',{site:target.site,sheet:target.sheet,column:target.column,search:el('choice-search').value});
+   if(req!==choiceRequest||target!==choiceTarget)return;
+   choiceValues=data.values;el('choice-values').innerHTML=data.values.map((v,i)=>'<option value="'+i+'">'+esc(v.value||'(blank)')+' ('+v.count+')</option>').join('');el('choice-values').selectedIndex=-1;
+   el('choice-message').textContent=data.total>data.values.length?'Showing 200 of '+data.total+' values. Search to narrow the list.':data.total+' existing values. Select one to use it.';
+  }catch(error){if(req===choiceRequest)el('choice-message').textContent=error.message;}
+ }
+ el('choice-search').oninput=()=>{clearTimeout(choiceTimer);++choiceRequest;el('choice-values').innerHTML='';el('choice-save').disabled=true;choiceTimer=setTimeout(loadChoices,250);};
+ el('choice-values').onchange=()=>{el('choice-save').disabled=el('choice-values').selectedIndex<0;};
+ el('choice-close').onclick=()=>el('choice-dialog').close();
+ el('choice-dialog').addEventListener('cancel',e=>{if(el('choice-close').disabled)e.preventDefault();});
+ el('choice-dialog').addEventListener('close',()=>{clearTimeout(choiceTimer);++choiceRequest;const cell=choiceTarget?.cell;choiceTarget=null;if(cell?.isConnected)cell.focus();});
+ el('choice-save').onclick=async()=>{
+  const target=choiceTarget,index=el('choice-values').selectedIndex;if(!target||index<0)return;
+  const choice=choiceValues[index];el('choice-save').disabled=true;el('choice-values').disabled=true;el('choice-search').disabled=true;el('choice-close').disabled=true;
+  try{
+   await api('/cell',{}, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({import_id:target.row.import_id,sheet:target.sheet,source_row:target.row.source_row,column:target.column,value:choice.value,expected_revision:target.row.revisions[target.column]||0})});
+   el('choice-dialog').close();await list();el('message').textContent='Saved '+target.column+' · row '+target.row.source_row;
+  }catch(error){el('choice-message').textContent=error.message;el('choice-save').disabled=false;}
+  finally{el('choice-values').disabled=false;el('choice-search').disabled=false;el('choice-close').disabled=false;}
+ };
  async function finishEdit(cancel=false){
   const e=editState;if(!e)return true;if(e.pending)return e.pending;
   if(cancel){editState=null;e.cell.textContent=e.before??'';return true;}
@@ -74,7 +131,7 @@
   el('clear').hidden=!el('search').value&&!Object.values(columnFilters).some(Boolean);
   try{const data=await api('/grid',{site:p,sheet:category,search:el('search').value,filters:JSON.stringify(columnFilters),sort:sortColumn,direction:sortDirection,offset,limit:100});if(!valid(g,p)||req!==listRequest)return;
    loadedView=view;rows=data.rows;total=data.total;writable=data.writable_imports||[];renderTabs(data.counts);renderColumns(data.columns);
-   el('message').textContent=total.toLocaleString()+' rows · Double-click to edit · Click a cell and Ctrl+V to paste an Excel range';el('message').classList.remove('tracking-error');
+   el('message').textContent=total.toLocaleString()+' rows · Double-click to edit · Ctrl+R: choose value · Ctrl+V: paste Excel range';el('message').classList.remove('tracking-error');
    el('empty').hidden=true;el('results').hidden=false;
    el('rows').innerHTML=rows.map((r,i)=>'<tr><th class="bl-row-number" scope="row">'+r.source_row+'</th>'+columns.map((c,j)=>'<td tabindex="0" data-row="'+i+'" data-col="'+j+'" class="'+(r.revisions[c]?'bl-edited':'')+'" title="'+esc(r.fields[c]??'')+'">'+esc(r.fields[c]??'')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+(columns.length+1)+'">No matching rows.</td></tr>';
    el('grid-head').querySelectorAll('[data-sort]').forEach(b=>{const selected=columns[Number(b.dataset.sort)]===sortColumn;b.parentElement.setAttribute('aria-sort',selected?(sortDirection==='asc'?'ascending':'descending'):'none');b.querySelector('span').textContent=selected?(sortDirection==='asc'?'↑':'↓'):'↕';});
@@ -105,7 +162,7 @@
   finally{clearTimeout(timeout);el('export').disabled=false;}
  };
  el('import-close').onclick=()=>el('import-dialog').close();
- el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('search').value='';offset=0;list();};
+ el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('value-column').value='';el('value-search').value='';el('search').value='';offset=0;list();};
  el('upload').onclick=async()=>{
   if(busy)return;const file=el('file').files[0],p=pid(),g=generation,site=el('import-site').value;
   if(!site||!file){el('import-message').textContent='Choose a site and an .xlsx workbook.';return;}
@@ -194,7 +251,7 @@
   if(e.target.matches('input')&&!/[\t\r\n]/.test(raw))return;
   e.preventDefault();pasteRange(cell,raw);
  };
- el('rows').onkeydown=e=>{if(e.key==='F2'&&e.target.matches('td[data-col]')){e.preventDefault();beginEdit(e.target);}};
+ el('rows').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='r'&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();openChoices(e.target.closest('td[data-col]'));return;}if(e.key==='F2'&&e.target.matches('td[data-col]')){e.preventDefault();beginEdit(e.target);}};
  el('history').onclick=e=>{const b=e.target.closest('[data-job]');if(b){el('import-panel').open=true;poll(b.dataset.job,generation,pid());}};
  el('prev').onclick=()=>{offset=Math.max(0,offset-100);list();};el('next').onclick=()=>{offset+=100;list();};
  el('site').onchange=()=>{clearTimeout(searchTimer);columnFilters={};sortColumn='';columns=[];el('grid-head').innerHTML='';offset=0;updateScope();list();};

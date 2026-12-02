@@ -1,5 +1,9 @@
 # Borehole library spreadsheet
 
+Click a grid cell and press **Ctrl+R** (Command+R on Mac) to choose an existing value for that column. Search the list, select a value, then click **Use selected value**. This shortcut replaces browser refresh only while focus is inside a grid cell. Identity columns remain read-only. The uploaded workbook contains no mandatory validation/code lists, so these are existing library values, not an authoritative 1Point code dictionary; direct editing remains available.
+
+At the top, choose **Filter column**, optionally **Find value**, then choose **Filter value**. This applies an exact match across the full worksheet, including blank values. More than 200 choices can be narrowed with search. Select **All values** to remove that column's exact filter, or **Clear filters** to remove every filter.
+
 Date columns use **dd/mm/yyyy**, including leading zeros. Edits, Excel pastes and imports convert valid ISO dates and day/month/year values into that format. Dates sort chronologically. Invalid dates are rejected when editing or pasting; invalid imported evidence remains available for QA/QC review.
 
 Choose a worksheet tab and click **Export CSV** to download the complete tab in its original uploaded 1Point format: exact column names and order, blank columns, and original source row order. Exports include saved corrections and dd/mm/yyyy dates, with no added DrillOps columns. All rows are exported, regardless of search filters or pagination. When several site libraries are available, select one site first. CSV files contain one worksheet; select each tab to export it separately.

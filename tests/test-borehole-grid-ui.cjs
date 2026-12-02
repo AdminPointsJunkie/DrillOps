@@ -3,13 +3,14 @@ const {JSDOM}=require(process.env.DRILLOPS_JSDOM_PATH||'../fieldops-maps/node_mo
 const base=path.join(__dirname,'../docs/workspace');
 const dom=new JSDOM(fs.readFileSync(path.join(base,'panels/borehole-library.html'),'utf8'),{runScripts:'outside-only',url:'https://www.drillops.com.au/project.html'});
 const w=dom.window;w.API='https://api.drillops.com.au';w.triggerPageLoad=()=>{};
-w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
+w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
 const record={import_id:'00000000-0000-4000-a000-000000000001',source_row:2,fields:{Borehole:'CD1',HoleSize:96,Comments:'<script>bad</script>',Blank:null},revisions:{}};
 let requests=[],conflict=false,exportFailure=false,downloads=[];
 w.URL.createObjectURL=()=> 'blob:test';w.URL.revokeObjectURL=()=>{};
 w.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download)};
 w.fetch=async(url,options={})=>{requests.push({url,options});
  if(new URL(url).pathname.endsWith('/imports'))return {ok:true,json:async()=>[]};
+ if(new URL(url).pathname.endsWith('/values'))return {ok:true,json:async()=>({values:[{value:'',count:2},{value:'96',count:15}],total:2,source:'existing_library_values'})};
  if(new URL(url).pathname.endsWith('/export'))return exportFailure?{ok:false,json:async()=>({detail:'Export denied'})}:{ok:true,blob:async()=>new w.Blob(['Borehole,HoleSize\r\nCD1,96']),headers:{get:()=>"attachment; filename*=UTF-8''CDOWNS%20-%20Drilling.csv"}};
  if(new URL(url).pathname.endsWith('/cells')){if(conflict)return {ok:false,json:async()=>({detail:'Nothing pasted. This cell changed.'})};return {ok:true,json:async()=>({saved:JSON.parse(options.body).cells.length})};}
  if(options.method==='PATCH'){const b=JSON.parse(options.body);if(conflict)return {ok:false,json:async()=>({detail:'This cell changed. Refresh before editing again.'})};record.fields[b.column]=b.value;record.revisions[b.column]=(record.revisions[b.column]||0)+1;return {ok:true,json:async()=>({value:b.value,revision:record.revisions[b.column]})};}
@@ -45,6 +46,14 @@ const el=id=>w.document.getElementById('bl-'+id),wait=()=>new Promise(r=>setTime
  await paste('1\n'.repeat(151));assert.equal(batches().length,n);assert.match(el('message').textContent,/last matching row/);
  conflict=true;await paste('97');assert.match(el('message').textContent,/Nothing pasted/);assert.equal(w.document.getElementById('page-borehole-library').inert,false);conflict=false;
  await paste('98');assert.match(el('message').textContent,/Pasted 1 cells/);
+ el('value-column').value='HoleSize';el('value-column').dispatchEvent(new w.Event('change'));await wait();assert.equal(el('value-filter').disabled,false);assert.equal(el('value-filter').options.length,3);
+ el('value-filter').value=JSON.stringify('96');el('value-filter').dispatchEvent(new w.Event('change'));await wait();
+ const gridRequest=requests.filter(r=>new URL(r.url).pathname.endsWith('/grid')).at(-1);assert.deepEqual(JSON.parse(new URL(gridRequest.url).searchParams.get('filters')).HoleSize,{equals:'96'});
+ let key=new w.KeyboardEvent('keydown',{key:'r',ctrlKey:true,bubbles:true,cancelable:true});el('rows').querySelector('[data-col="1"]').dispatchEvent(key);await wait();assert.equal(key.defaultPrevented,true);assert.equal(el('choice-dialog').open,true);assert.equal(el('choice-save').disabled,true);
+ el('choice-values').selectedIndex=1;el('choice-values').dispatchEvent(new w.Event('change'));await el('choice-save').onclick();await wait();assert.equal(el('choice-dialog').open,false);assert.equal(record.fields.HoleSize,'96');
+ key=new w.KeyboardEvent('keydown',{key:'r',ctrlKey:true,bubbles:true,cancelable:true});el('search').dispatchEvent(key);assert.equal(key.defaultPrevented,false);
+ key=new w.KeyboardEvent('keydown',{key:'r',ctrlKey:true,bubbles:true,cancelable:true});el('rows').querySelector('[data-col="0"]').dispatchEvent(key);await wait();assert.equal(el('choice-dialog').open,false);assert.match(el('message').textContent,/read-only/);
+ el('rows').querySelector('[data-col="1"]').dispatchEvent(new w.KeyboardEvent('keydown',{key:'r',ctrlKey:true,bubbles:true,cancelable:true}));await wait();conflict=true;el('choice-values').selectedIndex=1;el('choice-values').dispatchEvent(new w.Event('change'));await el('choice-save').onclick();assert.equal(el('choice-dialog').open,true);assert.match(el('choice-message').textContent,/cell changed/);conflict=false;el('choice-close').click();
  if(process.env.GRID_PREVIEW_DIR){fs.mkdirSync(process.env.GRID_PREVIEW_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.GRID_PREVIEW_DIR,'index.html'),'<!doctype html><meta charset="utf-8"><style>body{font:12px Arial;margin:12px}'+fs.readFileSync(path.join(base,'tracking.css'),'utf8')+fs.readFileSync(path.join(base,'borehole-library.css'),'utf8')+'</style>'+w.document.body.innerHTML);}
  console.log('Spreadsheet UI passed: all tabs/columns, search/filter/sort, double-click edit, save, Escape, conflict recovery and pagination.');dom.window.close();
 })().catch(e=>{console.error(e);dom.window.close();process.exitCode=1});

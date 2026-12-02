@@ -3,6 +3,9 @@
  <div class="bl-toolbar">
   <label class="bl-search">Search all columns<input type="search" id="bl-search" placeholder="Search this worksheet…"></label>
   <label>Site<select id="bl-site" aria-label="Site"></select></label>
+  <label>Filter column<select id="bl-value-column"><option value="">Choose column…</option></select></label>
+  <label>Find value<input id="bl-value-search" type="search" placeholder="Search values…" disabled></label>
+  <label>Filter value<select id="bl-value-filter" disabled><option value="">All values</option></select></label>
  </div>
  <div class="bl-status"><p id="bl-message" role="status" aria-live="polite"></p><button id="bl-clear" class="btn-secondary" hidden>Clear filters</button></div>
  <div id="bl-sheet-tabs" class="bl-sheet-tabs" role="tablist" aria-label="Worksheets"></div>
@@ -11,6 +14,12 @@
   <div class="bl-pagination"><span id="bl-page"></span><button class="btn-secondary" id="bl-prev" disabled>Previous</button><button class="btn-secondary" id="bl-next" disabled>Next</button></div>
  </div>
  <div id="bl-empty" class="bl-empty" hidden><strong id="bl-empty-title">No boreholes to display</strong><p id="bl-empty-description"></p></div>
+ <dialog id="bl-choice-dialog" class="tracking-dialog bl-dialog"><header><h2 id="bl-choice-title">Choose a value</h2><button id="bl-choice-close" class="btn-secondary">Cancel</button></header>
+  <p>Existing library values — the uploaded workbook has no mandatory code lists.</p>
+  <input id="bl-choice-search" type="search" aria-label="Search cell choices" placeholder="Search values…">
+  <select id="bl-choice-values" size="10" aria-label="Cell value choices" required></select>
+  <p id="bl-choice-message" role="status"></p><button id="bl-choice-save" class="btn-primary" disabled>Use selected value</button>
+ </dialog>
  <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Workbook imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
  <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole workbook</summary>
   <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>

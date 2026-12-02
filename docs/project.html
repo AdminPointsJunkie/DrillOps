@@ -50,7 +50,7 @@
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
 <link rel="stylesheet" href="./workspace/project-budget-ledger.css?v=20261108-unallocated1"><link rel="stylesheet" href="./workspace/project-dashboard.css?v=20261108-report1">
-<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid4"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid5"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="project">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Project…</div>
@@ -563,6 +563,9 @@
  <div class="bl-toolbar">
   <label class="bl-search">Search all columns<input type="search" id="bl-search" placeholder="Search this worksheet…"></label>
   <label>Site<select id="bl-site" aria-label="Site"></select></label>
+  <label>Filter column<select id="bl-value-column"><option value="">Choose column…</option></select></label>
+  <label>Find value<input id="bl-value-search" type="search" placeholder="Search values…" disabled></label>
+  <label>Filter value<select id="bl-value-filter" disabled><option value="">All values</option></select></label>
  </div>
  <div class="bl-status"><p id="bl-message" role="status" aria-live="polite"></p><button id="bl-clear" class="btn-secondary" hidden>Clear filters</button></div>
  <div id="bl-sheet-tabs" class="bl-sheet-tabs" role="tablist" aria-label="Worksheets"></div>
@@ -571,6 +574,12 @@
   <div class="bl-pagination"><span id="bl-page"></span><button class="btn-secondary" id="bl-prev" disabled>Previous</button><button class="btn-secondary" id="bl-next" disabled>Next</button></div>
  </div>
  <div id="bl-empty" class="bl-empty" hidden><strong id="bl-empty-title">No boreholes to display</strong><p id="bl-empty-description"></p></div>
+ <dialog id="bl-choice-dialog" class="tracking-dialog bl-dialog"><header><h2 id="bl-choice-title">Choose a value</h2><button id="bl-choice-close" class="btn-secondary">Cancel</button></header>
+  <p>Existing library values — the uploaded workbook has no mandatory code lists.</p>
+  <input id="bl-choice-search" type="search" aria-label="Search cell choices" placeholder="Search values…">
+  <select id="bl-choice-values" size="10" aria-label="Cell value choices" required></select>
+  <p id="bl-choice-message" role="status"></p><button id="bl-choice-save" class="btn-primary" disabled>Use selected value</button>
+ </dialog>
  <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Workbook imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
  <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole workbook</summary>
   <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
@@ -807,7 +816,7 @@
 <script src="./workspace/accounts-overview-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report.js?v=20261118-scope2"></script>
-<script src="./workspace/borehole-library.js?v=20261202-grid4"></script>
+<script src="./workspace/borehole-library.js?v=20261202-grid5"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
 <script src="./workspace/project-registers.js?v=20261110-1"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>

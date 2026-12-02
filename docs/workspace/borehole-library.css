@@ -36,3 +36,7 @@ body:has(#page-borehole-library.active) #business-context .workspace-campaign-co
 .bl-grid td:focus{outline:2px solid #2d7357;outline-offset:-2px}.bl-grid td.bl-edited{background:#fff8dd}
 .bl-grid td input{display:block;width:100%;min-width:90px;height:24px;padding:1px 3px;border:1px solid #2d7357;border-radius:0;font:inherit}
 #page-borehole-library .bl-pagination{margin-top:5px}.bl-status{margin-bottom:5px}.bl-grid tbody tr:nth-child(even) td{background:#fafcfb}.bl-grid tbody tr td.bl-edited{background:#fff8dd}
+
+#bl-choice-dialog{max-width:560px}#bl-choice-values{display:block;width:100%;margin-top:8px;min-height:220px}#bl-choice-search{width:100%}.bl-toolbar label{min-width:130px}#bl-value-filter{max-width:260px}
+
+#page-borehole-library .bl-toolbar{flex-wrap:wrap}#bl-choice-dialog p{font-size:12px}#bl-choice-dialog::backdrop{background:#0005}
