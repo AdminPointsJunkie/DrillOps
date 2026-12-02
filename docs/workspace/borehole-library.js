@@ -68,7 +68,7 @@
  };
  el('manage').onclick=()=>{updateScope();el('import-site').value=pid();el('import-dialog').showModal();history(generation,pid()).catch(e=>el('import-message').textContent=e.message);};
  el('import-close').onclick=()=>el('import-dialog').close();
- el('clear').onclick=()=>{el('site').value='';el('search').value='';offset=0;list();};
+ el('clear').onclick=()=>{el('site').value='';el('search').value='';offset=0;updateScope();list();};
  el('upload').onclick=async()=>{
   if(busy)return;const file=el('file').files[0],p=pid(),g=generation,site=el('import-site').value;
   if(!site||!file){el('import-message').textContent='Choose a site and an .xlsx workbook.';return;}
@@ -96,7 +96,7 @@
    el('empty-toggle').hidden=category!=='Borehole Header';headerData=data;
    if(category==='Borehole Header')renderHeader();
    else {el('detail-head').innerHTML='<tr><th>Source row</th>'+data.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>';el('detail-rows').innerHTML=data.rows.map(r=>'<tr><td>'+r.source_row+'</td>'+data.columns.map(c=>'<td>'+esc(text(r.fields[c]))+'</td>').join('')+'</tr>').join('');}
-   el('detail-message').textContent=detailTotal?detailTotal.toLocaleString()+' records':'No source records for this category.';
+   el('detail-message').textContent=detailTotal?detailTotal.toLocaleString()+(detailTotal===1?' record':' records'):'No source records for this category.';
    el('detail-prev').disabled=detailOffset===0;el('detail-next').disabled=detailOffset+data.rows.length>=detailTotal;
    el('detail-page').textContent=detailTotal?(detailOffset+1)+'–'+(detailOffset+data.rows.length)+' of '+detailTotal:'';
   }catch(e){if(valid(g,p)&&req===detailRequest)el('detail-message').textContent=e.message;}

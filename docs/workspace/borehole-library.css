@@ -13,3 +13,8 @@
 @media(max-width:700px){#page-borehole-library .bl-heading{align-items:start;flex-direction:column;gap:10px}.bl-heading h1{font-size:22px}.bl-actions{gap:6px}.bl-toolbar{flex-wrap:wrap;gap:8px}.bl-toolbar .bl-search{flex:1 0 100%}.bl-toolbar label{min-width:0;flex:1}.bl-toolbar label:last-child{max-width:none}.bl-results-table{max-height:65dvh}.bl-fields{grid-template-columns:minmax(110px,1fr) 1.5fr}.bl-fields dd{margin-bottom:0}.bl-status p{font-size:11px}}
 
 body:has(#page-borehole-library.active) #business-context .workspace-campaign-controls,body:has(#page-borehole-qaqc.active) #business-context .workspace-campaign-controls,body:has(#page-borehole-library.active) #business-context>span,body:has(#page-borehole-qaqc.active) #business-context>span{display:none}
+
+#page-borehole-library dialog.bl-dialog{position:fixed;inset:0;margin:auto;width:min(1100px,calc(100vw - 32px));height:fit-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);padding:20px;box-sizing:border-box}
+#page-borehole-library #bl-import-dialog{width:min(850px,calc(100vw - 32px))}
+#page-borehole-library .bl-results-table{max-height:calc(100dvh - 335px)}
+@media(max-width:700px){#page-borehole-library dialog.bl-dialog{padding:14px;max-height:calc(100dvh - 24px)}#page-borehole-library .bl-results-table{max-height:60dvh}}
