@@ -51,24 +51,21 @@ def test_no_eos_does_not_claim_agreement_and_missing_core_is_not_required_for_op
     assert 'missing_core_size' not in rules(r)
     assert '0 1Point intervals' in r['limitations'][-4]
 
-def test_live_evidence_is_scoped_before_cache_and_changes_invalidate_it():
-    from borehole_qaqc_api import load_report,_cache
-    acts=[eos()];queries=[]
+def test_saved_corrections_invalidate_cache_and_do_not_change_original():
+    from borehole_qaqc_api import load_report
+    edits=[]
     class Cur:
         def __enter__(self):return self
         def __exit__(self,*a):pass
-        def execute(self,sql,args):self.sql=sql;queries.append((sql,args))
-        def fetchall(self):return list(acts) if 'FROM activities' in self.sql else [header()]
-        def __iter__(self):return iter([record('Drilling',FromDepth=0,ToDepth=10,HoleSize=96)])
+        def execute(self,sql,args):self.sql=sql
+        def fetchall(self):return list(edits) if 'FROM borehole_library_cells' in self.sql else [header()]
+        def __iter__(self):return iter([record('Drilling',FromDepth=0,ToDepth=10,HoleSize=96,CoreSize=100)])
     class Conn:
         def cursor(self,**kw):return Cur()
-    job=dict(id='size-cache-test',workspace_id='w',business_project_id='b',campaign_id='c',summary={'records':2},filename='test.xlsx',sha256='s',created_at='today',project_id=3)
+    job=dict(id='cell-cache-test',site_name='Carborough Downs',summary={'records':2},filename='test.xlsx',sha256='s',created_at='today')
     first=load_report(Conn(),job)
-    assert queries[0][1]==('w','b','c')
-    acts[0]=eos(diameter='150mm')
+    edits.append(dict(sheet='Drilling',source_row=2,column_name='HoleSize',value=150,revision=1))
     second=load_report(Conn(),job)
-    assert 'eos_size_mismatch' not in rules(first)
-    assert 'eos_size_mismatch' in rules(second)
-    acts.clear()
-    third=load_report(Conn(),job)
-    assert 'eos_size_mismatch' not in rules(third)
+    assert 'core_exceeds_hole_size' in rules(first)
+    assert 'core_exceeds_hole_size' not in rules(second)
+    assert first['source']['corrections_sha256']!=second['source']['corrections_sha256']

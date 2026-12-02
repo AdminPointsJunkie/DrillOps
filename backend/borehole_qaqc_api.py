@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from borehole_library import library_scope
 from borehole_qaqc import Audit, RULES, RULESET_VERSION
+from borehole_grid import load_edits, overlay_edits
 
 _cache=OrderedDict()
 _lock=Lock()
@@ -21,8 +22,11 @@ def load_report(conn,job):
     # Historical site archives have no campaign membership. EOS comparisons
     # require an explicit future linkage; never infer one from the import date.
     activities=[]
+    with conn.cursor() as cur:
+        edits=load_edits(cur,job['id'])
+    corrections_hash=sha256(json.dumps(edits,sort_keys=True,default=str).encode()).hexdigest()
     evidence_hash=sha256(json.dumps(activities,sort_keys=True,default=str).encode()).hexdigest()
-    cache_key=(str(job['id']),RULESET_VERSION,evidence_hash)
+    cache_key=(str(job['id']),RULESET_VERSION,evidence_hash,corrections_hash)
     with _lock:
         cached=_cache.get(cache_key)
         if cached and monotonic()-cached[0]<CACHE_SECONDS:
@@ -30,12 +34,12 @@ def load_report(conn,job):
             return cached[1]
         with conn.cursor() as cur:
             cur.execute('SELECT source_project,borehole,version,source_row,fields FROM borehole_library_headers WHERE import_id=%s ORDER BY source_project,borehole,version',(str(job['id']),))
-            engine=Audit(cur.fetchall(),job['summary'].get('columns',{}),activities)
+            engine=Audit(overlay_edits(cur.fetchall(),edits,'Borehole Header'),job['summary'].get('columns',{}),activities)
         # Server-side cursor avoids materialising the whole detail dataset in memory.
         with conn.cursor(name='borehole_qaqc_'+uuid4().hex) as cur:
             cur.itersize=2000
             cur.execute('SELECT source_project,borehole,version,sheet,source_row,fields FROM borehole_library_records WHERE import_id=%s ORDER BY sheet,source_row',(str(job['id']),))
-            for record in cur:engine.record(record)
+            for record in overlay_edits(cur,edits):engine.record(record)
         report=engine.finish()
         expected=job['summary'].get('records')
         if expected is not None and report['summary']['source_rows']!=expected:
@@ -43,6 +47,8 @@ def load_report(conn,job):
         report['source']=dict(import_id=str(job['id']),filename=job['filename'],sha256=job['sha256'],
                               imported_at=str(job['created_at']),site_name=job['site_name'])
         report['source']['eos_evidence_sha256']=evidence_hash
+        report['source']['corrections_sha256']=corrections_hash
+        report['limitations'].append(f'{len(edits)} saved spreadsheet cell corrections were applied. The source workbook SHA256 identifies the original upload; corrections SHA256: {corrections_hash}.')
         report['limitations'].append('Historical site library: campaign membership and EOS drill-size comparisons are not inferred. No campaign activity was used in this report.')
         _cache[cache_key]=(monotonic(),report)
         _cache.move_to_end(cache_key)

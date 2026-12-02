@@ -18,3 +18,21 @@ body:has(#page-borehole-library.active) #business-context .workspace-campaign-co
 #page-borehole-library #bl-import-dialog{width:min(850px,calc(100vw - 32px))}
 #page-borehole-library .bl-results-table{max-height:calc(100dvh - 335px)}
 @media(max-width:700px){#page-borehole-library dialog.bl-dialog{padding:14px;max-height:calc(100dvh - 24px)}#page-borehole-library .bl-results-table{max-height:60dvh}}
+
+/* Dense worksheet grid: content-sized columns, every source field rendered. */
+#page-borehole-library{max-width:none;width:100%}
+#page-borehole-library .bl-heading{margin-bottom:8px}.bl-heading h1{font-size:21px}
+#page-borehole-library .bl-toolbar{margin-bottom:6px;gap:8px}.bl-toolbar .bl-search{flex:0 1 340px}.bl-toolbar label:last-child{flex:0 1 210px}.bl-toolbar input,.bl-toolbar select{height:30px;padding:4px 7px}
+.bl-sheet-tabs{display:flex;gap:0;border-bottom:1px solid #aebfb5;overflow-x:auto;white-space:nowrap;margin-bottom:0}.bl-sheet-tabs button{flex:none;border:1px solid #dce5e1;border-bottom:0;background:#eef3ef;color:#173b36;font-family:inherit;font-size:12px;padding:7px 10px;cursor:pointer}.bl-sheet-tabs button[aria-selected=true]{background:#fff;border-top:3px solid #205b42;padding-top:5px;font-weight:700}.bl-sheet-tabs small{font-size:10px;color:#657873;margin-left:4px}
+#page-borehole-library .bl-results-table{height:calc(100dvh - 260px);max-height:none;border-radius:0;min-height:250px}
+#page-borehole-library .bl-grid{width:max-content;min-width:0;table-layout:auto;font-size:12px}
+#page-borehole-library .bl-grid th,#page-borehole-library .bl-grid td{padding:3px 7px;height:25px;min-width:90px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid #e4eae6;box-sizing:border-box;line-height:18px;text-align:left}
+#page-borehole-library .bl-grid td:last-child{width:auto;text-align:left}
+#page-borehole-library .bl-grid thead th{height:57px;padding:3px 5px;position:sticky;top:0;z-index:2;background:#edf3ef}
+.bl-grid thead button{display:block;border:0;background:none;color:inherit;padding:0 0 3px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;width:100%;text-align:left}
+.bl-grid thead input{width:100%;min-width:90px;height:23px;padding:2px 5px;font-size:11px;border-radius:2px}
+#page-borehole-library .bl-grid .bl-row-number{min-width:45px;width:45px;position:sticky;left:0;background:#edf3ef;color:#657873;text-align:right;z-index:1;font-weight:400}
+#page-borehole-library .bl-grid thead .bl-row-number{z-index:3}
+.bl-grid td:focus{outline:2px solid #2d7357;outline-offset:-2px}.bl-grid td.bl-edited{background:#fff8dd}
+.bl-grid td input{display:block;width:100%;min-width:90px;height:24px;padding:1px 3px;border:1px solid #2d7357;border-radius:0;font:inherit}
+#page-borehole-library .bl-pagination{margin-top:5px}.bl-status{margin-bottom:5px}.bl-grid tbody tr:nth-child(even) td{background:#fafcfb}.bl-grid tbody tr td.bl-edited{background:#fff8dd}

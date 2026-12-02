@@ -48,6 +48,7 @@ from project_tracking_api import create_tracking_router, ensure_tracking_schema
 from project_registers import create_register_router, ensure_register_schema
 from borehole_library import create_borehole_library_router
 from borehole_qaqc_api import create_borehole_qaqc_router
+from borehole_grid import create_borehole_grid_router
 from exploration_metres import summarize_exploration_metres
 from geophysical_reconciliation import read_reconciliation
 from report_holes import ocr_activity_hole, ocr_activity_notes, ocr_hole_warnings, ironbark_ocr_rules, format_gas_riser_ocr_holes
@@ -12213,6 +12214,7 @@ app.include_router(create_tracking_router(get_conn))
 app.include_router(create_register_router(get_conn))
 app.include_router(create_borehole_library_router(get_conn))
 app.include_router(create_borehole_qaqc_router(get_conn))
+app.include_router(create_borehole_grid_router(get_conn))
 app.include_router(create_accrual_router(get_conn))
 app.include_router(create_claim_reconciliation_router(get_conn))
 app.include_router(create_schedule_router(get_conn))

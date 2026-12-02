@@ -1,13 +1,13 @@
 <section class="page tracking-page bl-page" id="page-borehole-library">
  <header class="bl-heading"><div><h1>Borehole library</h1><p id="bl-scope"></p></div><div class="bl-actions"><a class="btn-secondary" href="./project.html?view=borehole-qaqc">QA/QC report</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
  <div class="bl-toolbar">
-  <label class="bl-search">Find a borehole<input type="search" id="bl-search" placeholder="Search hole ID or source project…"></label>
+  <label class="bl-search">Search all columns<input type="search" id="bl-search" placeholder="Search this worksheet…"></label>
   <label>Site<select id="bl-site" aria-label="Site"></select></label>
  </div>
  <div class="bl-status"><p id="bl-message" role="status" aria-live="polite"></p><button id="bl-clear" class="btn-secondary" hidden>Clear filters</button></div>
- <div id="bl-kpis" hidden></div>
+ <div id="bl-sheet-tabs" class="bl-sheet-tabs" role="tablist" aria-label="Worksheets"></div>
  <div id="bl-results" hidden>
-  <div class="tracking-table-wrap bl-results-table"><table class="tracking-table"><thead><tr><th>Borehole / version</th><th>Site</th><th>Type</th><th>Total depth (m)</th><th>Header</th><th><span class="bl-sr-only">Details</span></th></tr></thead><tbody id="bl-rows"></tbody></table></div>
+  <div class="tracking-table-wrap bl-results-table"><table class="tracking-table bl-grid" aria-label="Editable borehole worksheet"><thead id="bl-grid-head"></thead><tbody id="bl-rows"></tbody></table></div>
   <div class="bl-pagination"><span id="bl-page"></span><button class="btn-secondary" id="bl-prev" disabled>Previous</button><button class="btn-secondary" id="bl-next" disabled>Next</button></div>
  </div>
  <div id="bl-empty" class="bl-empty" hidden><strong id="bl-empty-title">No boreholes to display</strong><p id="bl-empty-description"></p></div>
@@ -19,11 +19,5 @@
   <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to site library</button>
  </details>
  <details class="tracking-panel" id="bl-history-panel"><summary>Import history</summary><div id="bl-history"></div></details>
- </dialog>
- <dialog id="bl-dialog" class="tracking-dialog bl-dialog"><header><div><h2 id="bl-title"></h2><p id="bl-source"></p></div><button class="btn-secondary" id="bl-close" aria-label="Close borehole details">Close</button></header>
-  <p id="bl-hole-note"></p><div id="bl-tabs" class="bl-tabs" role="group" aria-label="Borehole information categories"></div><p id="bl-detail-message" role="status"></p>
-  <label class="bl-empty-toggle" id="bl-empty-toggle"><input type="checkbox" id="bl-show-empty"> Show empty header fields</label>
-  <dl id="bl-header-fields" class="bl-fields"></dl><div class="tracking-table-wrap" id="bl-detail-table"><table class="tracking-table"><thead id="bl-detail-head"></thead><tbody id="bl-detail-rows"></tbody></table></div>
-  <div class="bl-pagination"><button class="btn-secondary" id="bl-detail-prev">Previous</button><span id="bl-detail-page"></span><button class="btn-secondary" id="bl-detail-next">Next</button></div>
  </dialog>
 </section>

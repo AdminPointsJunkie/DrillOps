@@ -143,7 +143,7 @@ def test_failed_reconciliation_never_returns_a_complete_report():
         def __enter__(self):return self
         def __exit__(self,*a):pass
         def execute(self,sql,*a):self.sql=sql
-        def fetchall(self):return [] if 'FROM activities' in self.sql else [header()]
+        def fetchall(self):return [] if 'FROM borehole_library_cells' in self.sql else [header()]
         def __iter__(self):return iter([])
     class Conn:
         def cursor(self,**kwargs):return Cur()
@@ -158,7 +158,8 @@ def test_historical_archive_never_reads_campaign_activity():
         def __exit__(self,*a):pass
         def execute(self,sql,*a):
             assert 'activities' not in sql and 'campaign_id' not in sql
-        def fetchall(self):return [header()]
+            self.sql=sql
+        def fetchall(self):return [] if 'FROM borehole_library_cells' in self.sql else [header()]
         def __iter__(self):return iter([])
     class Conn:
         def cursor(self,**kwargs):return Cur()
