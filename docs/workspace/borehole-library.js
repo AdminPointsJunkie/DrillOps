@@ -148,18 +148,24 @@
  };
  el('manage').onclick=()=>{updateScope();el('import-site').value=pid();el('import-dialog').showModal();history(generation,pid()).catch(e=>el('import-message').textContent=e.message);};
  el('export').onclick=async()=>{
-  if(pasting||el('export').disabled||!await finishEdit())return;
-  const site=pid(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),600000);
-  el('export').disabled=true;el('message').textContent='Exporting all tabs to a 1Point Excel workbook…';
+  if(pasting||el('export').disabled)return;
+  const button=el('export'),feedback=el('export-feedback'),status=el('export-status'),elapsed=el('export-elapsed'),started=Date.now();
+  button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Exporting…';feedback.hidden=false;feedback.classList.remove('tracking-error');
+  status.textContent='Preparing all tabs for export. Please wait…';elapsed.textContent='0s';
+  const clock=setInterval(()=>{elapsed.textContent=Math.floor((Date.now()-started)/1000)+'s';},1000);
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),600000);
   try{
+   if(!await finishEdit())throw Error('Export not started. Save or cancel the current cell edit, then retry.');
+   const site=pid();status.textContent='Building your Excel workbook with all tabs. This may take a few minutes…';
    const response=await fetch(API+'/borehole-library/export-workbook?'+new URLSearchParams({site}),{cache:'no-store',signal:controller.signal});
    if(!response.ok){const error=await response.json();throw Error(error.detail||'Export failed.');}
+   status.textContent='Workbook prepared. Downloading…';
    const blob=await response.blob(),header=response.headers.get('Content-Disposition')||'',match=header.match(/filename\*=UTF-8''([^;]+)/i);
    const filename=match?decodeURIComponent(match[1]):'Borehole Library.xlsx';
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   el('message').textContent='Exported all tabs · original 1Point workbook format.';el('message').classList.remove('tracking-error');
-  }catch(error){el('message').textContent=error.name==='AbortError'?'Export took too long. Please retry.':error.message;el('message').classList.add('tracking-error');}
-  finally{clearTimeout(timeout);el('export').disabled=false;}
+   status.textContent='Download started: '+filename;el('message').textContent='Exported all tabs · original 1Point workbook format.';el('message').classList.remove('tracking-error');
+  }catch(error){const message=error.name==='AbortError'?'Export took too long. Please retry.':error.message;status.textContent=message;feedback.classList.add('tracking-error');el('message').textContent=message;el('message').classList.add('tracking-error');}
+  finally{clearTimeout(timeout);clearInterval(clock);button.disabled=false;button.removeAttribute('aria-busy');button.textContent='Export all tabs';elapsed.textContent='';}
  };
  el('import-close').onclick=()=>el('import-dialog').close();
  el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('value-column').value='';el('value-search').value='';el('search').value='';offset=0;list();};
