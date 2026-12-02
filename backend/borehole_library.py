@@ -12,6 +12,7 @@ from audit import record_audit_event
 from business_platform import current_business_scope
 from project_sites import validate_site
 from borehole_library_parser import MAX_BYTES, SHEETS, read_workbook
+from borehole_dates import normalise_date_fields
 
 log = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ def create_borehole_library_router(get_conn):
                 cur.execute('SELECT count(*) AS n FROM borehole_library_headers h WHERE '+where,args)
                 total=cur.fetchone()['n']
                 cur.execute('SELECT h.*,i.site_name FROM borehole_library_headers h JOIN borehole_library_imports i ON i.id=h.import_id WHERE '+where+' ORDER BY h.borehole,h.source_project,h.version,h.import_id LIMIT %s OFFSET %s',(*args,limit,offset))
-                return dict(import_info=active,rows=cur.fetchall(),total=total)
+                return dict(import_info=active,rows=[{**r,'fields':normalise_date_fields(r['fields'])} for r in cur.fetchall()],total=total)
 
     @router.get('/details')
     def details(request:Request,import_id:UUID,source_project:str,borehole:str,version:str,sheet:str='Borehole Header',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):
@@ -192,5 +193,7 @@ def create_borehole_library_router(get_conn):
                 else:
                     cur.execute('SELECT source_row,fields,from_depth,to_depth FROM borehole_library_records WHERE '+where+' AND sheet=%s ORDER BY source_row LIMIT %s OFFSET %s',(*args,sheet,limit,offset))
                     rows=cur.fetchall()
+                header={**header,'fields':normalise_date_fields(header['fields'])}
+                rows=[{**r,'fields':normalise_date_fields(r['fields'])} for r in rows]
                 return dict(header=header,site_name=job['site_name'],filename=job['filename'],counts=counts,columns=job['summary'].get('columns',{}).get(sheet,[]),rows=rows,total=counts.get(sheet,0))
     return router

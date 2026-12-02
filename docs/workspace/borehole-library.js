@@ -33,7 +33,7 @@
  }
  async function history(g,p){
   const values=await api('/imports',{site:p});if(!valid(g,p))return;
-  el('history').innerHTML=values.map(v=>'<article><strong>'+esc(v.filename)+'</strong><small>'+esc(v.status)+(v.active?' · Current library':'')+' · '+new Date(v.created_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+'</small><button class="btn-secondary" data-job="'+esc(v.id)+'">View import</button></article>').join('')||'No imports yet.';
+  el('history').innerHTML=values.map(v=>'<article><strong>'+esc(v.filename)+'</strong><small>'+esc(v.status)+(v.active?' · Current library':'')+' · '+new Date(v.created_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+'</small><button class="btn-secondary" data-job="'+esc(v.id)+'">View import</button></article>').join('')||'No imports yet.';
   if(!job&&values[0]?.status==='processing')poll(values[0].id,g,p);
  }
  function empty(title,description){
@@ -114,6 +114,7 @@
   if(!writable.includes(row.import_id)){el('message').textContent='You have read-only access to this library.';return;}
   if(['Project','Borehole','Borehole Version'].includes(column)){el('message').textContent='Identity columns are read-only to preserve borehole links.';return;}
   const input=document.createElement('input');input.value=row.fields[column]??'';input.setAttribute('aria-label','Edit '+column+' row '+row.source_row);
+  if(/date/i.test(column)){input.placeholder='dd/mm/yyyy';input.title='Day/month/year, for example 02/12/2026';}
   editState={cell,input,row,column,before:row.fields[column]};cell.textContent='';cell.appendChild(input);input.focus();input.select();
   input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finishEdit(true);}if(e.key==='Enter'){e.preventDefault();finishEdit();}};
   input.onblur=()=>{if(editState?.input===input)finishEdit();};

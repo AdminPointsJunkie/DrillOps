@@ -9,6 +9,7 @@ from psycopg2.extras import Json
 from borehole_library import library_scope
 from borehole_library_parser import SHEETS
 from audit import record_audit_event
+from borehole_dates import normalise_date
 
 IDENTITY={'Project','Borehole','Borehole Version'}
 NUMERIC={'FromDepth','ToDepth','SampFromDepth','SampToDepth','Easting','Northing','Elevation','TotalDepth','UtmZone','Inclination','Azimuth','HoleSize','CoreSize','RecovLength','DrillRunLen','RunNo','LithoPerc','SwLevel','TestMidDepth','DefectDepth'}
@@ -18,7 +19,7 @@ class CellEdit(BaseModel):
     sheet:str
     source_row:int
     column:str
-    value:Any=None
+    value:Any=Field(default=None,description='Date columns are stored as dd/mm/yyyy; ISO inputs are converted.')
     expected_revision:int=0
 
 class RangeEdit(BaseModel):
@@ -28,6 +29,9 @@ def converted(value,original,column):
     if value is None or value=='':return None
     if isinstance(value,(dict,list)):raise HTTPException(400,'Enter a single cell value.')
     if len(str(value))>10000:raise HTTPException(400,'Cell text is too long.')
+    if 'date' in column.lower():
+        try:return normalise_date(value)
+        except (ValueError,TypeError):raise HTTPException(400,'Enter a valid date as dd/mm/yyyy (for example 02/12/2026).')
     if isinstance(original,bool):
         if str(value).lower() not in ('true','false'):raise HTTPException(400,'Enter true or false.')
         return str(value).lower()=='true'

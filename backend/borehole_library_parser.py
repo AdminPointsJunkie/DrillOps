@@ -4,6 +4,7 @@ from math import isfinite
 from pathlib import Path
 from zipfile import ZipFile
 import openpyxl
+from borehole_dates import normalise_date, normalise_date_fields
 
 SHEETS = ('Borehole Header', 'Casing', 'Cementing', 'Drilling', 'Geologists',
           'Lithology', 'Point Loads', 'Sample Dispatch', 'RMU & Defects')
@@ -13,7 +14,7 @@ MAX_ROWS = 500000
 
 def scalar(value):
     if isinstance(value, (date, datetime)):
-        return value.isoformat()
+        return normalise_date(value)
     if isinstance(value, float) and not isfinite(value):
         raise ValueError('Non-finite numeric cell.')
     return value
@@ -77,7 +78,7 @@ def read_workbook(path, emit, progress=lambda *args: None):
                     raise ValueError(f'{name} row {row_number}: formulas or Excel errors must be replaced with values.')
                 if any(c.value not in (None, '') for c in cells[len(labels):]):
                     raise ValueError(f'{name} row {row_number}: data has no column heading.')
-                fields = {label: scalar(c.value) for label, c in zip(labels, cells) if c.value not in (None, '')}
+                fields = normalise_date_fields({label: scalar(c.value) for label, c in zip(labels, cells) if c.value not in (None, '')})
                 key = identity(fields)
                 sources.add(key[0])
                 if name == 'Borehole Header':

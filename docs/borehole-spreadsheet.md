@@ -1,5 +1,7 @@
 # Borehole library spreadsheet
 
+Date columns use **dd/mm/yyyy**, including leading zeros. Edits, Excel pastes and imports convert valid ISO dates and day/month/year values into that format. Dates sort chronologically. Invalid dates are rejected when editing or pasting; invalid imported evidence remains available for QA/QC review.
+
 Open Project → Borehole library. Choose a site and worksheet tab. Every source column is included, including blank columns; scroll horizontally for wider worksheets. Column headings sort, and each column has a search filter. Use `[empty]` or `[not empty]` to find missing or populated values. Filtering and sorting cover the complete worksheet before pagination.
 
 Double-click a cell (or focus it and press F2) to edit. Enter or leaving the cell saves; Escape cancels. Project, Borehole and Borehole Version are read-only because they identify linked records. Editing requires write access to the library's workspace project. A conflicting edit is rejected rather than overwriting another person's correction.
