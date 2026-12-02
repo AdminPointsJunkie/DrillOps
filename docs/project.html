@@ -50,7 +50,7 @@
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
 <link rel="stylesheet" href="./workspace/project-budget-ledger.css?v=20261108-unallocated1"><link rel="stylesheet" href="./workspace/project-dashboard.css?v=20261108-report1">
-<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-run2"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="project">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Project…</div>
@@ -582,7 +582,8 @@
     <section class="page tracking-page" id="page-borehole-qaqc">
  <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / DATA QUALITY</div><h1>Borehole QA/QC report</h1><p id="bq-scope"></p></div><div class="bq-actions"><button class="btn-primary" id="bq-run">Run / refresh report</button><button class="btn-secondary" id="bq-print" disabled>Print report / PDF</button><button class="btn-secondary" id="bq-export" disabled>Export findings CSV</button></div></header>
  <p>Review 1Point data against source checks and EOS drill-size evidence. Filter by check to find missing diameters, size disagreements and interval changes. Proposed corrections include source reports for review; this report never changes 1Point or the uploaded data.</p>
- <p id="bq-message" role="status" aria-live="polite">Select a campaign to begin.</p>
+ <label>Published library <select id="bq-library"><option value="">Finding published libraries…</option></select></label>
+ <p id="bq-message" role="status" aria-live="polite">Choose a published library, then run the report.</p>
  <div id="bq-report" hidden>
   <div id="bq-kpis" class="tracking-kpis"></div><p id="bq-source" class="bq-source"></p>
   <div class="tracking-panel bq-outcome"><h2 id="bq-outcome"></h2><p>Errors identify invalid or missing source relationships. Review items may be legitimate and need confirmation. No automatic findings does not mean the data has been signed off.</p></div>
@@ -808,7 +809,7 @@
 <script src="./workspace/project-hole-report-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report.js?v=20261118-scope2"></script>
 <script src="./workspace/borehole-library.js?v=20261202-sites1"></script>
-<script src="./workspace/borehole-qaqc.js?v=20261202-1"></script>
+<script src="./workspace/borehole-qaqc.js?v=20261202-run2"></script>
 <script src="./workspace/project-registers.js?v=20261110-1"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>
 <script src="./workspace/labs.js?v=20261108-tracking3"></script>

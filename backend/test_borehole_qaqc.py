@@ -150,3 +150,29 @@ def test_failed_reconciliation_never_returns_a_complete_report():
         def cursor(self,**kwargs):return Cur()
     with pytest.raises(ValueError,match='row counts'):
         load_report(Conn(),dict(id='count-test',summary={'records':10,'columns':{}}))
+
+
+def test_library_discovery_rechecks_campaign_access(monkeypatch):
+    import borehole_qaqc_api as api
+    from contextlib import contextmanager
+    from fastapi import FastAPI,HTTPException
+    from fastapi.testclient import TestClient
+    checked=[]
+    def scope(cur,request,pid):
+        checked.append(pid)
+        if pid==4:raise HTTPException(403,'Denied')
+        return dict(name='Carborough',program='Exploration',year='2026'),()
+    class Cur:
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def execute(self,sql):assert "status='published'" in sql and 'active' in sql
+        def fetchall(self):return [dict(id='one',project_id=3,filename='allowed.xlsx'),dict(id='two',project_id=4,filename='private.xlsx')]
+    class Conn:
+        def cursor(self):return Cur()
+    @contextmanager
+    def conn():yield Conn()
+    monkeypatch.setattr(api,'project_scope',scope)
+    app=FastAPI();app.include_router(api.create_borehole_qaqc_router(conn))
+    response=TestClient(app).get('/borehole-library/qaqc/libraries')
+    assert response.status_code==200 and checked==[3,4]
+    assert [r['filename'] for r in response.json()]==['allowed.xlsx']

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {JSDOM}=require('../fieldops-maps/node_modules/jsdom');
+const {JSDOM}=require(process.env.DRILLOPS_JSDOM_PATH||'../fieldops-maps/node_modules/jsdom');
 const base=path.join(__dirname,'../docs/workspace');
 const dom=new JSDOM(fs.readFileSync(path.join(base,'panels/borehole-qaqc.html'),'utf8'),{runScripts:'outside-only',url:'https://www.drillops.com.au/project.html'});
 const w=dom.window;w.API='https://api.drillops.com.au';w.activeProjectName='Preview campaign';w.activeProgram='Exploration';let pid=3,noData=false,printed=0;
@@ -11,6 +11,7 @@ const findings=Array.from({length:105},(_,i)=>({id:String(i),rule:'reversed_inte
 const fixture={status:'complete',source:{import_id:'00000000-0000-4000-a000-000000000001',filename:'Preview-workbook.xlsx',sha256:'preview-sha256',project_id:3},campaign:{name:'Preview campaign',program:'Exploration',year:2026},ruleset_version:'1.0',generated_at:'2026-12-02T03:00:00Z',summary:{borehole_versions:105,source_rows:210,errors:53,reviews:52,findings:105,affected_boreholes:105},coverage:[{sheet:'Lithology',supplied:true,source_rows:105,borehole_versions:105}],checks:[{rule:'reversed_interval',title:'Reversed depth interval',severity:'Error',evaluations:105,findings:105}],limitations:['Synthetic preview only. Automated data-integrity checks are not geological sign-off.']};
 const requests=[];
 w.fetch=async url=>{requests.push(url);const u=new URL(url),params=u.searchParams;
+ if(u.pathname.endsWith('/libraries'))return {ok:true,json:async()=>[{project_id:pid||3,name:'Carborough Downs',program:'Exploration',year:2026,filename:'Preview-workbook.xlsx'}]};
  if(u.pathname.endsWith('/export'))return {ok:true,blob:async()=>new w.Blob(['test'])};
  if(noData)return {ok:true,json:async()=>({status:'no_data',message:'No published borehole library.'})};
  const filter=Object.fromEntries(['severity','rule','sheet','search'].map(k=>[k,params.get(k)||'']));
@@ -21,6 +22,7 @@ w.fetch=async url=>{requests.push(url);const u=new URL(url),params=u.searchParam
 w.eval(fs.readFileSync(path.join(base,'borehole-qaqc.js'),'utf8'));
 const el=id=>w.document.getElementById('bq-'+id),wait=()=>new Promise(r=>setTimeout(r,20));
 (async()=>{
+ pid=0;await w.loadBoreholeQaqc();assert.equal(el('library').value,'3');assert.match(requests.at(-1),/project_id=3/);assert.equal(el('rows').children.length,100);pid=3;
  await w.loadBoreholeQaqc();assert.equal(el('rows').children.length,100);
  assert.equal(el('rows').querySelectorAll('img').length,0);
  await el('next').onclick();await wait();assert.equal(el('rows').children.length,5);
@@ -32,6 +34,13 @@ const el=id=>w.document.getElementById('bq-'+id),wait=()=>new Promise(r=>setTime
  assert.equal(el('rows').children.length,53);assert.match(el('page').textContent,/1–53/);
  await el('export').onclick();assert.match(requests.at(-1),/severity=Error/);assert.match(requests.at(-1),/import_id=/);
  assert.equal(new URL(requests.at(-1)).searchParams.has('offset'),false);
+ // A click must visibly enter the running state, then show a recoverable error.
+ const normalFetch=w.fetch;let fail;
+ w.fetch=()=>new Promise((resolve,reject)=>{fail=reject;});
+ const pending=el('run').onclick();assert.equal(el('run').textContent,'Running QA/QC…');assert.equal(el('run').disabled,true);assert.match(el('message').textContent,/Checking/);
+ const abort=new Error('aborted');abort.name='AbortError';fail(abort);await pending;
+ assert.match(el('message').textContent,/timed out/);assert.equal(el('run').disabled,false);
+ w.fetch=normalFetch;await el('run').onclick();assert.equal(el('report').hidden,false);
  // Optional local fixture output is for visual QA only, not production data.
  if(process.env.QAQC_PREVIEW_DIR){
   const dir=process.env.QAQC_PREVIEW_DIR;fs.mkdirSync(dir,{recursive:true});

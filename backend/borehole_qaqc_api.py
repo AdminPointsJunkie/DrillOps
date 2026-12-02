@@ -85,6 +85,23 @@ def csv_rows(report,rows):
 def create_borehole_qaqc_router(get_conn):
     router=APIRouter(prefix='/borehole-library/qaqc',tags=['Borehole QA/QC'])
 
+    @router.get('/libraries')
+    def libraries(request:Request):
+        # Discover only RLS-visible imports, then recheck Project application and
+        # campaign access before exposing filenames or campaign labels.
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT project_id,filename,id FROM borehole_library_imports WHERE active AND status='published' ORDER BY project_id")
+                candidates=cur.fetchall()
+                result=[]
+                for job in candidates:
+                    try:project,_=project_scope(cur,request,job['project_id'])
+                    except HTTPException as exc:
+                        if exc.status_code in (403,404,409):continue
+                        raise
+                    result.append(dict(project_id=job['project_id'],import_id=str(job['id']),filename=job['filename'],name=project['name'],program=project['program'],year=project['year']))
+                return result
+
     def authorised_report(request,project_id,import_id):
         with get_conn() as conn:
             with conn.cursor() as cur:

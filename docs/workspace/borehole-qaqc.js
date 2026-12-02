@@ -1,16 +1,23 @@
 (function(){
  'use strict';
  if(!document.getElementById('page-borehole-qaqc'))return;
- const el=id=>document.getElementById('bq-'+id),pid=()=>Number(activeWorkspaceProject()?.id)||0;
+ const el=id=>document.getElementById('bq-'+id),pid=()=>Number(el('library').value)||0;
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const n=v=>Number(v||0).toLocaleString('en-AU');
  let generation=0,requestId=0,offset=0,report=null,snapshot=null,busy=false,searchTimer;
  function filters(){return Object.fromEntries(['severity','rule','sheet','search'].map(k=>[k,el(k).value.trim()]));}
  function current(g,p){return g===generation&&p===pid();}
- function controls(loading){busy=loading;el('run').disabled=loading;el('print').disabled=loading||!report;el('export').disabled=loading||!report;el('prev').disabled=loading||!report||offset===0;el('next').disabled=loading||!report||offset+report.findings.length>=report.total;}
+ function controls(loading){busy=loading;el('run').disabled=loading;el('run').textContent=loading?'Running QA/QC…':'Run / refresh report';el('message').setAttribute('aria-busy',String(loading));el('print').disabled=loading||!report;el('export').disabled=loading||!report;el('prev').disabled=loading||!report||offset===0;el('next').disabled=loading||!report||offset+report.findings.length>=report.total;}
+ async function requestJson(url,timeout=120000){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+  try{const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+   let data;try{data=await response.json();}catch(_){throw Error('The server returned an unreadable response ('+response.status+'). Please retry.');}
+   if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'QA/QC request failed ('+response.status+'). Please retry.');return data;
+  }catch(e){if(e.name==='AbortError')throw Error('The report timed out. Click Run / refresh to retry; the server may still be finishing the first audit.');throw e;}
+  finally{clearTimeout(timer);}
+ }
  async function fetchReport(p,params){
-  const response=await fetch(API+'/borehole-library/qaqc/report?'+new URLSearchParams({project_id:p,...params}),{cache:'no-store'});
-  const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'QA/QC report could not be completed. Retry the report.');return data;
+  return requestJson(API+'/borehole-library/qaqc/report?'+new URLSearchParams({project_id:p,...params}));
  }
  const evidence=f=>Object.entries(f.evidence).map(([k,v])=>esc(k)+': '+esc(Array.isArray(v)?v.join(', '):v===null?'Not supplied':v)).join('<br>');
  function findingRows(rows){return rows.map(f=>'<tr><td><span class="bq-badge bq-'+(f.severity==='Error'?'error':'review')+'">'+esc(f.severity)+'</span></td><td><strong>'+esc(f.borehole)+'</strong><small>Version '+esc(f.version)+' · '+esc(f.source_project)+'</small></td><td>'+esc(f.sheet)+'<small>'+(f.source_row?'Row '+f.source_row:'No source header row')+(f.related_row?' · Related row '+f.related_row:'')+'</small></td><td><strong>'+esc(f.title)+'</strong><div class="bq-evidence">'+evidence(f)+'</div></td><td>'+esc(f.action)+'</td></tr>').join('');}
@@ -33,7 +40,7 @@
   const p=pid(),g=generation,id=++requestId;
   if(resetSnapshot){snapshot=null;offset=0;}
   report=null;el('report').hidden=true;controls(true);
-  if(!p){el('message').textContent='Select a campaign to run the QA/QC report.';controls(false);return;}
+  if(!p){el('message').textContent='Choose a published library above to run QA/QC.';controls(false);return;}
   el('message').textContent='Checking the published library. Large workbooks may take a minute…';
   try{const data=await fetchReport(p,{...filters(),offset,limit:100,...(snapshot?{import_id:snapshot}:{})});if(!current(g,p)||id!==requestId)return;
    if(data.status==='no_data'){el('message').textContent=data.message;return;}
@@ -41,13 +48,21 @@
   }catch(e){if(current(g,p)&&id===requestId)el('message').textContent=e.message;}
   finally{if(current(g,p)&&id===requestId)controls(false);}
  }
- window.loadBoreholeQaqc=()=>{
+ window.loadBoreholeQaqc=async()=>{
   generation++;requestId++;clearTimeout(searchTimer);report=null;snapshot=null;offset=0;
   ['severity','rule','sheet','search'].forEach(k=>el(k).value='');
-  el('scope').textContent=[activeProjectName,activeProgram,activeWorkspaceProject()?.year].filter(Boolean).join(' · ');
-  return load(true);
+  const g=generation;el('report').hidden=true;controls(true);el('message').textContent='Finding published libraries…';
+  try{const libraries=await requestJson(API+'/borehole-library/qaqc/libraries',30000);if(g!==generation)return;
+   const campaign=Number(typeof activeWorkspaceProject==='function'?activeWorkspaceProject()?.id:0)||0;
+   el('library').innerHTML='<option value="">Choose a published library</option>'+libraries.map(v=>'<option value="'+Number(v.project_id)+'">'+esc([v.name,v.program,v.year,v.filename].filter(Boolean).join(' · '))+'</option>').join('');
+   el('library').value=String(libraries.some(v=>Number(v.project_id)===campaign)?campaign:libraries.length===1?libraries[0].project_id:'');
+   el('scope').textContent=pid()?el('library').selectedOptions[0].textContent:'';
+   if(!libraries.length){el('message').textContent='No published libraries are available to your account. Import and publish a workbook in Borehole library.';controls(false);return;}
+   return load(true);
+  }catch(e){if(g===generation){el('message').textContent=e.message;controls(false);}}
  };
- el('run').onclick=()=>load(true);
+ el('library').onchange=()=>{generation++;el('scope').textContent=el('library').selectedOptions[0]?.textContent||'';return load(true);};
+ el('run').onclick=()=>pid()?load(true):window.loadBoreholeQaqc();
  for(const key of ['severity','rule','sheet'])el(key).onchange=()=>{offset=0;load();};
  el('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{offset=0;load();},300);};
  el('reset').onclick=()=>{['severity','rule','sheet','search'].forEach(k=>el(k).value='');offset=0;load();};
