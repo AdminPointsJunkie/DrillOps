@@ -1,0 +1,179 @@
+"""Scoped, staged drillhole library imports and paginated single-hole reads."""
+from contextvars import copy_context
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import UUID, uuid4
+import logging
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Request, UploadFile
+from psycopg2.extras import Json, execute_values
+from starlette.concurrency import run_in_threadpool
+from audit import record_audit_event
+from project_registers import access
+from borehole_library_parser import MAX_BYTES, SHEETS, read_workbook
+
+log = logging.getLogger(__name__)
+
+
+def project_scope(cur, request, project_id, write=False):
+    access(cur, request, project_id)
+    cur.execute('SELECT * FROM projects WHERE id=%s', (project_id,))
+    project = cur.fetchone()
+    if not project or not all(project.get(k) for k in ('workspace_id','business_project_id','campaign_id')):
+        raise HTTPException(409, 'Select a campaign with a complete workspace mapping.')
+    scope = tuple(str(project[k]) for k in ('workspace_id','business_project_id','campaign_id'))
+    cur.execute('SELECT business_private.allowed(%s::uuid,%s::uuid,%s::uuid,%s,false) AS allowed', (*scope,write))
+    if not cur.fetchone()['allowed']:
+        raise HTTPException(403, 'Campaign access denied.')
+    return project, scope
+
+
+def stage_workbook(get_conn, job, path):
+    iid, scope = job['id'], tuple(job[k] for k in ('workspace_id','business_project_id','campaign_id'))
+    def emit(sheet, batch):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                if sheet in ('Borehole Header','_missing_headers'):
+                    values = [(iid,*scope,*key,row,Json(fields)) for key,row,fields,start,end in batch]
+                    execute_values(cur, 'INSERT INTO borehole_library_headers(import_id,workspace_id,business_project_id,campaign_id,source_project,borehole,version,source_row,fields) VALUES %s', values, page_size=1000)
+                else:
+                    values = [(iid,*scope,*key,sheet,row,start,end,Json(fields)) for key,row,fields,start,end in batch]
+                    execute_values(cur, 'INSERT INTO borehole_library_records(import_id,workspace_id,business_project_id,campaign_id,source_project,borehole,version,sheet,source_row,from_depth,to_depth,fields) VALUES %s', values, page_size=1000)
+    def progress(sheet, count):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute('UPDATE borehole_library_imports SET progress=%s,updated_at=now() WHERE id=%s', (f'{sheet}: {count:,} source rows read',iid))
+    try:
+        summary = read_workbook(path, emit, progress)
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE borehole_library_imports SET status='ready',summary=%s,progress='Validation complete',updated_at=now() WHERE id=%s", (Json(summary),iid))
+    except Exception as exc:
+        log.exception('Borehole library import failed: %s',iid)
+        error = str(exc) if isinstance(exc,ValueError) else 'Import interrupted or could not be saved. Please upload the workbook again.'
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE borehole_library_imports SET status='failed',error=%s,updated_at=now() WHERE id=%s", (error,iid))
+                cur.execute('DELETE FROM borehole_library_records WHERE import_id=%s',(iid,))
+                cur.execute('DELETE FROM borehole_library_headers WHERE import_id=%s',(iid,))
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def create_borehole_library_router(get_conn):
+    router = APIRouter(prefix='/borehole-library', tags=['Borehole library'])
+
+    @router.post('/imports')
+    async def upload(request:Request, background:BackgroundTasks, project_id:int=Form(...), file:UploadFile=File(...)):
+        # Authorize before accepting or parsing workbook contents.
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                _,scope = project_scope(cur,request,project_id,True)
+        if not (file.filename or '').lower().endswith('.xlsx'):
+            raise HTTPException(400,'Choose an .xlsx drillhole export.')
+        path = None
+        try:
+            digest, size = sha256(), 0
+            with NamedTemporaryFile(suffix='.xlsx',delete=False) as temp:
+                path = temp.name
+                while chunk := await file.read(1024*1024):
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        raise HTTPException(413,'Workbook must be smaller than 60 MB.')
+                    digest.update(chunk)
+                    await run_in_threadpool(temp.write,chunk)
+            with get_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute('SELECT pg_advisory_xact_lock(%s,%s)', (94733,project_id))
+                    # Reuse validated snapshots and idempotently handle repeat uploads.
+                    cur.execute("SELECT * FROM borehole_library_imports WHERE project_id=%s AND sha256=%s AND (status IN ('ready','published') OR (status='processing' AND updated_at>now()-interval '30 minutes')) ORDER BY created_at DESC LIMIT 1", (project_id,digest.hexdigest()))
+                    existing = cur.fetchone()
+                    if existing:
+                        return existing
+                    cur.execute("SELECT 1 FROM borehole_library_imports WHERE project_id=%s AND status='processing' AND updated_at>now()-interval '30 minutes'", (project_id,))
+                    if cur.fetchone():
+                        raise HTTPException(409,'Another workbook is being validated for this campaign. Wait for it to finish.')
+                    cur.execute("INSERT INTO borehole_library_imports(id,project_id,workspace_id,business_project_id,campaign_id,filename,sha256,status) VALUES (%s,%s,%s,%s,%s,%s,%s,'processing') RETURNING *", (str(uuid4()),project_id,*scope,Path(file.filename).name,digest.hexdigest()))
+                    job = dict(cur.fetchone())
+            context = copy_context()
+            background.add_task(context.run,stage_workbook,get_conn,job,path)
+            path = None
+            return job
+        finally:
+            if path:
+                Path(path).unlink(missing_ok=True)
+
+    @router.get('/imports')
+    def history(request:Request, project_id:int):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project_scope(cur,request,project_id)
+                cur.execute('SELECT * FROM borehole_library_imports WHERE project_id=%s ORDER BY created_at DESC LIMIT 20',(project_id,))
+                return cur.fetchall()
+
+    @router.get('/imports/{import_id}')
+    def status(request:Request, import_id:UUID, project_id:int):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project_scope(cur,request,project_id)
+                cur.execute('SELECT *, (status=\'processing\' AND updated_at<now()-interval \'30 minutes\') AS interrupted FROM borehole_library_imports WHERE id=%s AND project_id=%s',(str(import_id),project_id))
+                result=cur.fetchone()
+                if not result: raise HTTPException(404,'Import not found.')
+                return result
+
+    @router.post('/imports/{import_id}/publish')
+    def publish(request:Request, import_id:UUID, project_id:int):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project_scope(cur,request,project_id,True)
+                cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94733,project_id))
+                cur.execute('SELECT * FROM borehole_library_imports WHERE id=%s AND project_id=%s FOR UPDATE',(str(import_id),project_id))
+                job=cur.fetchone()
+                if not job: raise HTTPException(404,'Import not found.')
+                if job['active']: return job
+                if job['status'] not in ('ready','published'): raise HTTPException(409,'Wait for successful validation before publishing.')
+                cur.execute('UPDATE borehole_library_imports SET active=false WHERE project_id=%s AND active',(project_id,))
+                cur.execute("UPDATE borehole_library_imports SET active=true,status='published',updated_at=now() WHERE id=%s RETURNING *",(str(import_id),))
+                result=cur.fetchone()
+                record_audit_event(cur,action='import',entity_type='borehole_library',entity_key=str(import_id),project_id=project_id,details=job['summary'])
+                return result
+
+    @router.get('/holes')
+    def holes(request:Request, project_id:int, search:str=Query('',max_length=100), offset:int=Query(0,ge=0), limit:int=Query(50,ge=1,le=200)):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project_scope(cur,request,project_id)
+                cur.execute('SELECT id,filename,summary FROM borehole_library_imports WHERE project_id=%s AND active',(project_id,))
+                active=cur.fetchone()
+                if not active:return dict(import_info=None,rows=[],total=0)
+                pattern='%'+search.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+                where="import_id=%s AND (borehole ILIKE %s ESCAPE '!' OR source_project ILIKE %s ESCAPE '!')"
+                args=(active['id'],pattern,pattern)
+                cur.execute('SELECT count(*) AS n FROM borehole_library_headers WHERE '+where,args)
+                total=cur.fetchone()['n']
+                cur.execute('SELECT * FROM borehole_library_headers WHERE '+where+' ORDER BY borehole,source_project,version LIMIT %s OFFSET %s',(*args,limit,offset))
+                return dict(import_info=active,rows=cur.fetchall(),total=total)
+
+    @router.get('/details')
+    def details(request:Request,project_id:int,import_id:UUID,source_project:str,borehole:str,version:str,sheet:str='Borehole Header',offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=200)):
+        if sheet not in SHEETS:raise HTTPException(400,'Unknown detail category.')
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project_scope(cur,request,project_id)
+                cur.execute("SELECT summary FROM borehole_library_imports WHERE id=%s AND project_id=%s AND status='published'",(str(import_id),project_id))
+                job=cur.fetchone()
+                if not job:raise HTTPException(404,'Published import not found.')
+                args=(str(import_id),source_project,borehole,version)
+                where='import_id=%s AND source_project=%s AND borehole=%s AND version=%s'
+                cur.execute('SELECT * FROM borehole_library_headers WHERE '+where,args)
+                header=cur.fetchone()
+                if not header:raise HTTPException(404,'Borehole not found.')
+                cur.execute('SELECT sheet,count(*) AS n FROM borehole_library_records WHERE '+where+' GROUP BY sheet',args)
+                counts={r['sheet']:r['n'] for r in cur.fetchall()}
+                counts['Borehole Header']=int(header['source_row']>0)
+                if sheet=='Borehole Header':rows=[header] if header['source_row'] else []
+                else:
+                    cur.execute('SELECT source_row,fields,from_depth,to_depth FROM borehole_library_records WHERE '+where+' AND sheet=%s ORDER BY source_row LIMIT %s OFFSET %s',(*args,sheet,limit,offset))
+                    rows=cur.fetchall()
+                return dict(header=header,counts=counts,columns=job['summary'].get('columns',{}).get(sheet,[]),rows=rows,total=counts.get(sheet,0))
+    return router

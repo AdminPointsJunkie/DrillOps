@@ -1,0 +1,18 @@
+<section class="page tracking-page" id="page-borehole-library">
+ <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / BOREHOLE DATA</div><h1>Borehole library</h1><p id="bl-scope"></p></div><button class="btn-secondary" id="bl-refresh">Refresh</button></header>
+ <p>Find a borehole and view its collar, drilling, geology, casing, cementing, samples and test results in one place.</p>
+ <details class="tracking-panel" id="bl-import-panel"><summary>Import 1Point drillhole workbook</summary>
+  <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this campaign’s library snapshot; previous imports remain in history.</p>
+  <label class="bl-file">Workbook <input type="file" id="bl-file" accept=".xlsx"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
+  <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to this campaign</button>
+ </details>
+ <div class="tracking-toolbar"><label>Find borehole or source project<input type="search" id="bl-search" placeholder="e.g. CD1749C"></label></div>
+ <p id="bl-message" role="status"></p><div class="tracking-kpis" id="bl-kpis"></div>
+ <div class="tracking-panel"><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Borehole</th><th>Version</th><th>Source project</th><th>Type</th><th>Total depth (m)</th><th>Datum / zone</th><th>Header</th><th></th></tr></thead><tbody id="bl-rows"></tbody></table></div><div class="bl-pagination"><button class="btn-secondary" id="bl-prev">Previous</button><span id="bl-page"></span><button class="btn-secondary" id="bl-next">Next</button></div></div>
+ <details class="tracking-panel"><summary>Import history</summary><div id="bl-history"></div></details>
+ <dialog id="bl-dialog" class="tracking-dialog bl-dialog"><header><div><h2 id="bl-title"></h2><p id="bl-source"></p></div><button class="btn-secondary" id="bl-close" aria-label="Close borehole details">Close</button></header>
+  <p id="bl-hole-note"></p><div id="bl-tabs" class="bl-tabs" role="group" aria-label="Borehole information categories"></div><p id="bl-detail-message" role="status"></p>
+  <dl id="bl-header-fields" class="bl-fields"></dl><div class="tracking-table-wrap" id="bl-detail-table"><table class="tracking-table"><thead id="bl-detail-head"></thead><tbody id="bl-detail-rows"></tbody></table></div>
+  <div class="bl-pagination"><button class="btn-secondary" id="bl-detail-prev">Previous</button><span id="bl-detail-page"></span><button class="btn-secondary" id="bl-detail-next">Next</button></div>
+ </dialog>
+</section>

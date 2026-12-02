@@ -117,6 +117,7 @@
       "budget",
       "boreholes",
       "drilling-schedule",
+      "borehole-library",
       "project-registers",
       "labs",
       "reports",
@@ -138,6 +139,10 @@
       [
         "drilling-schedule",
         "Rig scheduler"
+      ],
+      [
+        "borehole-library",
+        "Borehole library"
       ],
       [
         "project-registers",
