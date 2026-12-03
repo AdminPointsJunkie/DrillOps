@@ -7,6 +7,16 @@ def hole_key(value):
     return str(value or '').strip().upper()
 
 
+def rehab_evidence(value, when=None):
+    raw=str(value or '').strip().lower()
+    if raw in ('not applicable','n/a','na','do not rehab'): return 'excluded'
+    if raw.startswith('complete') or raw in ('yes','true'): return (True,day(when))
+    if raw in ('ready','waiting','not rehabilitated','no','false') or any(word in raw for word in ('outstanding','casing only','sumps','sump empty')):
+        return (False,None)
+    if day(when): return (True,day(when))
+    return (None,None)
+
+
 def site_report(headers, records, registers, source, mode='latest', start='', end=''):
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
@@ -66,7 +76,10 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
             raw = str(m.get('Cement Status') or m.get('Cemented') or '').strip().lower()
             cement.append((True,None) if raw in ('cemented','grout came to surface','borehole cemented to surface') else observed(raw))
         obs['cemented']=combined(cement)
-        obs['rehabbed']=combined([observed(f.get('RehabStatus'),f.get('RehabDate'))]+[observed(m.get('Rehab'),m.get('Rehab Date')) for m in masters])
+        rehab=[rehab_evidence(f.get('RehabStatus'),f.get('RehabDate'))]+[rehab_evidence(m.get('Rehab'),m.get('Rehab Date')) for m in masters]
+        rehab=[r for r in rehab if r!='excluded'] if rehab[0]!='excluded' else []
+        known=[r for r in rehab if r[0] is not None]
+        obs['rehabbed']=combined(known) if known else (None,None)
         obs['corrected']=combined(observed(m.get('Geophys Corrected')) for m in masters)
         logs=[flag(m.get(k)) for m in masters for k in ('Density','Sonic','Res','Vert','Scan')]
         obs['logged']=(bool(any(v is True for v in logs) or obs['corrected'][0] is True or any(f.get('GeophysLog'+str(i)) for i in range(1,13))),None)
@@ -75,14 +88,15 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         obs['photos']=(flag(f.get('CorePhotos')) is True or any(r.get('RunPhoto') for r in rows['Drilling']),None)
         obs['survey']=observed(when=f.get('SurveyDate'))
         obs['pointload']=(bool(rows['Point Loads']),None)
-        for metric,value in obs.items(): values[metric].append(value)
+        for metric,value in obs.items():
+            if metric!='rehabbed' or rehab: values[metric].append(value)
         details.append(dict(hole=h['borehole'],version=h['version'],date=f.get('CompleteDate') or f.get('StartDate'),
                             statuses={k:out.state(v) for k,v in obs.items()}))
     definitions = {
         'pegged':'Explicit pegging record. Missing means not recorded in DrillOps.',
         'prepped':'Explicit preparation status, or drilling has commenced/completed (preparation inferred).',
         'cemented':'Cementing worksheet entry or positive master-register cement status.',
-        'rehabbed':'RehabStatus or RehabDate, plus linked master-register Rehab fields.',
+        'rehabbed':'Complete includes completed sites retained for monitoring. Ready, Waiting, Not rehabilitated and partial works are outstanding. Not applicable / Do not rehab are excluded. Missing status is separate.',
         'drilled':'CompleteDate or completed master borehole status.',
         'logged':'Geophysics log codes, positive master log types, or confirmed correction status.',
         'corrected':'The master borehole register Geophys Corrected field; no inference from DataStatus codes.',
@@ -93,6 +107,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     for m in data['metrics'][:12]:
         title='Data status recorded' if m['id']=='approved' else m['title']
         out.add(m['id'],m['page'],title,values[m['id']],'borehole versions',definitions[m['id']])
+        if m['id']=='rehabbed': out.metrics[-1]['labels']={'complete':'Complete','incomplete':'Outstanding','unknown':'Not recorded'}
     # Linked site records are included regardless of their campaign or year label.
     # No second copy from Labs is added to the master-register batches.
     linked=[{**r,'year':'all'} for r in registers]

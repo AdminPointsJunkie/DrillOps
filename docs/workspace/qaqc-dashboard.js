@@ -13,12 +13,13 @@
  function period(data){return data.mode==='latest'?'All drilling dates':date(data.start)+' – '+date(data.end);}
  function ring(m,mode){
   if(m.unavailable)return '<section class="qd-metric"><h3>'+esc(m.title)+'</h3><p class="qd-unavailable">'+esc(m.unavailable)+'</p></section>';
+  const metricLabels=m.labels||labels;
   const states=['complete','incomplete','unknown'];let offset=0;
-  const arcs=m.total?states.map(key=>{const value=m.counts[key],share=100*value/m.total,svg=value?'<circle cx="50" cy="50" r="37" pathLength="100" fill="none" stroke="'+colors[key]+'" stroke-width="11" stroke-dasharray="'+share+' '+(100-share)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 50 50)"><title>'+esc(labels[key]+': '+n(value)+' of '+n(m.total))+'</title></circle>':'';offset+=share;return svg;}).join(''):'<circle cx="50" cy="50" r="37" fill="none" stroke="#e5e9e6" stroke-width="11"/>';
+  const arcs=m.total?states.map(key=>{const value=m.counts[key],share=100*value/m.total,svg=value?'<circle cx="50" cy="50" r="37" pathLength="100" fill="none" stroke="'+colors[key]+'" stroke-width="11" stroke-dasharray="'+share+' '+(100-share)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 50 50)"><title>'+esc(metricLabels[key]+': '+n(value)+' of '+n(m.total))+'</title></circle>':'';offset+=share;return svg;}).join(''):'<circle cx="50" cy="50" r="37" fill="none" stroke="#e5e9e6" stroke-width="11"/>';
   const value=m.percent===null?'—':Number(m.percent).toLocaleString('en-AU',{maximumFractionDigits:1})+'%';
   const center=!m.total?'no records':m.percent===null?'check value':'recorded';
-  const description=m.title+'. Base '+n(m.total)+' '+m.unit+'. '+states.map(k=>n(m.counts[k])+' '+labels[k]).join('; ');
-  return '<section class="qd-metric"><h3>'+esc(m.title)+'</h3><div class="qd-ring" role="img" aria-label="'+esc(description)+'"><svg viewBox="0 0 100 100" aria-hidden="true">'+arcs+'</svg><div class="qd-center"><strong>'+value+'</strong><span>'+center+'</span></div></div><p class="qd-base">'+(m.total?'Base: '+n(m.total)+' '+esc(m.unit):'No eligible records / requirement not established')+'</p><div class="qd-counts">'+states.map(k=>'<span>'+n(m.counts[k])+' '+labels[k].toLowerCase()+'</span>').join('')+'</div>'+(m.undated?'<p class="qd-undated">'+n(m.undated)+' positive records without completion dates</p>':'')+'<details class="qd-definition"><summary>Definition</summary><p>'+esc(m.note)+'</p></details></section>';
+  const description=m.title+'. Base '+n(m.total)+' '+m.unit+'. '+states.map(k=>n(m.counts[k])+' '+metricLabels[k]).join('; ');
+  return '<section class="qd-metric"><h3>'+esc(m.title)+'</h3><div class="qd-ring" role="img" aria-label="'+esc(description)+'"><svg viewBox="0 0 100 100" aria-hidden="true">'+arcs+'</svg><div class="qd-center"><strong>'+value+'</strong><span>'+center+'</span></div></div><p class="qd-base">'+(m.total?'Base: '+n(m.total)+' '+esc(m.unit):'No eligible records / requirement not established')+'</p><div class="qd-counts">'+states.map(k=>'<span>'+n(m.counts[k])+' '+metricLabels[k].toLowerCase()+'</span>').join('')+'</div>'+(m.undated?'<p class="qd-undated">'+n(m.undated)+' positive records without completion dates</p>':'')+'<details class="qd-definition"><summary>Definition</summary><p>'+esc(m.note)+'</p></details></section>';
  }
  function render(data){
   Object.assign(labels,data.labels||{complete:'Complete',incomplete:'Incomplete',unknown:'Unknown',earlier:'Completed earlier'});
@@ -36,7 +37,7 @@
   if(data.holes){
    el('notes').insertAdjacentHTML('beforeend','<h3>Inspect borehole records</h3><label>Metric <select id="qd-inspect"></select></label><div id="qd-hole-list"></div>');
    const select=el('inspect');select.innerHTML=data.metrics.filter(m=>m.page<3).map(m=>'<option value="'+esc(m.id)+'">'+esc(m.title)+'</option>').join('');
-   const show=()=>{const rows=data.holes.filter(h=>h.statuses[select.value]!=='complete');el('hole-list').innerHTML='<p>'+n(rows.length)+' borehole versions without a positive record.</p><table class="tracking-table"><thead><tr><th>Borehole</th><th>Version</th><th>Status</th></tr></thead><tbody>'+rows.map(h=>'<tr><td>'+esc(h.hole)+'</td><td>'+esc(h.version)+'</td><td>'+esc(labels[h.statuses[select.value]])+'</td></tr>').join('')+'</tbody></table>';};select.onchange=show;show();
+   const show=()=>{const rows=data.holes.filter(h=>h.statuses[select.value]!=='complete');el('hole-list').innerHTML='<p>'+n(rows.length)+' borehole versions without a positive record.</p><table class="tracking-table"><thead><tr><th>Borehole</th><th>Version</th><th>Status</th></tr></thead><tbody>'+rows.map(h=>'<tr><td>'+esc(h.hole)+'</td><td>'+esc(h.version)+'</td><td>'+esc((data.metrics.find(m=>m.id===select.value)?.labels||labels)[h.statuses[select.value]])+'</td></tr>').join('')+'</tbody></table>';};select.onchange=show;show();
   }
   el('report').hidden=false;el('evidence').hidden=false;el('print').disabled=false;
  }

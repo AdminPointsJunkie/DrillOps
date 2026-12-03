@@ -1,4 +1,13 @@
-from qaqc_site_audit import site_report
+from qaqc_site_audit import site_report, rehab_evidence
+
+
+def test_known_rehab_statuses_are_not_unknown():
+    for status in ('Ready','Waiting','Not rehabilitated','Collar outstanding - last checked Oct 2024','Yes - Sumps only','PVC Casing Only - last checked Oct 24'):
+        assert rehab_evidence(status)[0] is False
+    assert rehab_evidence('Complete, BH open - Water monitoring')[0] is True
+    assert rehab_evidence('DO NOT REHAB')=='excluded'
+    assert rehab_evidence('Not applicable')=='excluded'
+    assert rehab_evidence(None)==(None,None)
 
 
 def test_current_site_records_join_across_campaign_years_and_keep_undated_status():
