@@ -5,7 +5,7 @@ from datetime import date,datetime
 from decimal import Decimal,InvalidOperation
 import openpyxl
 
-KINDS={'boreholes':'Master boreholes','samples':'Sample tracking','canisters':'Gas canisters','gas':'Gas compliance'}
+KINDS={'boreholes':'Master boreholes','samples':'Sample tracking','canisters':'Gas canisters','gas':'Gas compliance','inventory':'Consumables','survey':'Survey requests','gas_results':'Master gas results'}
 def text(v):return '' if v is None else str(v).strip()
 def norm(v):return re.sub(r'\s+',' ',text(v)).lower()
 def value(v):
@@ -27,12 +27,19 @@ def parse_workbook(content,filename):
     with zipfile.ZipFile(io.BytesIO(content)) as z:
         if sum(i.file_size for i in z.infolist())>100*1024*1024:raise ValueError('Workbook expands beyond the import limit.')
     wb=openpyxl.load_workbook(io.BytesIO(content),read_only=True,data_only=True,keep_links=False)
+    from ironbark_sources import additional_layout, parse_additional
+    extra=additional_layout(wb)
+    if extra:
+        try: records,sheets,ignored,warnings=parse_additional(wb,extra)
+        finally: wb.close()
+        if not records: raise ValueError("No register records found.")
+        return dict(kind=extra,label=KINDS[extra],filename=filename,sha256=hashlib.sha256(content).hexdigest(),records=records,sheets=sheets,ignored_sheets=ignored,warnings=warnings)
     names=wb.sheetnames
     if any('canister register' in s.lower() for s in names):kind='canisters'
     elif 'All Holes Final' in names:kind='boreholes'
     elif 'Surface' in names and 'Inseam' in names:kind='gas'
     elif any(norm(c.value)=='geotech samples taken' for s in wb for row in s.iter_rows(max_row=3,max_col=20) for c in row):kind='samples'
-    else:raise ValueError('Workbook layout not recognised. Use one of the four register templates.')
+    else:raise ValueError('Workbook layout not recognised. Use a supported Ironbark register template.')
     result=[];ignored=[];sheets=[];warnings=[]
     for s in wb:
         if s.max_row>20000 or s.max_column>500:raise ValueError('Worksheet exceeds the import limits.')

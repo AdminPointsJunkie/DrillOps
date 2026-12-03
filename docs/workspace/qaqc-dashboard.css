@@ -8,3 +8,5 @@
 .qd-unavailable{color:#63736a;font-size:11px;padding:24px 10px;background:#f5f7f5}.qd-page-3 .qd-grid{row-gap:20px}@media print{.qd-printing .qd-page-3 .qd-grid{row-gap:18px}.qd-printing .qd-page-3 .qd-ring{width:80px;height:80px}}
 
 .qd-history-filter span{display:flex;align-items:center;gap:7px}.qd-history-filter input{margin:0;width:16px;height:16px}.qd-history-filter small{color:#63736a}
+
+.qd-audit-summary{font-size:11px;line-height:1.4;margin-top:14px}#qd-checks td{vertical-align:top;overflow-wrap:anywhere}#qd-checks .tracking-table-wrap{max-height:540px;overflow:auto}#ib-source-panel{margin:16px 0}#ib-destination{max-width:100%;margin:8px 0;padding:8px}@media print{.qd-printing .qd-audit-summary{font-size:8px;margin-top:8px}}

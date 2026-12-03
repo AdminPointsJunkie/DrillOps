@@ -29,6 +29,14 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     headers, records, registers = list(headers), list(records), list(registers)
     by_id = defaultdict(list)
     for r in registers: by_id[hole_key(r.get('hole_id'))].append(r)
+    # Survey site IDs resolve only through an explicit, unique master site link.
+    master_sites = defaultdict(set)
+    for r in registers:
+        if r['kind']=='boreholes' and r.get('site_id'): master_sites[hole_key(r['site_id'])].add(hole_key(r.get('hole_id')))
+    for r in registers:
+        if r['kind']=='survey' and not r.get('hole_id'):
+            matches=master_sites.get(hole_key(r.get('site_id')),set())
+            if len(matches)==1: by_id[next(iter(matches))].append(r)
     total = len(headers)
     historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
     if exclude_historical:
@@ -97,7 +105,9 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         obs['approved']=(bool(str(f.get('DataStatus') or '').strip()),None)
         obs['geotech']=(bool(rows['RMU & Defects']) or flag(f.get('GeotechLog')) is True,None)
         obs['photos']=(flag(f.get('CorePhotos')) is True or any(r.get('RunPhoto') for r in rows['Drilling']),None)
-        obs['survey']=observed(when=f.get('SurveyDate'))
+        surveys=[r.get('metrics') or {} for r in by_id[hole_key(h['borehole'])] if r['kind']=='survey']
+        obs['pegged']=combined([obs['pegged']]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='pegged'])
+        obs['survey']=combined([observed(when=f.get('SurveyDate'))]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='final'])
         obs['pointload']=(bool(rows['Point Loads']),None)
         for metric,value in obs.items():
             if metric!='rehabbed' or rehab: values[metric].append(value)
@@ -114,7 +124,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         'approved':'DataStatus contains a code. This checks recorded status, not approval semantics.',
         'geotech':'GeotechLog flag or RMU & Defects records; detailed records establish coverage even when the summary flag is false.',
         'photos':'CorePhotos flag or a drilling RunPhoto reference.',
-        'survey':'Valid SurveyDate.', 'pointload':'Point Loads test records.'}
+        'survey':'Valid SurveyDate or dated final pickup from the survey register, linked by exact hole ID or a unique master site ID.', 'pointload':'Point Loads test records.'}
     for m in data['metrics'][:12]:
         title='Data status recorded' if m['id']=='approved' else m['title']
         out.add(m['id'],m['page'],title,values[m['id']],'borehole versions',definitions[m['id']])
@@ -147,6 +157,9 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
             m['note']=f'Includes {partial} draft/partial reports; record presence does not imply final acceptance.'
         m['title']=m['group']+' · '+m['title'].lower()
     out.metrics += results
+    gas_rows={ (hole_key(r.get('hole_id')),str(r.get('identifier','')).strip().upper()):r for r in registers if r['kind']=='gas_results'}
+    if gas_rows:
+        out.add('gas-master-results',3,'Gas · master results recorded',[(r.get('metrics',{}).get('gas_content_sample_ash') is not None,None) for r in gas_rows.values()], 'GeoGAS samples', 'Measured gas content at sample ash is recorded. Distinct hole / GeoGAS sample IDs; this does not assert compliance or acceptance.')
     if not results: out.notes.append('No linked laboratory-result records are available for the selected boreholes.')
     for m in out.metrics:
         if m['page']==3:

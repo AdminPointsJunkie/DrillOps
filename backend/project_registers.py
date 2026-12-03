@@ -4,6 +4,9 @@ from psycopg2.extras import Json,execute_values
 from security import current_auth_user
 from audit import record_audit_event
 from project_register_parser import parse_workbook
+from ironbark_sources import SOURCES
+from register_alignment import alignment
+from gas_sample_restore import restore_gas_samples
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS project_register_imports (
@@ -96,7 +99,10 @@ def save_import(cur,parsed,project):
     cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94732,project['id']))
     summary=preview(cur,parsed,project)
     cur.execute('INSERT INTO project_register_imports(project_id,kind,filename,sha256,summary,payload) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id',(project['id'],parsed['kind'],parsed['filename'],parsed['sha256'],Json(summary),Json(parsed)));iid=cur.fetchone()['id']
-    cur.execute('UPDATE project_register_records SET active=FALSE WHERE project_id=%s AND kind=%s AND sheet=ANY(%s)',(project['id'],parsed['kind'],parsed['sheets']))
+    if parsed.get('replace_all'):
+        cur.execute('UPDATE project_register_records SET active=FALSE WHERE project_id=%s AND kind=%s',(project['id'],parsed['kind']))
+    else:
+        cur.execute('UPDATE project_register_records SET active=FALSE WHERE project_id=%s AND kind=%s AND sheet=ANY(%s)',(project['id'],parsed['kind'],parsed['sheets']))
     values=[(project['id'],r['kind'],r['source_key'],r['sheet'],r['identifier'],r['hole_id'],r['site_id'],r['year'],r['record_date'],r['status'],Json(r['fields']),Json(r['metrics']),r['source_row'],iid) for r in parsed['records']]
     execute_values(cur,"""INSERT INTO project_register_records(project_id,kind,source_key,sheet,identifier,hole_id,site_id,year,record_date,status,fields,metrics,source_row,import_id) VALUES %s
     ON CONFLICT(project_id,kind,source_key) DO UPDATE SET sheet=EXCLUDED.sheet,identifier=EXCLUDED.identifier,hole_id=EXCLUDED.hole_id,
@@ -111,6 +117,49 @@ def save_import(cur,parsed,project):
 
 def create_register_router(get_conn):
     router=APIRouter(tags=['Project registers'])
+    @router.get('/project-registers/ironbark-sources')
+    def source_files(request:Request):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                # RLS retains workspace membership and write scope. Never pick a foreign campaign.
+                cur.execute("SELECT id,name,program,year FROM projects WHERE lower(name)='ironbark' AND program='Exploration' ORDER BY year DESC,id")
+                destinations=cur.fetchall()
+                for p in destinations: access(cur,request,p['id'])
+                return {'sources':[dict(kind=k,path=p) for k,p in SOURCES], 'destinations':destinations}
+
+    @router.post('/project-registers/refresh-ironbark')
+    async def refresh_sources(request:Request,project_id:int=Form(...),files:list[UploadFile]=File(...)):
+        if len(files)!=len(SOURCES): raise HTTPException(400,'Select all six source workbooks. Nothing was imported.')
+        expected={p.rsplit('/',1)[-1]:kind for kind,p in SOURCES}
+        parsed=[];seen=set()
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project=access(cur,request,project_id)
+                if project['name'].lower()!='ironbark' or project['program']!='Exploration': raise HTTPException(400,'Choose an Ironbark / Exploration register destination.')
+                for file in files:
+                    name=file.filename or ''
+                    if name not in expected or name in seen: raise HTTPException(400,'Unexpected or duplicate source workbook: '+name)
+                    seen.add(name)
+                    content=await file.read(20*1024*1024+1)
+                    try: item=parse_workbook(content,name)
+                    except Exception as exc: raise HTTPException(400,name+': '+(str(exc) if isinstance(exc,ValueError) else 'Workbook could not be read.'))
+                    if item['kind']!=expected[name]: raise HTTPException(400,name+': layout does not match the selected source.')
+                    item['replace_all']=True;parsed.append(item)
+                cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94732,project_id))
+                summaries=[]
+                for item in parsed:
+                    cur.execute('SELECT sha256,summary FROM project_register_imports WHERE project_id=%s AND kind=%s ORDER BY id DESC LIMIT 1',(project_id,item['kind']))
+                    previous=cur.fetchone()
+                    if previous and previous['sha256']==item['sha256']:
+                        summaries.append(dict(filename=item['filename'],state='unchanged',records=len(item['records'])))
+                    else:
+                        summary=save_import(cur,item,project);summary['state']='imported';summaries.append(summary)
+                cur.execute('SELECT r.*,i.filename FROM project_register_records r JOIN project_register_imports i ON i.id=r.import_id WHERE r.project_id=%s AND r.active',(project_id,))
+                records=cur.fetchall()
+                checked=alignment(records)
+                restoration=restore_gas_samples(cur,request,[r for r in records if r['kind']=='gas_results'])
+                return {'files':summaries,'alignment':checked,'samples':restoration}
+
     @router.get('/project-registers')
     def get_registers(request:Request,project_id:int):
         with get_conn() as conn:
