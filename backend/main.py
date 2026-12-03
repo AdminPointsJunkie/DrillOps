@@ -3401,7 +3401,7 @@ def root():
         "account_claim_reconciliation": "activity-validation-2026-11-23",
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
         "business_platform": "workspace-campaign-v3",
-        "qaqc_dashboard": "qaqc-three-pages-20261203",
+        "qaqc_dashboard": "qaqc-site-audit-20261203",
         "contractors": [c[0] for c in CONTRACTORS],
     }
 

@@ -1,0 +1,148 @@
+"""Site-wide audit of current DrillOps records, including saved library edits."""
+from collections import defaultdict
+from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report
+
+
+def hole_key(value):
+    return str(value or '').strip().upper()
+
+
+def site_report(headers, records, registers, source, mode='latest', start='', end=''):
+    # Dates select the borehole population, not which of its known flags to erase.
+    check = Report('period' if mode == 'period' else 'latest', start, end)
+    headers, records, registers = list(headers), list(records), list(registers)
+    by_id = defaultdict(list)
+    for r in registers: by_id[hole_key(r.get('hole_id'))].append(r)
+    total = len(headers)
+    undated = 0
+    if mode == 'period':
+        selected = []
+        for h in headers:
+            f = h['fields']
+            d = day(f.get('CompleteDate')) or day(f.get('StartDate'))
+            if not d:
+                d = next((day(r.get('fields',{}).get('Hitch/Spud')) for r in by_id[hole_key(h['borehole'])]
+                          if day(r.get('fields',{}).get('Hitch/Spud'))), None)
+            if not d: undated += 1
+            elif check.start <= d <= check.end: selected.append(h)
+        headers = selected
+    identities = {key(h) for h in headers}
+    ids = {hole_key(h['borehole']) for h in headers}
+    records = [r for r in records if key(r) in identities]
+    registers = [r for r in registers if hole_key(r.get('hole_id')) in ids]
+    # Existing calculations provide distinct sample IDs and dispatch coverage.
+    data = library_report(headers, records, source)
+    out = Report()
+    sheets = defaultdict(lambda: defaultdict(list))
+    for r in records: sheets[key(r)][r['sheet']].append(r['fields'])
+
+    def observed(value=None, when=None):
+        if value in (None, '') and when in (None, ''): return (False, None)
+        return evidence(value, when)
+
+    def combined(observations):
+        obs = list(observations)
+        positives = [(v,d) for v,d in obs if v is True]
+        if positives:
+            dates = [d for v,d in positives if d]
+            return (True, min(dates) if dates else None)
+        if any(v is None for v,d in obs): return (None,None)
+        return (False,None)
+
+    values = defaultdict(list)
+    details = []
+    for h in headers:
+        f, rows = h['fields'], sheets[key(h)]
+        masters = [r.get('fields') or {} for r in by_id[hole_key(h['borehole'])] if r['kind']=='boreholes']
+        obs = {}
+        for metric, fields in [('pegged',('Pegged','Site Pegged')),('prepped',('Prepped','Site Prepped','Site Prepared'))]:
+            obs[metric] = combined(observed(m.get(k)) for m in [f]+masters for k in fields)
+        # A drilled site necessarily had access/preparation sufficient for drilling.
+        drilled = observed(when=f.get('CompleteDate'))
+        obs['drilled'] = combined([drilled]+[observed(m.get('Borehole Status')) for m in masters])
+        if day(f.get('StartDate')) or obs['drilled'][0] is True: obs['prepped']=(True,None)
+        cement = [observed(True, r.get('CementingDate')) for r in rows['Cementing']]
+        for m in masters:
+            raw = str(m.get('Cement Status') or m.get('Cemented') or '').strip().lower()
+            cement.append((True,None) if raw in ('cemented','grout came to surface','borehole cemented to surface') else observed(raw))
+        obs['cemented']=combined(cement)
+        obs['rehabbed']=combined([observed(f.get('RehabStatus'),f.get('RehabDate'))]+[observed(m.get('Rehab'),m.get('Rehab Date')) for m in masters])
+        obs['corrected']=combined(observed(m.get('Geophys Corrected')) for m in masters)
+        logs=[flag(m.get(k)) for m in masters for k in ('Density','Sonic','Res','Vert','Scan')]
+        obs['logged']=(bool(any(v is True for v in logs) or obs['corrected'][0] is True or any(f.get('GeophysLog'+str(i)) for i in range(1,13))),None)
+        obs['approved']=(bool(str(f.get('DataStatus') or '').strip()),None)
+        obs['geotech']=(bool(rows['RMU & Defects']) or flag(f.get('GeotechLog')) is True,None)
+        obs['photos']=(flag(f.get('CorePhotos')) is True or any(r.get('RunPhoto') for r in rows['Drilling']),None)
+        obs['survey']=observed(when=f.get('SurveyDate'))
+        obs['pointload']=(bool(rows['Point Loads']),None)
+        for metric,value in obs.items(): values[metric].append(value)
+        details.append(dict(hole=h['borehole'],version=h['version'],date=f.get('CompleteDate') or f.get('StartDate'),
+                            statuses={k:out.state(v) for k,v in obs.items()}))
+    definitions = {
+        'pegged':'Explicit pegging record. Missing means not recorded in DrillOps.',
+        'prepped':'Explicit preparation status, or drilling has commenced/completed (preparation inferred).',
+        'cemented':'Cementing worksheet entry or positive master-register cement status.',
+        'rehabbed':'RehabStatus or RehabDate, plus linked master-register Rehab fields.',
+        'drilled':'CompleteDate or completed master borehole status.',
+        'logged':'Geophysics log codes, positive master log types, or confirmed correction status.',
+        'corrected':'The master borehole register Geophys Corrected field; no inference from DataStatus codes.',
+        'approved':'DataStatus contains a code. This checks recorded status, not approval semantics.',
+        'geotech':'GeotechLog flag or RMU & Defects records; detailed records establish coverage even when the summary flag is false.',
+        'photos':'CorePhotos flag or a drilling RunPhoto reference.',
+        'survey':'Valid SurveyDate.', 'pointload':'Point Loads test records.'}
+    for m in data['metrics'][:12]:
+        title='Data status recorded' if m['id']=='approved' else m['title']
+        out.add(m['id'],m['page'],title,values[m['id']],'borehole versions',definitions[m['id']])
+    # Linked site records are included regardless of their campaign or year label.
+    # No second copy from Labs is added to the master-register batches.
+    linked=[{**r,'year':'all'} for r in registers]
+    sample_data=campaign_report([],linked,{'year':'all'},source)
+    # Dispatch rings can be audited directly from sample IDs without guessing
+    # what an undocumented purpose code means. Keep the source code visible.
+    coverage=sorted(data['coverage'], key=lambda r: -r['samples'])
+    has_batches=any(m['total'] for m in sample_data['metrics'] if m['page']==3)
+    for row in ([] if has_batches else coverage[:9]):
+        obs=[(True,None)]*row['counts']['complete']+[(False,None)]*(row['samples']-row['counts']['complete'])
+        out.add('dispatch-'+row['purpose'],3,row['purpose']+' · dispatch recorded',obs,'distinct samples',
+                'Sample ID matches a Sample Dispatch record for the same hole/version. Purpose code is shown as stored.','Sample dispatch')
+    if len(coverage)>9 and not has_batches:
+        extra=coverage[9:];n=sum(r['samples'] for r in extra);yes=sum(r['counts']['complete'] for r in extra)
+        out.add('dispatch-other',3,'Other codes · dispatch recorded',[(True,None)]*yes+[(False,None)]*(n-yes),'distinct samples',group='Sample dispatch')
+    results=[m for m in sample_data['metrics'] if m['page']==3 and m['total'] and m['title']!='Reviewed / accepted']
+    # At most sixteen rings; the print grid is sized for six compact rows.
+    for m in results:
+        if m['id'] in ('CQ-1','FI-1','Spon Comb-1'):
+            category=m['id'].rsplit('-',1)[0]
+            batches=[b for r in registers if r['kind']=='samples' for b in (r.get('metrics') or {}).get('batches',[]) if b.get('category')==category]
+            partial=sum(b.get('status')=='Partial results' and bool(b.get('report_notes')) for b in batches)
+            m['counts']['complete']+=partial
+            m['counts']['incomplete']-=partial
+            m['title']='Results recorded'
+            m['note']=f'Includes {partial} draft/partial reports; record presence does not imply final acceptance.'
+        m['title']=m['group']+' · '+m['title'].lower()
+    out.metrics += results
+    if not results: out.notes.append('No linked laboratory-result records are available for the selected boreholes.')
+    for m in out.metrics:
+        if m['page']==3:
+            # The audit distinguishes missing records from malformed evidence.
+            if m['title']=='Reviewed / accepted':
+                m['unavailable']='Review status is not recorded in the available sample data.'
+            if not m['total']: m['unavailable']='No linked records for this sample category.'
+            m['counts']['incomplete'] += m['counts']['unknown']
+            m['counts']['unknown']=0
+            m['percent']=round(100*m['counts']['complete']/m['total'],1) if m['total'] else None
+        m['undated']=0  # Status remains known even when its completion date is absent.
+    out.coverage=data['coverage']
+    for row in out.coverage:
+        row['counts']['incomplete'] += row['counts']['unknown']
+        row['counts']['unknown']=0
+    out.notes += [f'{len(headers):,} borehole versions selected from {total:,}. Saved library edits and linked DrillOps master records are included.',
+               'Dates select holes by CompleteDate, falling back to StartDate or the master spud date. All available status evidence for those holes is retained.',
+               f'{undated:,} borehole versions without a drilling date excluded from the selected date range.' if mode=='period' else 'All drilling dates included.',
+               'Not recorded means absent from the available DrillOps records; it does not assert that field work was not done.',
+               'Prepared includes sites where drilling has started. Data status recorded checks presence of the code, not approval.',
+               'Campaign labels do not partition the underlying borehole evidence.']
+    result=out.finish(source)
+    result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,
+                  labels={'complete':'Recorded','incomplete':'Not recorded','unknown':'Check value','earlier':'Earlier'})
+    return result

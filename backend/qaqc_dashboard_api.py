@@ -5,6 +5,7 @@ from business_platform import current_business_scope
 from borehole_library import library_scope
 from borehole_grid import load_edits, overlay_edits
 from qaqc_dashboard import Report, library_report, campaign_report
+from qaqc_site_audit import site_report
 
 
 def create_qaqc_dashboard_router(get_conn):
@@ -22,15 +23,14 @@ def create_qaqc_dashboard_router(get_conn):
         with get_conn() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT id,site_name,filename FROM borehole_library_imports WHERE workspace_id=%s AND active AND status='published' ORDER BY site_name", (s.workspace_id,))
-                libs = [dict(value='library:'+str(r['id']), label=r['site_name']+' · 1Point library', detail=r['filename']) for r in cur.fetchall()]
-                cur.execute('SELECT id,name,program,year FROM projects WHERE workspace_id=%s ORDER BY year DESC,name,program', (s.workspace_id,))
-                campaigns = [dict(value='campaign:'+str(r['id']), label=f'{r["name"]} · {r["program"]} · {r["year"]} · campaign', detail='Planner and master sample registers') for r in cur.fetchall()]
-        return libs + campaigns
+                libs = [dict(value='library:'+str(r['id']), label=r['site_name'], detail='Current DrillOps data') for r in cur.fetchall()]
+        return libs
 
     @router.get('/dashboard')
     def dashboard(request: Request, response: Response, source: str, mode: str = 'latest', start: str = '', end: str = ''):
         response.headers['Cache-Control'] = 'no-store'
         s = scope()
+        if mode not in ('latest','period'): raise HTTPException(400,'Choose all dates or a drilling date range.')
         try: Report(mode, start, end)
         except ValueError as exc: raise HTTPException(400, str(exc))
         kind, _, identifier = source.partition(':')
@@ -46,20 +46,30 @@ def create_qaqc_dashboard_router(get_conn):
                     edits = load_edits(cur, iid)
                     cur.execute('SELECT source_project,borehole,version,source_row,fields FROM borehole_library_headers WHERE import_id=%s AND workspace_id=%s', (iid, s.workspace_id))
                     headers = list(overlay_edits(cur.fetchall(), edits, 'Borehole Header'))
-                    meta = dict(kind=kind, name=job['site_name']+' · historical 1Point library', filename=job['filename'], import_id=iid, sha256=job['sha256'], corrections=len(edits))
+                    # Registers remain linked to their borehole, irrespective of campaign labels.
+                    cur.execute("""SELECT r.kind,r.hole_id,r.year,r.record_date,r.status,r.fields,r.metrics
+                        FROM project_register_records r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
+                        WHERE r.workspace_id=%s AND r.active AND
+                        (p.name=%s OR EXISTS (SELECT 1 FROM boreholes b WHERE b.workspace_id=r.workspace_id
+                         AND b.business_project_id=r.business_project_id AND b.campaign_id=r.campaign_id AND b.site_name=%s))""",
+                        (s.workspace_id,job['site_name'],job['site_name']))
+                    registers=cur.fetchall()
+                    meta = dict(kind='site', name=job['site_name'], filename='Current DrillOps borehole data and linked registers', import_id=iid, sha256=job['sha256'], corrections=len(edits))
                     # Stream only the worksheets used by coverage calculations.
                     with conn.cursor(name='qaqc_dashboard_'+uuid4().hex) as stream:
                         stream.itersize = 2000
                         stream.execute("""SELECT r.source_project,r.borehole,r.version,r.sheet,r.source_row,
                             jsonb_build_object('SampleNo',r.fields->'SampleNo','SamplePurpose',r.fields->'SamplePurpose',
-                                'DispatchDate',r.fields->'DispatchDate','CementingDate',r.fields->'CementingDate') fields
+                                'DispatchDate',r.fields->'DispatchDate','CementingDate',r.fields->'CementingDate',
+                                'RunPhoto',r.fields->'RunPhoto') fields
                             FROM borehole_library_records r WHERE r.import_id=%s AND r.workspace_id=%s
-                            AND (r.sheet IN ('Cementing','Point Loads') OR
+                            AND (r.sheet IN ('Cementing','Point Loads','RMU & Defects') OR
+                                (r.sheet='Drilling' AND nullif(r.fields->>'RunPhoto','') IS NOT NULL) OR
                                 (r.sheet IN ('Lithology','Sample Dispatch') AND
                                  (nullif(r.fields->>'SampleNo','') IS NOT NULL OR EXISTS
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id
                                    AND c.sheet=r.sheet AND c.source_row=r.source_row AND c.column_name='SampleNo'))))""", (iid, s.workspace_id))
-                        return library_report(headers, overlay_edits(stream, edits), meta, mode, start, end)
+                        return site_report(headers, overlay_edits(stream, edits), registers, meta, mode, start, end)
                 if kind == 'campaign':
                     try: pid = int(identifier)
                     except ValueError: raise HTTPException(400, 'Invalid campaign.')
