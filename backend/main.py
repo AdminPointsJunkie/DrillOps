@@ -48,6 +48,7 @@ from project_tracking_api import create_tracking_router, ensure_tracking_schema
 from project_registers import create_register_router, ensure_register_schema
 from borehole_library import create_borehole_library_router
 from borehole_qaqc_api import create_borehole_qaqc_router
+from qaqc_dashboard_api import create_qaqc_dashboard_router
 from borehole_grid import create_borehole_grid_router
 from borehole_export import create_borehole_export_router
 from exploration_metres import summarize_exploration_metres
@@ -3400,6 +3401,7 @@ def root():
         "account_claim_reconciliation": "activity-validation-2026-11-23",
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
         "business_platform": "workspace-campaign-v3",
+        "qaqc_dashboard": "qaqc-three-pages-20261203",
         "contractors": [c[0] for c in CONTRACTORS],
     }
 
@@ -12216,6 +12218,7 @@ app.include_router(create_tracking_router(get_conn))
 app.include_router(create_register_router(get_conn))
 app.include_router(create_borehole_library_router(get_conn))
 app.include_router(create_borehole_qaqc_router(get_conn))
+app.include_router(create_qaqc_dashboard_router(get_conn))
 app.include_router(create_borehole_grid_router(get_conn))
 app.include_router(create_borehole_export_router(get_conn))
 app.include_router(create_accrual_router(get_conn))

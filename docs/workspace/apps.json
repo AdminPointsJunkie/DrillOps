@@ -118,6 +118,7 @@
       "boreholes",
       "drilling-schedule",
       "borehole-library",
+      "qaqc-dashboard",
       "borehole-qaqc",
       "project-registers",
       "labs",
@@ -146,8 +147,12 @@
         "Borehole library"
       ],
       [
+        "qaqc-dashboard",
+        "QA/QC dashboard"
+      ],
+      [
         "borehole-qaqc",
-        "QA/QC report"
+        "Data quality findings"
       ],
       [
         "project-registers",
