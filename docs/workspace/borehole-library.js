@@ -42,8 +42,8 @@
   el('prev').disabled=true;el('next').disabled=true;el('page').textContent='';el('rows').innerHTML='';
  }
  function updateScope(){
-  el('scope').textContent='Historical site archive · '+(pid()||'All sites');
-  el('import-scope').textContent='Workbooks belong to a site library. They do not add holes to a drilling campaign.';
+  el('scope').textContent='Shared borehole data · '+(pid()||'All sites');
+  el('import-scope').textContent='Choose the site these records belong to. The collar table connects them with existing boreholes and their campaign labels.';
   el('upload').disabled=false;el('file').disabled=false;
  }
  function renderTabs(counts={}){
@@ -144,7 +144,21 @@
   if(!await finishEdit())return;const g=++generation;clearTimeout(timer);clearTimeout(searchTimer);job=null;rows=[];active=null;offset=0;renderTabs();
   if(el('import-dialog').open)el('import-dialog').close();
   el('results').hidden=true;el('empty').hidden=true;el('rows').innerHTML='';el('history').innerHTML='';el('preview').innerHTML='';el('publish').hidden=true;el('import-message').textContent='';el('file').value='';
-  el('prev').disabled=true;el('next').disabled=true;updateScope();await list(g,pid());
+  el('prev').disabled=true;el('next').disabled=true;updateScope();
+  if(!el('collar-view')?.hidden&&window.loadMasterCollars){await window.loadMasterCollars();return;}
+  await list(g,pid());
+ };
+ window.showBoreholeDatasets=async(options={})=>{
+  if(!await finishEdit())return;
+  el('collar-view').hidden=true;el('dataset-view').hidden=false;el('show-collars').setAttribute('aria-pressed','false');el('show-datasets').setAttribute('aria-pressed','true');
+  if(options.hole){category='Borehole Header';el('site').value=options.site||'unassigned';el('search').value='';columnFilters={'Borehole':{equals:options.hole}};sortColumn='';columns=[];el('grid-head').innerHTML='';}
+  offset=0;updateScope();await list();
+ };
+ if(el('show-datasets'))el('show-datasets').onclick=()=>window.showBoreholeDatasets();
+ if(el('show-collars'))el('show-collars').onclick=async()=>{
+  if(!await finishEdit())return;
+  el('collar-view').hidden=false;el('dataset-view').hidden=true;el('show-collars').setAttribute('aria-pressed','true');el('show-datasets').setAttribute('aria-pressed','false');
+  if(window.loadMasterCollars)await window.loadMasterCollars();
  };
  el('manage').onclick=()=>{updateScope();el('import-site').value=pid();el('import-dialog').showModal();history(generation,pid()).catch(e=>el('import-message').textContent=e.message);};
  el('export').onclick=async()=>{
@@ -165,7 +179,7 @@
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
    status.textContent='Download started: '+filename;el('message').textContent='Exported all tabs · original 1Point workbook format.';el('message').classList.remove('tracking-error');
   }catch(error){const message=error.name==='AbortError'?'Export took too long. Please retry.':error.message;status.textContent=message;feedback.classList.add('tracking-error');el('message').textContent=message;el('message').classList.add('tracking-error');}
-  finally{clearTimeout(timeout);clearInterval(clock);button.disabled=false;button.removeAttribute('aria-busy');button.textContent='Export all tabs';elapsed.textContent='';}
+  finally{clearTimeout(timeout);clearInterval(clock);button.disabled=false;button.removeAttribute('aria-busy');button.textContent='Export 1Point workbook';elapsed.textContent='';}
  };
  el('import-close').onclick=()=>el('import-dialog').close();
  el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('value-column').value='';el('value-search').value='';el('search').value='';offset=0;list();};
@@ -179,7 +193,7 @@
  };
  el('publish').onclick=async()=>{
   if(busy||!job)return;const g=generation,p=pid(),id=job.id;setBusy(true);
-  try{const result=await api('/imports/'+id+'/publish',{site:p},{method:'POST'});if(!valid(g,p))return;preview(result);offset=0;await Promise.all([list(g,p),history(g,p)]);}
+  try{const result=await api('/imports/'+id+'/publish',{site:p},{method:'POST'});if(!valid(g,p))return;preview(result);offset=0;await Promise.all([!el('collar-view')?.hidden&&window.loadMasterCollars?window.loadMasterCollars():list(g,p),history(g,p)]);}
   catch(e){if(valid(g,p))el('import-message').textContent=e.message;}finally{setBusy(false);}
  };
  el('sheet-tabs').onclick=async e=>{const b=e.target.closest('[data-sheet]');if(!b||!await finishEdit())return;clearTimeout(searchTimer);category=b.dataset.sheet;columnFilters={};sortColumn='';columns=[];offset=0;el('grid-head').innerHTML='';await list();};

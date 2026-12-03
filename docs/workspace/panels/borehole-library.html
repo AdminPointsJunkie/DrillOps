@@ -1,6 +1,23 @@
 <section class="page tracking-page bl-page" id="page-borehole-library">
- <header class="bl-heading"><div><h1>Borehole library</h1><p id="bl-scope"></p></div><div class="bl-actions"><button class="btn-secondary" id="bl-export" title="Export all tabs and rows in one Excel workbook, in the original 1Point format">Export all tabs</button><a class="btn-secondary" href="./data.html?view=qaqc-dashboard">QA/QC dashboard</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
+ <header class="bl-heading"><div><h1>Borehole database</h1><p id="bl-scope"></p></div><div class="bl-actions"><button class="btn-secondary" id="bl-export" title="Export the selected site's imported datasets and saved edits, in the original 1Point format">Export 1Point workbook</button><a class="btn-secondary" href="./data.html?view=qaqc-dashboard">QA/QC dashboard</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
  <div id="bl-export-feedback" class="bl-export-feedback" hidden><span id="bl-export-status" role="status" aria-live="polite"></span><span id="bl-export-elapsed" aria-hidden="true"></span></div>
+ <nav class="mc-view-tabs" aria-label="Borehole views"><button id="bl-show-collars" class="btn-secondary" aria-pressed="true">Master collar table</button><button id="bl-show-datasets" class="btn-secondary" aria-pressed="false">Detailed datasets</button></nav>
+ <section id="bl-collar-view" aria-label="Master borehole collars">
+  <p class="mc-intro">One row per site and borehole. Campaign is a column. 1Point imports, master registers, plans and EOS contribute to the same record.</p>
+  <div class="mc-toolbar">
+   <label class="mc-search">Find a borehole<input id="mc-search" type="search" placeholder="Search holes, campaigns or collar values…"></label>
+   <label>Site<select id="mc-site"><option value="">All sites</option></select></label>
+   <label>Campaign<select id="mc-campaign"><option value="">All campaigns</option><option value="unassigned">Unassigned</option></select></label>
+   <label>Drilling from<input type="date" id="mc-start"></label><label>To<input type="date" id="mc-end"></label>
+  </div>
+  <div class="mc-options"><label><input type="checkbox" id="mc-historical"> Exclude historical holes <small>IB below 458 · CD below 1700</small></label><label><input type="checkbox" id="mc-differences"> Show rows needing review</label><label><input type="checkbox" id="mc-all-columns"> All collar fields</label><button class="btn-secondary" id="mc-export">Export collar table</button></div>
+  <div id="mc-summary" class="mc-summary"></div><p id="mc-message" role="status" aria-live="polite"></p>
+  <div class="tracking-table-wrap mc-table-wrap"><table class="tracking-table mc-table" aria-label="Master borehole collar table"><thead id="mc-head"></thead><tbody id="mc-rows"></tbody></table></div>
+  <div class="bl-pagination"><span id="mc-page"></span><button class="btn-secondary" id="mc-prev" disabled>Previous</button><button class="btn-secondary" id="mc-next" disabled>Next</button></div>
+  <p class="mc-footnote">Dates use completion, falling back to start. Open a hole to see where each value came from. Saved 1Point edits take priority, followed by imported collars, master registers, EOS and plans; different values are flagged. The 1Point workbook retains its original columns and detailed source rows.</p>
+ </section>
+ <div id="bl-dataset-view" hidden>
+ <p class="mc-intro">Detailed records linked to the collar table. Edit the original fields here; saved changes appear in the master collar table and the 1Point workbook export.</p>
  <div class="bl-toolbar">
   <label class="bl-search">Search all columns<input type="search" id="bl-search" placeholder="Search this worksheet…"></label>
   <label>Site<select id="bl-site" aria-label="Site"></select></label>
@@ -15,6 +32,8 @@
   <div class="bl-pagination"><span id="bl-page"></span><button class="btn-secondary" id="bl-prev" disabled>Previous</button><button class="btn-secondary" id="bl-next" disabled>Next</button></div>
  </div>
  <div id="bl-empty" class="bl-empty" hidden><strong id="bl-empty-title">No boreholes to display</strong><p id="bl-empty-description"></p></div>
+ </div>
+ <dialog id="mc-detail" class="tracking-dialog mc-detail"><header><div><h2 id="mc-detail-title"></h2><p id="mc-detail-subtitle"></p></div><button class="btn-secondary" id="mc-close">Close</button></header><div id="mc-detail-body"></div><footer><button class="btn-primary" id="mc-datasets">Open detailed datasets</button></footer></dialog>
  <dialog id="bl-choice-dialog" class="tracking-dialog bl-dialog"><header><h2 id="bl-choice-title">Choose a value</h2><button id="bl-choice-close" class="btn-secondary">Cancel</button></header>
   <p>Existing library values — the uploaded workbook has no mandatory code lists.</p>
   <input id="bl-choice-search" type="search" aria-label="Search cell choices" placeholder="Search values…">

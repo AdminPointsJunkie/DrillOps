@@ -15,7 +15,8 @@ await context.route('**/*',async route=>{const req=route.request(),u=new URL(req
    u.pathname==='/clients'?[{id:1,name:'Test'}]:u.pathname==='/projects'?[{id:4,name:'Ironbark',program:'Exploration',year:2026,client_id:1}]:
    u.pathname==='/project-registers'?{records:[],imports:[]}:u.pathname==='/project-labs'?{samples:[],rates:[]}:
    u.pathname==='/project-registers/ironbark-sources'?{sources:[],destinations:[{id:4,name:'Ironbark',program:'Exploration',year:2026}]}:
-   u.pathname==='/borehole-library/grid'?{columns:['Borehole'],rows:[],total:0,writable_imports:[],counts:{}}:[];
+   u.pathname==='/borehole-library/grid'?{columns:['Borehole'],rows:[],total:0,writable_imports:[],counts:{}}:
+   u.pathname==='/borehole-library/collars'?{columns:['Borehole','Site','Campaign','Easting','Checks'],rows:[{fields:{Borehole:'IB458',Site:'Ironbark No.1',Campaign:'Ironbark 2026',Easting:100,'1Point versions':'2',Checks:'1 field differences'},conflicts:{Easting:[{value:100,source:'1Point'},{value:101,source:'Plan'}]},provenance:{Easting:'1Point'},sources:[{source:'1Point',filename:'IB.xlsx',version:'2'}]}],total:1,summary:{holes:1,differences:1,without_header:0},campaigns:[{id:'campaign',name:'Ironbark 2026'}]}:[];
   return route.fulfill({json:data});
  }
  if(u.origin==='http://localhost:8766'){
@@ -35,6 +36,16 @@ for(const view of ['borehole-library','qaqc-dashboard','borehole-qaqc','project-
  assert.deepEqual(errors,[],view);console.log('PASS Data '+view);
 }
 assert(calls.some(c=>c.path==='/project-labs'));assert(calls.some(c=>c.path==='/project-registers'));
+await page.goto('http://localhost:8766/data.html');await page.waitForSelector('#mc-rows .mc-hole');
+assert.equal(await page.locator('#bl-dataset-view').isVisible(),false);assert.equal(await page.locator('#mc-rows tr').count(),1);
+await page.locator('#mc-rows .mc-hole').click();assert.equal(await page.locator('#mc-detail').isVisible(),true);assert.match(await page.locator('#mc-detail-body').innerText(),/Values to reconcile/);
+await page.locator('#mc-datasets').click();await page.waitForSelector('#bl-dataset-view', {state:'visible'});assert.equal(await page.locator('#bl-site').inputValue(),'Ironbark No.1');
+await page.locator('#bl-show-collars').click();await page.waitForSelector('#bl-collar-view', {state:'visible'});
+await page.locator('#mc-historical').check();await page.waitForTimeout(100);
+await page.setViewportSize({width:1450,height:950});await page.screenshot({path:path.resolve(__dirname,'../tmp/master-collars-desktop.png'),fullPage:true});
+await page.setViewportSize({width:390,height:844});await page.waitForTimeout(450);await page.screenshot({path:path.resolve(__dirname,'../tmp/master-collars-mobile.png'),fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+console.log('PASS unified collar table, provenance, dataset navigation and mobile layout');
+await page.setViewportSize({width:1450,height:950});await page.waitForTimeout(450);
 assert(calls.every(c=>c.app==='project'),'Data must retain existing app permission boundary');
 assert(calls.every(c=>c.workspace==='workspace'),'workspace scope must remain attached');
 await page.goto('http://localhost:8766/project.html?view=qaqc-dashboard');await page.waitForURL('**/data.html?view=qaqc-dashboard');await page.waitForSelector('#page-qaqc-dashboard.active');
