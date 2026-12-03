@@ -45,3 +45,37 @@ class ApiTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+def test_site_core_population_uses_saved_drilling_corrections():
+    wid='00000000-0000-0000-0000-000000000001'
+    iid='00000000-0000-0000-0000-000000000002'
+    def row(hole,source_row,**extra):
+        return dict(source_project='IB',borehole=hole,version='1',source_row=source_row,fields={},**extra)
+    class CoreConnection(Connection):
+        def execute(self,sql,args=()):
+            self.sql=sql
+            self.calls.append((sql,args))
+        def fetchone(self):return dict(id=iid,site_name='Ironbark No.1',filename='IB.xlsx',sha256='test')
+        def fetchall(self):
+            if 'FROM borehole_library_cells WHERE import_id' in self.sql:
+                return [dict(sheet='Drilling',source_row=1,column_name='RecovLength',value=1,revision=1)]
+            if 'FROM borehole_library_headers' in self.sql:return [row('IB458',1),row('IB459',2)]
+            if 'FROM borehole_library_records r' in self.sql:
+                return [row('IB458',1,sheet='Drilling'),row('IB459',2,sheet='Drilling')]
+            return []
+        def __iter__(self):return iter(self.fetchall())
+    conn=CoreConnection();app=FastAPI();app.include_router(create_qaqc_dashboard_router(lambda:conn))
+    token=current_business_scope.set(SimpleNamespace(workspace_id=wid,project_id=''))
+    try:
+        with TestClient(app) as client:
+            response=client.get('/borehole-library/qaqc/dashboard',params={'source':'library:'+iid})
+        assert response.status_code==200
+        data=response.json()
+        assert next(m for m in data['metrics'] if m['id']=='pointload')['total']==1
+        assert data['holes'][1]['statuses']['pointload']=='not_applicable'
+        sql,args=next((sql,args) for sql,args in conn.calls if 'FROM borehole_library_records r' in sql)
+        assert "'CoreSize',r.fields->'CoreSize'" in sql and "'RecovLength',r.fields->'RecovLength'" in sql
+        assert "'RMU & Defects','Drilling'" in sql  # Include rows whose core evidence exists only in edits.
+        assert args==(iid,wid) and 'r.workspace_id=%s' in sql
+    finally:current_business_scope.reset(token)

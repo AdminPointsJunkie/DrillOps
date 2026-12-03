@@ -1,10 +1,14 @@
 """Read-only QA/QC coverage. Missing evidence never means work is incomplete."""
 from collections import Counter, defaultdict
 from datetime import date, datetime
+import math
 from zoneinfo import ZoneInfo
 
-VERSION = 'qaqc-three-pages-20261203'
+VERSION = 'qaqc-core-applicability-20261204'
 STATES = ('complete', 'incomplete', 'unknown', 'earlier')
+CORE_METRICS = {'geotech', 'photos', 'pointload'}
+CORE_POPULATION = ('Cored holes only: recorded cored hole type (PC / FC / C), positive core size or recovery, '
+                   'core photos, geotechnical logging or point-load records. Hole-name suffixes are not used.')
 CAT = {'Gas': 'Gas', 'Geotech': 'Geotechnical', 'CQ': 'Coal quality',
        'FI': 'Frictional ignition', 'Spon Comb': 'Spontaneous combustion'}
 
@@ -77,12 +81,31 @@ class Report:
 def key(row): return tuple(row.get(k) for k in ('source_project', 'borehole', 'version'))
 
 
+def cored_hole(fields, sheets):
+    """Use recorded type and core evidence, never the borehole's name/suffix."""
+    hole_type = str(fields.get('BoreholeType') or '').strip().upper()
+    if hole_type in ('PC', 'FC', 'C', 'CORED', 'CORE', 'PART CORED', 'PARTIALLY CORED', 'FULLY CORED'):
+        return True
+    if flag(fields.get('CorePhotos')) is True or flag(fields.get('GeotechLog')) is True:
+        return True
+    if sheets.get('Point Loads') or sheets.get('RMU & Defects'):
+        return True
+    def positive(value):
+        if isinstance(value, bool): return False
+        try: return math.isfinite(float(value)) and float(value) > 0
+        except (TypeError, ValueError): return False
+    return any(positive(r.get('CoreSize')) or positive(r.get('RecovLength')) or
+               bool(str(r.get('RunPhoto') or '').strip()) for r in sheets.get('Drilling', []))
+
+
 def library_report(headers, records, source, mode='latest', start=None, end=None):
     out = Report(mode, start, end)
     headers = list(headers)
     cement, points, lith, dispatch = defaultdict(list), set(), {}, {}
+    sheets = defaultdict(lambda: defaultdict(list))
     for r in records:
         k, f = key(r), r['fields']
+        sheets[k][r['sheet']].append(f)
         if r['sheet'] == 'Cementing': cement[k].append(evidence(True, f.get('CementingDate')))
         if r['sheet'] == 'Point Loads': points.add(k)
         sample = str(f.get('SampleNo') or '').strip()
@@ -93,6 +116,7 @@ def library_report(headers, records, source, mode='latest', start=None, end=None
             purpose = str(f.get('SamplePurpose') or '').strip()
             if purpose: item['purposes'].add(purpose)
             if r['sheet'] == 'Sample Dispatch': item['dates'].append(f.get('DispatchDate'))
+    core_headers = [h for h in headers if cored_hole(h['fields'], sheets[key(h)])]
     unknown = [(None, None)] * len(headers)
     out.add('pegged', 1, 'Sites pegged', unknown, 'recorded hole versions', 'Pegging is not recorded in this 1Point import.')
     out.add('prepped', 1, 'Sites prepped', unknown, 'recorded hole versions', 'Site preparation is not recorded in this 1Point import.')
@@ -106,9 +130,9 @@ def library_report(headers, records, source, mode='latest', start=None, end=None
     out.add('corrected', 2, 'Geophysically corrected', unknown, 'recorded hole versions', 'No confirmed correction-complete status mapping.')
     out.add('approved', 2, 'Data reviewed / approved', unknown, 'recorded hole versions', 'DataStatus F / R / A meanings are unconfirmed.')
     for mid, title, field in [('geotech', 'Geotechnical logging', 'GeotechLog'), ('photos', 'Core photographed', 'CorePhotos')]:
-        out.add(mid, 2, title, (evidence(h['fields'].get(field)) for h in headers), 'recorded hole versions', field+' flag. Applicability and completion dates are not supplied; this measures record coverage.')
+        out.add(mid, 2, title, (evidence(h['fields'].get(field)) for h in core_headers), 'cored borehole versions', CORE_POPULATION+' '+field+' flag; this measures record coverage.')
     out.add('survey', 2, 'Collar surveyed', (evidence(when=h['fields'].get('SurveyDate')) for h in headers), 'recorded hole versions', 'SurveyDate; coordinates alone are not survey completion evidence.')
-    out.add('pointload', 2, 'Point-load tests recorded', ((True, None) if key(h) in points else (None, None) for h in headers), 'recorded hole versions', 'Test-row presence, not a passed test or signed-off result.')
+    out.add('pointload', 2, 'Point-load tests recorded', ((True, None) if key(h) in points else (None, None) for h in core_headers), 'cored borehole versions', CORE_POPULATION+' Test-row presence, not a passed test or signed-off result.')
     # Purpose codes remain raw until the owner supplies a maintained code dictionary.
     groups = defaultdict(list)
     for sk in lith.keys() | dispatch.keys():

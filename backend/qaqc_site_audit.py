@@ -1,7 +1,7 @@
 """Site-wide audit of current DrillOps records, including saved library edits."""
 from collections import defaultdict
 import re
-from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report
+from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report, cored_hole, CORE_METRICS, CORE_POPULATION
 from project_sites import normalise_site_id, is_ironbark_site_id, source_site
 
 
@@ -101,6 +101,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     details = []
     for h in headers:
         f, rows = h['fields'], sheets[key(h)]
+        is_cored = cored_hole(f, rows)
         masters = [r.get('fields') or {} for r in by_id[token(h['borehole'])] if r['kind']=='boreholes']
         obs = {}
         for metric, fields in [('pegged',('Pegged','Site Pegged')),('prepped',('Prepped','Site Prepped','Site Prepared'))]:
@@ -128,10 +129,11 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         obs['pegged']=combined([obs['pegged']]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='pegged'])
         obs['survey']=combined([observed(when=f.get('SurveyDate'))]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='final'])
         obs['pointload']=(bool(rows['Point Loads']),None)
+        excluded = (CORE_METRICS if not is_cored else set()) | ({'rehabbed'} if not rehab else set())
         for metric,value in obs.items():
-            if metric!='rehabbed' or rehab: values[metric].append(value)
+            if metric not in excluded: values[metric].append(value)
         details.append(dict(hole=h['borehole'],version=h['version'],date=f.get('CompleteDate') or f.get('StartDate'),
-                            statuses={k:out.state(v) for k,v in obs.items()}))
+                            statuses={k:'not_applicable' if k in excluded else out.state(v) for k,v in obs.items()}))
     definitions = {
         'pegged':'Explicit pegging record. Missing means not recorded in DrillOps.',
         'prepped':'Explicit preparation status, or drilling has commenced/completed (preparation inferred).',
@@ -146,7 +148,9 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         'survey':'Valid SurveyDate or dated final pickup from the survey register, linked by exact hole ID or a unique master site ID.', 'pointload':'Point Loads test records.'}
     for m in data['metrics'][:12]:
         title='Data status recorded' if m['id']=='approved' else m['title']
-        out.add(m['id'],m['page'],title,values[m['id']],'borehole versions',definitions[m['id']])
+        core_only = m['id'] in CORE_METRICS
+        out.add(m['id'],m['page'],title,values[m['id']],'cored borehole versions' if core_only else 'borehole versions',
+                (CORE_POPULATION+' ' if core_only else '')+definitions[m['id']])
         if m['id']=='rehabbed': out.metrics[-1]['labels']={'complete':'Complete','incomplete':'Outstanding','unknown':'Not recorded'}
     # Linked site records are included regardless of their campaign or year label.
     # No second copy from Labs is added to the master-register batches.
@@ -200,6 +204,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
                f'{undated:,} borehole versions without a drilling date excluded from the selected date range.' if mode=='period' else 'All drilling dates included.',
                'Not recorded means absent from the available DrillOps records; it does not assert that field work was not done.',
                'Prepared includes sites where drilling has started. Data status recorded checks presence of the code, not approval.',
+               'Point loads, geotechnical logging and core photos use cored holes only. Sample rings use recorded samples or batches; other holes are not counted as missing samples.',
                'Campaign labels do not partition the underlying borehole evidence.']
     result=out.finish(source)
     result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,

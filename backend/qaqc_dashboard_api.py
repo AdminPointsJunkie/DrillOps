@@ -78,10 +78,10 @@ def create_qaqc_dashboard_router(get_conn):
                         stream.execute("""SELECT r.source_project,r.borehole,r.version,r.sheet,r.source_row,
                             jsonb_build_object('SampleNo',r.fields->'SampleNo','SamplePurpose',r.fields->'SamplePurpose',
                                 'DispatchDate',r.fields->'DispatchDate','CementingDate',r.fields->'CementingDate',
-                                'RunPhoto',r.fields->'RunPhoto') fields
+                                'RunPhoto',r.fields->'RunPhoto','CoreSize',r.fields->'CoreSize',
+                                'RecovLength',r.fields->'RecovLength') fields
                             FROM borehole_library_records r WHERE r.import_id=%s AND r.workspace_id=%s
-                            AND (r.sheet IN ('Cementing','Point Loads','RMU & Defects') OR
-                                (r.sheet='Drilling' AND nullif(r.fields->>'RunPhoto','') IS NOT NULL) OR
+                            AND (r.sheet IN ('Cementing','Point Loads','RMU & Defects','Drilling') OR
                                 (r.sheet IN ('Lithology','Sample Dispatch') AND
                                  (nullif(r.fields->>'SampleNo','') IS NOT NULL OR EXISTS
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id

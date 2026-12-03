@@ -17,7 +17,7 @@ def test_historical_filter_removes_holes_and_their_sample_records_from_every_sta
     assert filtered['historical_removed']==4
     assert 'all EF holes' in filtered['historical_note']
     assert {h['hole'] for h in filtered['holes']}=={'IB458C','CD1700','OTHER123'}
-    assert all(m['total']==3 for m in filtered['metrics'] if m['page']<3)
+    assert all(m['total']==(0 if m['id'] in ('pointload','geotech','photos') else 3) for m in filtered['metrics'] if m['page']<3)
     assert next(m for m in filtered['metrics'] if m['id']=='Gas-2')['total']==3
     assert filtered['coverage'][0]['samples']==3
     unfiltered=site_report(headers,records,regs,{},exclude_historical=False)
@@ -66,3 +66,45 @@ def test_sample_dispatch_deduplication_and_missing_matches():
     m=next(r for r in data['metrics'] if r['id']=='dispatch-GT')
     assert m['total']==2 and m['percent']==50
     assert m['counts']['incomplete']==1 and m['counts']['unknown']==0
+
+
+def test_core_metrics_exclude_chip_holes_but_retain_actual_samples_and_gas():
+    def header(name, **fields):
+        return dict(source_project='X',borehole=name,version='1',fields={'CompleteDate':'01/06/2026',**fields})
+    # A C suffix does not establish coring. A partial-core type does, even if
+    # its detailed drilling data has not been entered yet.
+    headers=[header('CHIPC',BoreholeType='OC'),header('PART',BoreholeType='PC'),
+             header('FULL',BoreholeType='FC'),header('CORE',BoreholeType='C'),
+             header('RECOVERY'),header('POINTS'),header('ZERO'),header('NO-TYPE')]
+    def record(index, sheet, **fields):
+        return {**headers[index],'sheet':sheet,'source_row':index+1,'fields':fields}
+    records=[record(4,'Drilling',RecovLength='0.5'),record(5,'Point Loads',Load='10'),
+             record(6,'Drilling',CoreSize='0',RecovLength='0'),
+             record(0,'Lithology',SampleNo='S1',SamplePurpose='CHIP')]
+    registers=[dict(kind='gas',hole_id='CHIPC',metrics={'maximum':1})]
+    data=site_report(headers,records,registers,{})
+    metrics={m['id']:m for m in data['metrics']}
+    for metric in ('pointload','geotech','photos'):
+        assert metrics[metric]['total']==5
+        assert metrics[metric]['unit']=='cored borehole versions'
+        assert metrics[metric]['counts']['unknown']==0
+        assert sum(metrics[metric]['counts'].values())==5
+    assert metrics['pointload']['counts']['complete']==1
+    assert metrics['pointload']['counts']['incomplete']==4
+    assert metrics['drilled']['total']==8
+    assert metrics['Gas-2']['total']==1
+    assert data['coverage'][0]['samples']==1
+    details={h['hole']:h['statuses'] for h in data['holes']}
+    assert all(details[h]['pointload']=='not_applicable' for h in ('CHIPC','ZERO','NO-TYPE'))
+    assert details['PART']['pointload']=='incomplete'
+
+
+def test_core_population_honours_dates_history_and_record_version():
+    def header(name,date='01/06/2026',version='1'):
+        return dict(source_project='X',borehole=name,version=version,fields={'CompleteDate':date,'BoreholeType':'PC'})
+    headers=[header('IB457C'),header('EF001'),header('IB458C'),header('IB459C','01/06/2025'),header('IB458C',version='2')]
+    record={**headers[2],'sheet':'Point Loads','source_row':1,'fields':{}}
+    data=site_report(headers,[record],[],{},'period','2026-01-01','2026-12-03',exclude_historical=True)
+    metric=next(m for m in data['metrics'] if m['id']=='pointload')
+    assert metric['total']==2 and metric['percent']==50
+    assert data['historical_removed']==2

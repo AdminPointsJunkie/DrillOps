@@ -1,12 +1,26 @@
 import unittest
 from datetime import date
-from qaqc_dashboard import Report, day, library_report, campaign_report
+from qaqc_dashboard import Report, day, library_report, campaign_report, cored_hole
 
 SOURCE = {'kind':'library','name':'Test site','filename':'Test.xlsx'}
 TODAY = date(2026,12,3)
 
 
 class DashboardTests(unittest.TestCase):
+    def test_core_evidence_and_zero_core_population(self):
+        for fields,sheets in [({'BoreholeType':' pc '},{}),({'CorePhotos':'True'},{}),
+                              ({},{'Drilling':[{'CoreSize':'61'}]}),({},{'Drilling':[{'RecovLength':0.1}]}),
+                              ({},{'Drilling':[{'RunPhoto':'photo.jpg'}]}),({},{'RMU & Defects':[{}]})]:
+            self.assertTrue(cored_hole(fields,sheets))
+        for value in (None,'',0,'0',-1,'NaN','Infinity',True):
+            self.assertFalse(cored_hole({'BoreholeType':'OC'},{'Drilling':[{'CoreSize':value,'RecovLength':value}]}))
+        h=dict(source_project='A',borehole='H1C',version='1',fields={'BoreholeType':'OC'})
+        data=library_report([h],[],SOURCE)
+        for m in data['metrics']:
+            if m['id'] in ('pointload','geotech','photos'):
+                self.assertEqual(m['total'],0)
+                self.assertIsNone(m['percent'])
+
     def test_dates_are_calendar_dates_and_unknown_is_not_zero(self):
         self.assertEqual(day('03/12/2026'), TODAY)
         self.assertIsNone(day('31/02/2026'))
