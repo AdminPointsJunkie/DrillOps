@@ -32,7 +32,7 @@
 
 - Data is a separate application alongside EOS, Account and Project. Borehole database, QA/QC, data quality, samples and Labs belong in Data.
 - Present one master collar row per workspace, site and borehole. Campaign is an attribute, not a different borehole identity or a partition of the underlying evidence. Match 1Point, master-register, planner and EOS records by exact normalized hole identity and resolved site; preserve suffixes and show conflicting values.
-- Historical holes remain in the same table. The optional historical filter excludes IB numbers below 458 and CD numbers below 1700. Do not assign campaigns from workbook upload destinations or dates.
+- Historical holes remain in the same table. The optional historical filter excludes every EF-prefixed hole, IB numbers below 458 and CD numbers below 1700 (all EF holes confirmed historical on 4 December 2026). Do not assign campaigns from workbook upload destinations or dates.
 - DrillOps may use its own table layout and fields. Preserve the original 1Point worksheet names, column order, version keys and detail rows in the 1Point workbook export. Retain source records and corrections for audit.
 - Apply workspace isolation and actual sharing grants throughout. Selected campaign filters may be removed for unified reads; permission grants must remain enforced.
 

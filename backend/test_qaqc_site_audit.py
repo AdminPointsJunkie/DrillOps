@@ -2,25 +2,26 @@ from qaqc_site_audit import site_report, rehab_evidence, historical_hole
 
 
 def test_historical_boundaries_and_suffixes():
-    for hole in ('IB457','ib457c','IB-0457CR','CD1699','CD1699C'):
+    for hole in ('IB457','ib457c','IB-0457CR','CD1699','CD1699C','EF1',' ef-001c ','EF99999','EFA'):
         assert historical_hole(hole),hole
-    for hole in ('IB458','IB458C','IB459','CD1700','CD1700CR','CD1701','IB-GR18','OTHER123','IB458/invalid'):
+    for hole in ('IB458','IB458C','IB459','CD1700','CD1700CR','CD1701','IB-GR18','OTHER123','IB458/invalid','XEF001'):
         assert not historical_hole(hole),hole
 
 
 def test_historical_filter_removes_holes_and_their_sample_records_from_every_statistic():
     def header(name): return dict(source_project='X',borehole=name,version='1',fields={'CompleteDate':'01/06/2026'})
-    headers=[header(n) for n in ('IB457C','IB458C','CD1699','CD1700','OTHER123')]
+    headers=[header(n) for n in ('IB457C','IB458C','CD1699','CD1700','OTHER123','EF001','EF999C')]
     records=[{**h,'sheet':'Lithology','source_row':i,'fields':{'SampleNo':'S'+str(i),'SamplePurpose':'GT'}} for i,h in enumerate(headers)]
     regs=[dict(kind='gas',hole_id=h['borehole'],year='2026',metrics={'maximum':1}) for h in headers]
     filtered=site_report(headers,records,regs,{},'period','2026-01-01','2026-12-03',exclude_historical=True)
-    assert filtered['historical_removed']==2
+    assert filtered['historical_removed']==4
+    assert 'all EF holes' in filtered['historical_note']
     assert {h['hole'] for h in filtered['holes']}=={'IB458C','CD1700','OTHER123'}
     assert all(m['total']==3 for m in filtered['metrics'] if m['page']<3)
     assert next(m for m in filtered['metrics'] if m['id']=='Gas-2')['total']==3
     assert filtered['coverage'][0]['samples']==3
     unfiltered=site_report(headers,records,regs,{},exclude_historical=False)
-    assert len(unfiltered['holes'])==5 and unfiltered['coverage'][0]['samples']==5
+    assert len(unfiltered['holes'])==7 and unfiltered['coverage'][0]['samples']==7
     assert unfiltered['historical_removed']==0
 
 

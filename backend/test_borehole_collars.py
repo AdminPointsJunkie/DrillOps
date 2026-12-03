@@ -144,7 +144,8 @@ def test_master_register_only_hole_and_nonfabricated_completion():
 
 
 def test_filters_are_attributes_historical_boundaries_and_date_range():
-    rows=collars.assemble_collars([header(h,StartDate='01/12/2026') for h in ['IB457C','IB458','CD1699','CD1700']],[],[],[])
+    rows=collars.assemble_collars([header(h,StartDate='01/12/2026') for h in ['IB457C','IB458','CD1699','CD1700','EF001','EF999C']],[],[],[])
+    assert len(collars.select_collars(rows))==6
     selected=collars.select_collars(rows,exclude_historical=True,start='2026-12-01',end='2026-12-01')
     assert {r['fields']['Borehole'] for r in selected}=={'IB458','CD1700'}
     with pytest.raises(Exception): collars.select_collars(rows,start='2026-12-03',end='2026-12-01')

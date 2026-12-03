@@ -48,7 +48,7 @@ def test_alignment_scope_distinct_suffixes_final_only_and_tolerance():
     f=row('survey','IB458C');f['metrics']={'survey_type':'final','survey_date':'2026-06-18','easting':100.1}
     assert not alignment([m,p,f])['findings']
     f['metrics']['easting']=100.11
-    findings=alignment([m,p,f,row('samples','IB458CR'),row('samples','IB457C')],True)['findings']
+    findings=alignment([m,p,f,row('samples','IB458CR'),row('samples','IB457C'),row('samples','EF001')],True)['findings']
     assert {v['code'] for v in findings}=={'missing_master','survey_conflict'}
     assert {v['hole'] for v in findings}=={'IB458C','IB458CR'}
     assert not alignment([m,f],allowed_holes={'IB999'})['findings']
@@ -69,7 +69,7 @@ def test_eos_no_false_completion_and_cement_standby():
 
 
 def test_eos_missing_population_not_hidden_by_header_dates_and_historical():
-    rows=[activity(),activity(),activity('IB457C')]
+    rows=[activity(),activity(),activity('IB457C'),activity('EF001'),activity('EF999C')]
     out=eos_audit([],[],rows,'period','2026-12-01','2026-12-04',True)
     assert out['count']==1 and out['findings'][0]['hole']=='IB458C'
     assert len(out['findings'][0]['evidence'])==1

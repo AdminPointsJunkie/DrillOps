@@ -14,7 +14,7 @@ Planned and cancelled holes remain in the table but are exempt from missing-1Poi
 
 The default layout shows core collar fields. All collar fields exposes additional populated header fields in the same table. Opening a borehole shows field provenance, differences and linked records. Detailed datasets retains existing editing; changes are picked up by the master table on refresh.
 
-Site, campaign, text, drilling dates and review filters apply to the unified rows. Historical exclusion removes IB numbers below 458 and CD numbers below 1700, including their suffixes; boundary holes remain. Date filtering uses completion, falling back to start; undated holes do not match a date range.
+Site, campaign, text, drilling dates and review filters apply to the unified rows. Historical exclusion removes every EF-prefixed hole, IB numbers below 458 and CD numbers below 1700, including their suffixes; boundary holes remain. Date filtering uses completion, falling back to start; undated holes do not match a date range.
 
 Export collar table downloads all matching collar rows, regardless of pagination, using DrillOps columns. Export 1Point workbook continues to export the selected site's original imported worksheet names, column order, version keys and detailed rows, with saved corrections. It does not silently invent 1Point version keys for EOS-only holes.
 
