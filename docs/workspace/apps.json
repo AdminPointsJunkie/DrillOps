@@ -117,11 +117,6 @@
       "budget",
       "boreholes",
       "drilling-schedule",
-      "borehole-library",
-      "qaqc-dashboard",
-      "borehole-qaqc",
-      "project-registers",
-      "labs",
       "reports",
       "admin"
     ],
@@ -143,6 +138,32 @@
         "Rig scheduler"
       ],
       [
+        "budget",
+        "Budget planning"
+      ],
+      [
+        "reports",
+        "Hole-by-hole report"
+      ],
+      [
+        "admin",
+        "Users & change log"
+      ]
+    ]
+  },
+  "data": {
+    "name": "Data",
+    "tag": "Keep your borehole data together.",
+    "copy": "Borehole libraries, QA/QC, source registers, samples and laboratory results.",
+    "panels": [
+      "borehole-library",
+      "qaqc-dashboard",
+      "borehole-qaqc",
+      "project-registers",
+      "labs"
+    ],
+    "nav": [
+      [
         "borehole-library",
         "Borehole library"
       ],
@@ -161,18 +182,6 @@
       [
         "labs",
         "Labs"
-      ],
-      [
-        "budget",
-        "Budget planning"
-      ],
-      [
-        "reports",
-        "Hole-by-hole report"
-      ],
-      [
-        "admin",
-        "Users & change log"
       ]
     ]
   }

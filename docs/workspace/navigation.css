@@ -12,3 +12,5 @@ main>.app-local-nav{position:static;flex-direction:row;width:auto;min-width:0;he
 body[data-workspace-area]>header{background:var(--app-color)}body[data-workspace-area]>header .workspace-area-name{color:#fff}body[data-workspace-area]>header .logo{color:#fff;opacity:1}body[data-workspace-area=home] .workspace-area-name{display:none}
 
 .workspace-area-name{text-decoration:none;border-left:0;padding-left:0;color:inherit}
+
+body[data-workspace-area=data]{--app-color:#315d49;--app-tint:#edf4ef}

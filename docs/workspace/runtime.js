@@ -47,7 +47,7 @@ function safeReturnTo(){
   try{
     const target=new URL(value,window.location.href);
     const page=target.pathname.split('/').pop();
-    const allowed=new Set(['field.html','report.html','range-report.html','borehole.html','training.html','eos.html','account.html','project.html']);
+    const allowed=new Set(['field.html','report.html','range-report.html','borehole.html','training.html','eos.html','account.html','project.html','data.html']);
     if(target.origin!==window.location.origin||!allowed.has(page))return '';
     return './'+page+target.search;
   }catch(error){return '';}
@@ -57,14 +57,14 @@ async function verifyPortalAccount(){
   const response=await apiFetch(API+'/mobile/me',{cache:'no-store'},2);
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.detail||'Your account is not active in DrillOps.');
-  if(Array.isArray(data.apps)&&typeof WORKSPACE_APP!=='undefined'&&!(document.body.dataset.workspaceLanding?data.apps.some(a=>['eos','account','project'].includes(a)):data.apps.includes(WORKSPACE_APP))){window.location.replace('./drillops-account.html');return false;}
+  if(Array.isArray(data.apps)&&typeof WORKSPACE_APP!=='undefined'&&!(document.body.dataset.workspaceLanding?data.apps.some(a=>['eos','account','project'].includes(a)):data.apps.includes(WORKSPACE_PERMISSION_APP))){window.location.replace('./drillops-account.html');return false;}
   const returnTo=safeReturnTo();
   const hasManagementAccess=data.management_portal_access===true||data.role==='System Administrator';
   const returnPage=returnTo?new URL(returnTo,window.location.href).pathname.split('/').pop():'';
   // A system administrator signing in from the main website should land in the
   // management portal. Preserve direct links to individual records, but ignore
   // a stale generic field-portal return route left by an earlier session.
-  if(returnTo&&(!['eos.html','account.html','project.html'].includes(returnPage)||hasManagementAccess)&&(!hasManagementAccess||returnPage!=='field.html')){
+  if(returnTo&&(!['eos.html','account.html','project.html','data.html'].includes(returnPage)||hasManagementAccess)&&(!hasManagementAccess||returnPage!=='field.html')){
     sessionStorage.removeItem('drillops_return_to');
     window.location.replace(returnTo);
     return false;
@@ -610,6 +610,7 @@ function drawerNav(btn){
   pageEl.classList.add('active');
   localStorage.setItem(workspacePageStorageKey(),page);
   if(WORKSPACE_APP==='eos')syncEosRoute(page);
+  if(WORKSPACE_APP==='data')syncDataRoute(page);
   triggerPageLoad(page);
   // Update drawer nav highlight
   document.querySelectorAll('.drawer-nav-item').forEach(b=>b.classList.remove('active'));
@@ -648,7 +649,7 @@ function openProjectWorkspaceSection(section){
 }
 
 function renderDrawerContractors(){
-  if(WORKSPACE_APP==='project')return;
+  if(['project','data'].includes(WORKSPACE_APP))return;
   const list=document.getElementById('drawer-contractor-list');
   if(!list)return;
   list.innerHTML=filteredContractors().map((c)=>`
@@ -740,7 +741,7 @@ async function saveContractorGl(button){
 }
 
 function renderDrawerContractors(){
-  if(WORKSPACE_APP==='project')return;
+  if(['project','data'].includes(WORKSPACE_APP))return;
   const list=document.getElementById('drawer-contractor-list');
   if(!list)return;
   list.innerHTML=filteredContractors().map((c)=>`
@@ -1368,7 +1369,7 @@ function sortDailyReportsFromKey(event,key){
 
 // ── Contractor switcher ───────────────────────────────────────────────────────
 function buildContractorSwitcher(){
-  if(WORKSPACE_APP==='project')return;
+  if(['project','data'].includes(WORKSPACE_APP))return;
   ensureActiveContractorInProgram();
   setProgramControls();
   const label=document.getElementById('active-contractor-label');
@@ -10276,8 +10277,8 @@ async function initializePortal(){
     }).catch(error=>console.warn('EOS setup refresh failed:',error.message));
     return;
   }
-  if(WORKSPACE_APP==='project'){
-    // Project pages own their data loads. Do not preload the hidden budget page,
+  if(['project','data'].includes(WORKSPACE_APP)){
+    // Project and Data pages own their data loads. Do not preload the hidden budget page,
     // contractor switcher or EOS filter counts before opening the requested view.
     await fetchProjects();
     if(!restoreWorkspaceSelection()){activeClientId=null;activeProjectName='';activeProgram='';}

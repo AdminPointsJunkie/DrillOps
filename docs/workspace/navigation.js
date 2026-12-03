@@ -1,5 +1,7 @@
 /* App boundaries and navigation. Authentication and project selection stay shared. */
 const WORKSPACE_APP = document.body.dataset.workspaceArea || 'eos';
+// Data retains existing Project access grants; page ownership is independent.
+const WORKSPACE_PERMISSION_APP = WORKSPACE_APP==='data'?'project':WORKSPACE_APP;
 let eosRawLogsEnabled=false;
 let eosContractorPage='app-home';
 function eosContractorListing(page){
@@ -17,8 +19,13 @@ function contractorsForApp(rows, field='name',listing='any'){
 const WORKSPACE_PAGES = {
  eos:['workspace-settings','reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],
  account:['workspace-settings','accounts-overview','invoices','accruals','reconciliation','claim-reconciliation','purchase-orders','contractors','importer'],
- project:['workspace-settings','project-dashboard','project-budgets','budget','boreholes','drilling-schedule','borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs','reports','admin']
+ project:['workspace-settings','project-dashboard','project-budgets','budget','boreholes','drilling-schedule','reports','admin'],
+ data:['workspace-settings','borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs']
 };
+// Preserve bookmarks for the pages moved out of Project.
+if(WORKSPACE_APP==='project'&&WORKSPACE_PAGES.data.includes(new URLSearchParams(location.search).get('view'))&&new URLSearchParams(location.search).get('view')!=='workspace-settings'){
+ const target=new URL('./data.html',location.href);target.search=location.search;target.hash=location.hash;location.replace(target.href);
+}
 function workspacePageStorageKey(){return 'drillops_'+WORKSPACE_APP+'_page';}
 function routeWorkspacePage(page){
  if(page==='production'){if(WORKSPACE_APP==='eos')drawerNav(document.querySelector('.drawer-nav-item[data-page="reports"]'));else window.location.assign('./eos.html?view=reports');return true;}
@@ -37,7 +44,7 @@ function showAppHome(){
 function openInitialAppPage(){
  let requested=new URLSearchParams(location.search).get('view');
  if(WORKSPACE_APP==='eos'&&requested==='production'){requested='reports';syncEosRoute('reports',true);}
- const page=WORKSPACE_PAGES[WORKSPACE_APP].includes(requested)?requested:({account:'accounts-overview',project:'project-dashboard'}[WORKSPACE_APP]||'');
+ const page=WORKSPACE_PAGES[WORKSPACE_APP].includes(requested)?requested:({account:'accounts-overview',project:'project-dashboard',data:'borehole-library'}[WORKSPACE_APP]||'');
  if(page&&WORKSPACE_PAGES[WORKSPACE_APP].includes(page)){
   const button=document.querySelector('.drawer-nav-item[data-page="'+page+'"]');
   if(button)drawerNav(button);
@@ -63,3 +70,10 @@ document.addEventListener('click',event=>{
  else drawerNav(document.querySelector('.drawer-nav-item[data-page="'+view+'"]'));
 });
 window.addEventListener('popstate',()=>{if(WORKSPACE_APP==='eos'&&document.getElementById('login-screen').style.display==='none')openInitialAppPage();});
+
+function syncDataRoute(page,replace=false){
+ if(WORKSPACE_APP!=='data'||!WORKSPACE_PAGES.data.includes(page))return;
+ const url=new URL('./data.html',location.href);url.searchParams.set('view',page);
+ if(url.pathname+url.search!==location.pathname+location.search)history[replace?'replaceState':'pushState']({},'',url);
+}
+window.addEventListener('popstate',()=>{if(WORKSPACE_APP==='data'&&document.getElementById('login-screen').style.display==='none')openInitialAppPage();});

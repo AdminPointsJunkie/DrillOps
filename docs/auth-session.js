@@ -104,8 +104,8 @@
      for(const [name,value] of Object.entries({'x-workspace-id':scope.workspace_id,'x-business-project-id':scope.project_id,'x-campaign-id':scope.campaign_id}))if(value)headers.set(name,value);
     }
    }catch{}
-   const app=root.document.body.dataset.workspaceArea||root.location.pathname.match(/\/(eos|account|project)\.html$/)?.[1];
-   if(app)headers.set('x-drillops-app',app);
+   const app=root.document.body.dataset.workspaceArea||root.location.pathname.match(/\/(eos|account|project|data)\.html$/)?.[1];
+   if(app)headers.set('x-drillops-app',app==='data'?'project':app);
   }
   return scopedFetch(new Request(request,{headers}),{});
  };

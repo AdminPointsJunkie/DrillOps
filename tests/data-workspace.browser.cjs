@@ -1,0 +1,44 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const root=path.resolve(__dirname,'../docs');
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+try{const context=await browser.newContext(),errors=[],calls=[];
+await context.addInitScript(()=>{
+ localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test'}}));
+ localStorage.setItem('drillops_business_scope',JSON.stringify({subject:'test',workspace_id:'workspace',project_id:'project',campaign_id:'campaign'}));
+});
+await context.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());
+ if(u.origin==='http://localhost:8000'){
+  calls.push({path:u.pathname,app:req.headers()['x-drillops-app'],workspace:req.headers()['x-workspace-id']});
+  const data=u.pathname==='/mobile/me'?{name:'Test',role:'System Administrator',management_portal_access:true,apps:['project']}:
+   u.pathname==='/platform/context'?{platform_admin:true,workspaces:[{id:'workspace',name:'Test workspace',role:'admin'}],projects:[{id:'project',workspace_id:'workspace',name:'Exploration'}],campaigns:[{id:'campaign',workspace_id:'workspace',project_id:'project',name:'Ironbark 2026',legacy_name:'Ironbark',legacy_program:'Exploration',client_id:1,year:2026}],shares:[]}:
+   u.pathname==='/clients'?[{id:1,name:'Test'}]:u.pathname==='/projects'?[{id:4,name:'Ironbark',program:'Exploration',year:2026,client_id:1}]:
+   u.pathname==='/project-registers'?{records:[],imports:[]}:u.pathname==='/project-labs'?{samples:[],rates:[]}:
+   u.pathname==='/project-registers/ironbark-sources'?{sources:[],destinations:[{id:4,name:'Ironbark',program:'Exploration',year:2026}]}:
+   u.pathname==='/borehole-library/grid'?{columns:['Borehole'],rows:[],total:0,writable_imports:[],counts:{}}:[];
+  return route.fulfill({json:data});
+ }
+ if(u.origin==='http://localhost:8766'){
+  if(u.pathname==='/auth/unified-client.bundle.js')return route.fulfill({contentType:'text/javascript',body:''});
+  const file=path.join(root,decodeURIComponent(u.pathname));if(!fs.existsSync(file))return route.fulfill({status:404,body:'Not found'});
+  const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'}[path.extname(file)]||'application/octet-stream';return route.fulfill({contentType:type,body:fs.readFileSync(file)});
+ }
+ return route.fulfill({contentType:'text/javascript',body:u.pathname.includes('chart')?'window.Chart=class {static register(){} static defaults={};destroy(){} update(){}};':''});
+});
+const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+for(const view of ['borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs']){
+ await page.goto('http://localhost:8766/data.html?view='+view);
+ await page.waitForSelector('#page-'+view+'.active');
+ assert.equal(await page.locator('body').getAttribute('data-workspace-area'),'data');
+ assert.equal(await page.locator('#drawer [data-page="boreholes"]').count(),0);
+ await page.waitForTimeout(150);
+ assert.deepEqual(errors,[],view);console.log('PASS Data '+view);
+}
+assert(calls.some(c=>c.path==='/project-labs'));assert(calls.some(c=>c.path==='/project-registers'));
+assert(calls.every(c=>c.app==='project'),'Data must retain existing app permission boundary');
+assert(calls.every(c=>c.workspace==='workspace'),'workspace scope must remain attached');
+await page.goto('http://localhost:8766/project.html?view=qaqc-dashboard');await page.waitForURL('**/data.html?view=qaqc-dashboard');await page.waitForSelector('#page-qaqc-dashboard.active');
+await page.locator('#drawer [data-page="labs"]').click();assert.match(page.url(),/data.html\?view=labs/);await page.waitForSelector('#page-labs.active');
+await page.setViewportSize({width:390,height:844});await page.waitForTimeout(450);await page.screenshot({path:path.resolve(__dirname,'../tmp/data-mobile.png'),fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+assert.deepEqual(errors,[]);console.log('PASS old bookmarks, sidebar routing, scoped permissions and mobile width');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

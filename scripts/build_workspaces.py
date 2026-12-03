@@ -2,13 +2,16 @@
 Run python3 scripts/build_workspaces.py after editing docs/workspace sources.
 """
 from pathlib import Path
-import re, json, html
+import re, json, html, argparse
 from site_brand import navigation, footer, wordmark
 ROOT=Path(__file__).resolve().parents[1]; DOCS=ROOT/'docs'; SRC=DOCS/'workspace'
 APPS={
  'eos':{'name':'EOS','tag':'Record the work. Understand the charges.','copy':'Daily reports, production and charges from work completed.','panels':['reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],'nav':[('activities','Drilling Activity Reports'),('report-calendar','Report calendar'),('time-register','People & hours'),('day-rates','Day-rate contractors'),('reports','Production Report'),('costing','Associated charges'),('rates','Rate library'),('cost-contracts','Contracts'),('importer','Import reports'),('settings','Settings')]},
  'account':{'name':'Account','tag':'Your books. Clear and connected.','copy':'Actual invoices, credit notes and purchase orders in one place.','panels':['accounts-overview','invoices','accruals','reconciliation','claim-reconciliation','purchase-orders','contractors','importer'],'nav':[('accounts-overview','Overview'),('invoices','Invoice ledger'),('accruals','Estimated accruals'),('reconciliation','Monthly reconciliation'),('claim-reconciliation','Claim reconciliation'),('purchase-orders','Purchase orders'),('contractors','Suppliers'),('importer','Import invoices')]},
- 'project':{'name':'Project','tag':'Plan the program. Keep it moving.','copy':'Projects, borehole planning, maps and budget allocations.','panels':['project-dashboard','project-budgets','budget','boreholes','drilling-schedule','borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs','reports','admin'],'nav':[('project-dashboard','Dashboard'),('project-budgets','Campaign register'),('boreholes','Borehole planning & map'),('drilling-schedule','Rig scheduler'),('borehole-library','Borehole library'),('qaqc-dashboard','QA/QC dashboard'),('borehole-qaqc','Data quality findings'),('project-registers','Boreholes & samples'),('labs','Labs'),('budget','Budget planning'),('reports','Hole-by-hole report'),('admin','Users & change log')]}}
+ 'project':{'name':'Project','tag':'Plan the program. Keep it moving.','copy':'Projects, borehole planning, maps and budget allocations.','panels':['project-dashboard','project-budgets','budget','boreholes','drilling-schedule','reports','admin'],'nav':[('project-dashboard','Dashboard'),('project-budgets','Campaign register'),('boreholes','Borehole planning & map'),('drilling-schedule','Rig scheduler'),('budget','Budget planning'),('reports','Hole-by-hole report'),('admin','Users & change log')]}}
+
+APPS['data']={'name':'Data','tag':'Keep your borehole data together.','copy':'Borehole libraries, QA/QC, source registers, samples and laboratory results.','panels':['borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs'],'nav':[('borehole-library','Borehole library'),('qaqc-dashboard','QA/QC dashboard'),('borehole-qaqc','Data quality findings'),('project-registers','Boreholes & samples'),('labs','Labs')]}
+parser=argparse.ArgumentParser();parser.add_argument('--apps',nargs='+',choices=list(APPS));args=parser.parse_args()
 shell=(SRC/'shell.html').read_text()
 shell=re.sub(r'<nav class="site-nav".*?</nav>',navigation(),shell,flags=re.S)
 shell=re.sub(r'<footer class="site-footer".*?</footer>',footer(),shell,flags=re.S)
@@ -28,7 +31,8 @@ def icon(name):
 def link(area,page,label,css='app-task'):
  return f'<a class="{css}" href="./{area}.html?view={page}">{html.escape(label)}<span aria-hidden="true">↗</span></a>'
 for area,cfg in APPS.items():
- title=cfg['name'];nav='<div class="drawer-section"><div class="drawer-section-title">'+{'eos':'Operations','account':'Accounting','project':'Project management'}[area]+'</div>'
+ if args.apps and area not in args.apps:continue
+ title=cfg['name'];nav='<div class="drawer-section"><div class="drawer-section-title">'+{'eos':'Operations','account':'Accounting','project':'Project management','data':'Data management'}[area]+'</div>'
  if area=='eos':nav+='<a class="drawer-nav-item" href="./eos.html">'+icon('overview')+'<span>Overview</span></a>'
  settings_pages={'project-budgets','admin'} if area=='project' else set()
  for page,label in cfg['nav']:
@@ -107,26 +111,27 @@ for area,cfg in APPS.items():
   s=s.replace('</head>','<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/rig-scheduler-model.js?v=20261109-scheduler4"></script>\n<script src="./workspace/rig-scheduler.js?v=20261109-scheduler4"></script>\n<script src="./workspace/start.js')
   s=s.replace('</head>','<link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"></head>')
   s=s.replace('<script src="./workspace/start.js','<script src="./workspace/eos-production-model.js?v=20261201-completions3"></script>\n<script src="./workspace/accounts-overview-model.js?v=20261108-accruals1"></script>\n<script src="./workspace/project-hole-report-model.js?v=20261108-accruals1"></script>\n<script src="./workspace/project-hole-report.js?v=20261118-scope2"></script>\n<script src="./workspace/start.js')
- s=s.replace('<div class="drawer-title">DrillOps</div>',f'<div class="drawer-title">{title}</div>').replace(f'<div class="drawer-subtitle">{title}</div>','<div class="drawer-subtitle">'+{'eos':'Drilling operations','account':'Invoices &amp; purchase orders','project':'Planning &amp; people'}[area]+'</div>')
+ s=s.replace('<div class="drawer-title">DrillOps</div>',f'<div class="drawer-title">{title}</div>').replace(f'<div class="drawer-subtitle">{title}</div>','<div class="drawer-subtitle">'+{'eos':'Drilling operations','account':'Invoices &amp; purchase orders','project':'Planning &amp; people','data':'Boreholes &amp; samples'}[area]+'</div>')
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/eos-production.css?v=20261117-visible1"></head>').replace('<script src="./workspace/runtime.js','<script src="./workspace/eos-production-model.js?v=20261201-completions3"></script>\n<script src="./workspace/runtime.js').replace('<script src="./workspace/start.js', '<script src="./workspace/eos-data-cache.js?v=20261108-speed1"></script>\n<script src="./workspace/eos-scope.js?v=20261123-contractors1"></script>\n<script src="./workspace/eos-production.js?v=20261117-chartperiod1"></script>\n<script src="./workspace/start.js').replace('<script src="./workspace/start.js', '<script src="./workspace/eos-shift-charges.js?v=20261108-insights1"></script>\n<script src="./workspace/eos-weather.js?v=20261117-chartperiod1"></script>\n<script src="./workspace/eos-period.js?v=20261123-completions2"></script>\n<script src="./workspace/eos-overview.js?v=20261123-completions1"></script>\n<script src="./workspace/start.js').replace('<div class="drawer-title">DrillOps</div>','<div class="drawer-title">EOS</div>').replace('<div class="drawer-subtitle">EOS</div>','<div class="drawer-subtitle">Drilling operations</div>')
  if area=='eos':s=s.replace('<script src="./workspace/eos-production.js','<script src="./workspace/eos-rig-availability-model.js?v=20261117-inspections1"></script>\n<script src="./workspace/eos-production.js')
  if area=='eos':s=s.replace('<script src="./workspace/start.js','<script src="./workspace/eos-standby-details.js?v=20261108-standby1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/eos-calendar-model.js?v=20261108-calendar1"></script>\n<script src="./workspace/eos-calendar.js?v=20261108-calendar1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('<script src="./workspace/start.js','<script src="./workspace/eos-settings.js?v=20261108-standby1"></script>\n<script src="./workspace/eos-sections.js?v=20261108-suite1"></script>\n<script src="./workspace/start.js')
- if area=='project':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/borehole-library.js?v=20261203-csv1"></script>\n<script src="./workspace/start.js')
- if area=='project':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-sources1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/qaqc-dashboard.js?v=20261204-sources1"></script>\n<script src="./workspace/ironbark-refresh.js?v=20261204-sources1"></script>\n<script src="./workspace/start.js')
- if area=='project':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>\n<script src="./workspace/start.js')
- if area in ('project','eos'):
-  if area=='project':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/project-registers.js?v=20261204-sources1"></script>\n<script src="./workspace/start.js')
-  module='labs' if area=='project' else 'day-rates'
+ if area=='data':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/borehole-library.js?v=20261203-csv1"></script>\n<script src="./workspace/start.js')
+ if area=='data':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-sources1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/qaqc-dashboard.js?v=20261204-sources1"></script>\n<script src="./workspace/ironbark-refresh.js?v=20261204-sources1"></script>\n<script src="./workspace/start.js')
+ if area=='data':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>\n<script src="./workspace/start.js')
+ if area in ('data','eos'):
+  if area=='data':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/project-registers.js?v=20261204-sources1"></script>\n<script src="./workspace/start.js')
+  module='labs' if area=='data' else 'day-rates'
   s=s.replace('</head>','<link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"></head>')
   s=s.replace('<script src="./workspace/start.js','<script src="./workspace/'+module+'-model.js?v=20261108-tracking3"></script>\n<script src="./workspace/'+module+'.js?v=20261108-tracking3"></script>\n<script src="./workspace/start.js')
+  if module=='labs':s=s.replace('labs.js?v=20261108-tracking3','labs.js?v=20261204-data1')
   if module=='day-rates':s=s.replace('day-rates.js?v=20261108-tracking3','day-rates.js?v=20261123-contractors1')
- s=s.replace('</head>','<link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/business-platform.js?v=20261123-contractors1"></script>\n<script src="./workspace/start.js')
+ s=s.replace('</head>','<link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/business-platform.js?v=20261204-data1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('<script src="./workspace/start.js','<script src="./workspace/geophysical-model.js?v=20261118-1"></script>\n<script src="./workspace/geophysical.js?v=20261118-1"></script>\n<script src="./workspace/start.js')
  s=re.sub(r'<title>.*?</title>',f'<title>{title} · DrillOps</title>',s,count=1)
  if area!='account':s=s.replace('<script src="./invoice-ledger.js?v=20261108"></script>','').replace('<link rel="stylesheet" href="./invoice-ledger.css?v=20261108">','')
- if area=='project':
+ if area in ('project','data'):
   s=re.sub(r'<script src="\./(?:invoice-ledger|invoice-import|fortem-estimate)\.js[^\"]*"></script>','',s)
   s=re.sub(r'<link rel="stylesheet" href="\./invoice-ledger\.css[^\"]*">','',s)
   s=s.replace('<div id="contractor-switcher" aria-label="Contractor switcher"></div>','')
@@ -142,7 +147,7 @@ for area,cfg in APPS.items():
  (DOCS/(area+'.html')).write_text('<!-- Generated by scripts/build_workspaces.py. Edit docs/workspace sources. -->\n'+'\n'.join(line.rstrip() for line in s.splitlines())+'\n')
 # The public homepage uses the approved editorial design, independently of app styles.
 from build_editorial_site import build_home
-build_home()
+if not args.apps:build_home()
 (SRC/'apps.json').write_text(json.dumps(APPS,indent=2)+'\n')
 
-(DOCS/"workspace.html").write_text((DOCS/"eos.html").read_text().replace('data-workspace-area="eos"','data-workspace-area="eos" data-workspace-landing="true"').replace("<title>EOS", "<title>Workspace").replace('href="./eos.html" aria-label="DrillOps EOS home"','href="./workspace.html" aria-label="DrillOps workspace home"').replace('<span class="do-product">EOS</span>','<span class="do-product">Workspace</span>').replace("Sign in to EOS.","Sign in to your company workspace.").replace("Opening EOS", "Opening workspace"))
+if not args.apps or "eos" in args.apps:(DOCS/"workspace.html").write_text((DOCS/"eos.html").read_text().replace('data-workspace-area="eos"','data-workspace-area="eos" data-workspace-landing="true"').replace("<title>EOS", "<title>Workspace").replace('href="./eos.html" aria-label="DrillOps EOS home"','href="./workspace.html" aria-label="DrillOps workspace home"').replace('<span class="do-product">EOS</span>','<span class="do-product">Workspace</span>').replace("Sign in to EOS.","Sign in to your company workspace.").replace("Opening EOS", "Opening workspace"))
