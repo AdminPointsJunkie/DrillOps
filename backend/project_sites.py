@@ -25,6 +25,18 @@ def source_site(value):
     return next((site for site, aliases in SITE_ALIASES.items() if key in aliases), None)
 
 
+def normalise_site_id(value, site=''):
+    """Compare Ironbark's short pad labels without changing stored source values."""
+    value = str(value if value is not None else '').strip().upper()
+    if source_site(site) == 'Ironbark No.1' and re.fullmatch(r'\d{2}-\d{3}[A-Z]*', value):
+        return 'IB-' + value
+    return value
+
+
+def is_ironbark_site_id(value, site=''):
+    return bool(re.fullmatch(r'IB-\d{2}-\d{3}[A-Z]*', normalise_site_id(value, site)))
+
+
 def library_site_filter(site):
     """Return a parameterized predicate; the caller retains import/campaign scope."""
     key = "REGEXP_REPLACE(LOWER(source_project), '[^a-z0-9]', '', 'g')"

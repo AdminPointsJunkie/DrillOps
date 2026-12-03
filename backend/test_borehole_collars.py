@@ -46,6 +46,65 @@ def test_missing_imported_hole_is_included_eos_depth_not_planned_depth():
     assert not result[0]['has_header']
 
 
+@pytest.mark.parametrize('status',['Planned','Cancelled','Canceled'])
+def test_unstarted_planned_cancelled_holes_do_not_need_a_header(status):
+    rows=collars.assemble_collars([], [plan(status=status,eoh_depth=300)], [], [])
+    row=rows[0]
+    assert not row['has_header'] and not row['header_required']
+    assert row['fields']['Checks']==''
+    assert collars.select_collars(rows,differences=True)==[]
+    assert len(collars.select_collars(rows))==1
+
+
+def test_actual_drilling_overrides_stale_planned_or_cancelled_status():
+    for status in ['Planned','Cancelled']:
+        row=collars.assemble_collars([], [plan(status=status)], [], [activity(metres_to=20)])[0]
+        assert row['fields']['Status']=='Started' and row['header_required']
+        assert 'No 1Point header imported' in row['fields']['Checks']
+    abandoned=collars.assemble_collars([], [plan(status='Abandoned')], [], [])[0]
+    assert abandoned['header_required']
+
+
+def test_short_ironbark_site_id_matches_without_changing_sources():
+    h=header('IB672C',SiteId='IB-26-011')
+    p=plan('IB672C',site_id='26-011')
+    row=collars.assemble_collars([h],[p],[],[])[0]
+    assert row['fields']['Site ID']=='IB-26-011'
+    assert 'Site ID' not in row['conflicts']
+    assert p['site_id']=='26-011' and h['fields']['SiteId']=='IB-26-011'
+    assert next(s for s in row['sources'] if s['source']=='Plan')['site_id']=='26-011'
+
+
+def test_pad_as_borehole_links_only_to_unique_explicit_ironbark_hole():
+    h=header('IB672C',SiteId='IB-26-011')
+    ps=[plan('26-011',site_id='26-011',status='Planned'),plan('IB672C',site_id='IB-26-011')]
+    eos=activity('26-011',metres_to=100)
+    rows=collars.assemble_collars([h],ps,[],[eos])
+    assert len(rows)==1 and rows[0]['fields']['Borehole']=='IB672C'
+    assert rows[0]['source_count']==4 and rows[0]['fields']['Depth (m)']==100
+    alias=next(s for s in rows[0]['sources'] if s['source']=='Plan' and s['borehole']=='26-011')
+    assert alias['matched_by_site_id']=='IB-26-011'
+    assert ps[0]['hole_id']=='26-011' and eos['hole_num']=='26-011'
+
+
+def test_shared_pad_does_not_merge_real_holes_or_pick_an_alias_target():
+    hs=[header('IB672',SiteId='IB-26-011'),header('IB672C',SiteId='26-011')]
+    rows=collars.assemble_collars(hs,[plan('26-011',site_id='26-011')],[],[])
+    assert {r['fields']['Borehole'] for r in rows}=={'IB672','IB672C','IB-26-011'}
+    alias=next(r for r in rows if r['fields']['Borehole']=='IB-26-011')
+    assert 'Site ID links to multiple boreholes' in alias['fields']['Checks']
+
+
+def test_site_id_prefix_is_mine_scoped_and_keeps_suffixes():
+    hs=[header('CD1700','Carborough Downs',SiteId='IB-26-011'),header('IB672C',SiteId='IB-26-011A')]
+    ps=[plan('26-011','Carborough Downs',site_id='26-011'),plan('26-011','Ironbark No.1',site_id='26-011')]
+    rows=collars.assemble_collars(hs,ps,[],[])
+    assert len(rows)==4
+    cd=next(r for r in rows if r['fields']['Borehole']=='26-011')
+    assert cd['fields']['Site']=='Carborough Downs' and cd['fields']['Site ID']=='26-011'
+    assert next(r for r in rows if r['fields']['Borehole']=='IB672C')['fields']['Site ID']=='IB-26-011A'
+
+
 def test_corrections_win_and_conflicts_remain_inspectable():
     corrected={**header(Easting=42,TotalDepth=100),'corrected_columns':['Easting']}
     result=collars.assemble_collars([corrected], [plan(easting=99)], [], [activity(metres_to=110)])
@@ -129,4 +188,9 @@ def test_api_no_workspace_denied_and_export_complete_filtered_rows(monkeypatch):
             assert records[1][-1]=='=literal'
             assert calls==['allowed','allowed']
             assert client.get('/borehole-library/collars?sort=bad').status_code==400
+            rows.extend(collars.assemble_collars([], [plan('IB701',status='Planned'),plan('IB702',status='Cancelled')], [], [activity('IB703',metres_to=10)]))
+            summary=client.get('/borehole-library/collars').json()
+            assert summary['total']==213 and summary['summary']['without_header']==1
+            review=client.get('/borehole-library/collars?differences=true').json()
+            assert review['total']==1 and review['rows'][0]['fields']['Borehole']=='IB703'
     finally: current_business_scope.reset(token)

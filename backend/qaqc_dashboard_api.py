@@ -8,6 +8,7 @@ from qaqc_dashboard import Report, library_report, campaign_report
 from qaqc_site_audit import site_report, hole_key
 from qaqc_eos_audit import eos_audit
 from register_alignment import alignment
+from project_sites import SITE_ALIASES
 
 
 def create_qaqc_dashboard_router(get_conn):
@@ -57,16 +58,16 @@ def create_qaqc_dashboard_router(get_conn):
                         FROM project_register_records r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
                         JOIN project_register_imports i ON i.id=r.import_id
                         WHERE r.workspace_id=%s AND r.active AND
-                        (p.name=%s OR EXISTS (SELECT 1 FROM boreholes b WHERE b.workspace_id=r.workspace_id
+                        (regexp_replace(lower(coalesce(p.name,'')),'[^a-z0-9]','','g')=ANY(%s::text[]) OR EXISTS (SELECT 1 FROM boreholes b WHERE b.workspace_id=r.workspace_id
                          AND b.business_project_id=r.business_project_id AND b.campaign_id=r.campaign_id AND b.site_name=%s))""",
-                        (s.workspace_id,job['site_name'],job['site_name']))
+                        (s.workspace_id,list(SITE_ALIASES.get(job['site_name'],())),job['site_name']))
                     registers=cur.fetchall()
                     cur.execute("""SELECT a.id,a.hole_num,a.date,a.code,a.notes,a.total_metres,a.metres_to,a.total_time,a.contractor,a.source_file
                         FROM activities a WHERE a.workspace_id=%s AND
-                        (a.project=%s OR a.site_name=%s OR EXISTS (SELECT 1 FROM boreholes b
+                        (regexp_replace(lower(coalesce(a.project,'')),'[^a-z0-9]','','g')=ANY(%s::text[]) OR a.site_name=%s OR EXISTS (SELECT 1 FROM boreholes b
                          WHERE b.workspace_id=a.workspace_id AND b.business_project_id=a.business_project_id
                          AND b.campaign_id=a.campaign_id AND b.site_name=%s AND upper(trim(b.hole_id))=upper(trim(a.hole_num))))""",
-                        (s.workspace_id,job['site_name'],job['site_name'],job['site_name']))
+                        (s.workspace_id,list(SITE_ALIASES.get(job['site_name'],())),job['site_name'],job['site_name']))
                     activities=cur.fetchall()
                     cur.execute("SELECT DISTINCT borehole,'Drilling' sheet FROM borehole_library_records WHERE import_id=%s AND workspace_id=%s AND sheet='Drilling'",(iid,s.workspace_id))
                     drilling_rows=cur.fetchall()
@@ -86,10 +87,10 @@ def create_qaqc_dashboard_router(get_conn):
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id
                                    AND c.sheet=r.sheet AND c.source_row=r.source_row AND c.column_name='SampleNo'))))""", (iid, s.workspace_id))
                         record_rows=list(overlay_edits(stream, edits))
-                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical)
-                        result['eos_check']=eos_audit(headers,record_rows+drilling_rows,activities,mode,start,end,exclude_historical)
+                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical,site=job['site_name'])
+                        result['eos_check']=eos_audit(headers,record_rows+drilling_rows,activities,mode,start,end,exclude_historical,site=job['site_name'])
                         allowed={hole_key(h['hole']) for h in result.get('holes',[])} if mode=='period' else None
-                        result['alignment']=alignment(registers,exclude_historical,allowed)
+                        result['alignment']=alignment(registers,exclude_historical,allowed,site=job['site_name'])
                         return result
                 if kind == 'campaign':
                     try: pid = int(identifier)

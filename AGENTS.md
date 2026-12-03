@@ -35,3 +35,5 @@
 - Historical holes remain in the same table. The optional historical filter excludes IB numbers below 458 and CD numbers below 1700. Do not assign campaigns from workbook upload destinations or dates.
 - DrillOps may use its own table layout and fields. Preserve the original 1Point worksheet names, column order, version keys and detail rows in the 1Point workbook export. Retain source records and corrections for audit.
 - Apply workspace isolation and actual sharing grants throughout. Selected campaign filters may be removed for unified reads; permission grants must remain enforced.
+
+- Planned and cancelled holes are not expected in 1Point until actual drilling evidence exists. For Ironbark, normalize short site IDs such as `26-011` to `IB-26-011`; pad IDs in borehole columns may link only through a unique explicit site-to-hole match. Preserve original identifiers and distinct real holes sharing a pad.

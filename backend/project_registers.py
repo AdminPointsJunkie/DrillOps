@@ -156,7 +156,7 @@ def create_register_router(get_conn):
                         summary=save_import(cur,item,project);summary['state']='imported';summaries.append(summary)
                 cur.execute('SELECT r.*,i.filename FROM project_register_records r JOIN project_register_imports i ON i.id=r.import_id WHERE r.project_id=%s AND r.active',(project_id,))
                 records=cur.fetchall()
-                checked=alignment(records)
+                checked=alignment(records,site='Ironbark No.1')
                 restoration=restore_gas_samples(cur,request,[r for r in records if r['kind']=='gas_results'])
                 return {'files':summaries,'alignment':checked,'samples':restoration}
 

@@ -6,9 +6,11 @@ The read model combines the current published 1Point headers (including saved ce
 
 Campaign labels come from borehole planning assignments and EOS activity. The campaign selected when uploading an entire master workbook is provenance only, because that workbook can include many years of holes. If a hole has several actual campaign labels, the table displays them together and flags the row for review.
 
-Explicit site labels are used first. Otherwise, a site is resolved only from a single known site for the source's campaign, or from an exact hole ID that appears at just one known site. Ambiguous site matches remain visible as Unassigned; no fuzzy, suffix or prefix merges are performed.
+Explicit site labels are used first. Otherwise, a site is resolved only from a single known site for the source's campaign, or from an exact hole ID that appears at just one known site. Ambiguous mine matches remain visible as Unassigned. At Ironbark, short site IDs such as `26-011` normalize to `IB-26-011`, preserving zeroes and suffixes. A site ID used in the borehole column links to a real hole only when an explicit site-ID-to-borehole mapping is unique. Real boreholes sharing a pad remain distinct, and ambiguous pad aliases are flagged. Original identifiers remain in provenance and the 1Point export.
 
 Saved 1Point cell corrections take precedence, followed by populated 1Point header values, master registers, EOS and planning values. Coordinate differences within 0.01 m and text case differences count as matching, while original precision is retained. Other differing values remain inspectable on the collar; the selected value does not overwrite any source. EOS start uses the first dated drilling evidence, depth uses the greatest recorded drilling depth, and completion requires explicit completion evidence. Intermediate shallower EOS depths do not conflict with a deeper final collar. Planned depth is a separate field.
+
+Planned and cancelled holes remain in the table but are exempt from missing-1Point-header checks and the missing-header summary count. Actual start/completion evidence takes precedence over stale planning status. Abandoned holes are not automatically exempt.
 
 The default layout shows core collar fields. All collar fields exposes additional populated header fields in the same table. Opening a borehole shows field provenance, differences and linked records. Detailed datasets retains existing editing; changes are picked up by the master table on refresh.
 

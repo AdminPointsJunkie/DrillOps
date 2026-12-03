@@ -2,6 +2,7 @@
 from collections import defaultdict
 import re
 from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report
+from project_sites import normalise_site_id, is_ironbark_site_id, source_site
 
 
 def hole_key(value):
@@ -23,20 +24,37 @@ def rehab_evidence(value, when=None):
     return (None,None)
 
 
-def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False):
+def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False, site=''):
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
     headers, records, registers = list(headers), list(records), list(registers)
-    by_id = defaultdict(list)
-    for r in registers: by_id[hole_key(r.get('hole_id'))].append(r)
+    def token(value):
+        if source_site(site)=='Ironbark No.1' and is_ironbark_site_id(value,site):
+            return normalise_site_id(value,site)
+        return hole_key(value)
     # Survey site IDs resolve only through an explicit, unique master site link.
     master_sites = defaultdict(set)
     for r in registers:
-        if r['kind']=='boreholes' and r.get('site_id'): master_sites[hole_key(r['site_id'])].add(hole_key(r.get('hole_id')))
+        if r['kind']=='boreholes' and r.get('site_id') and r.get('hole_id'):
+            if not (source_site(site)=='Ironbark No.1' and is_ironbark_site_id(r['hole_id'],site)):
+                master_sites[normalise_site_id(r['site_id'],site)].add(hole_key(r['hole_id']))
+    if source_site(site)=='Ironbark No.1':
+        for h in headers:
+            pad=normalise_site_id(h['fields'].get('SiteId'),site)
+            if is_ironbark_site_id(pad,site) and not is_ironbark_site_id(h['borehole'],site):
+                master_sites[pad].add(hole_key(h['borehole']))
+    by_id = defaultdict(list)
     for r in registers:
-        if r['kind']=='survey' and not r.get('hole_id'):
-            matches=master_sites.get(hole_key(r.get('site_id')),set())
-            if len(matches)==1: by_id[next(iter(matches))].append(r)
+        hole=token(r.get('hole_id'))
+        if source_site(site)=='Ironbark No.1' and is_ironbark_site_id(hole,site):
+            matches=master_sites.get(normalise_site_id(hole,site),set())
+            if len(matches)==1: hole=next(iter(matches))
+        elif r['kind']=='survey' and not hole:
+            matches=master_sites.get(normalise_site_id(r.get('site_id'),site),set())
+            if len(matches)==1: hole=next(iter(matches))
+        by_id[hole].append(r)
+    # Calculations use resolved identities; uploaded records remain unchanged.
+    registers=[{**r,'hole_id':hole} for hole,group in by_id.items() for r in group]
     total = len(headers)
     historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
     if exclude_historical:
@@ -50,15 +68,15 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
             f = h['fields']
             d = day(f.get('CompleteDate')) or day(f.get('StartDate'))
             if not d:
-                d = next((day(r.get('fields',{}).get('Hitch/Spud')) for r in by_id[hole_key(h['borehole'])]
+                d = next((day(r.get('fields',{}).get('Hitch/Spud')) for r in by_id[token(h['borehole'])]
                           if day(r.get('fields',{}).get('Hitch/Spud'))), None)
             if not d: undated += 1
             elif check.start <= d <= check.end: selected.append(h)
         headers = selected
     identities = {key(h) for h in headers}
-    ids = {hole_key(h['borehole']) for h in headers}
+    ids = {token(h['borehole']) for h in headers}
     records = [r for r in records if key(r) in identities]
-    registers = [r for r in registers if hole_key(r.get('hole_id')) in ids]
+    registers = [r for r in registers if token(r.get('hole_id')) in ids]
     # Existing calculations provide distinct sample IDs and dispatch coverage.
     data = library_report(headers, records, source)
     out = Report()
@@ -82,7 +100,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     details = []
     for h in headers:
         f, rows = h['fields'], sheets[key(h)]
-        masters = [r.get('fields') or {} for r in by_id[hole_key(h['borehole'])] if r['kind']=='boreholes']
+        masters = [r.get('fields') or {} for r in by_id[token(h['borehole'])] if r['kind']=='boreholes']
         obs = {}
         for metric, fields in [('pegged',('Pegged','Site Pegged')),('prepped',('Prepped','Site Prepped','Site Prepared'))]:
             obs[metric] = combined(observed(m.get(k)) for m in [f]+masters for k in fields)
@@ -105,7 +123,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         obs['approved']=(bool(str(f.get('DataStatus') or '').strip()),None)
         obs['geotech']=(bool(rows['RMU & Defects']) or flag(f.get('GeotechLog')) is True,None)
         obs['photos']=(flag(f.get('CorePhotos')) is True or any(r.get('RunPhoto') for r in rows['Drilling']),None)
-        surveys=[r.get('metrics') or {} for r in by_id[hole_key(h['borehole'])] if r['kind']=='survey']
+        surveys=[r.get('metrics') or {} for r in by_id[token(h['borehole'])] if r['kind']=='survey']
         obs['pegged']=combined([obs['pegged']]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='pegged'])
         obs['survey']=combined([observed(when=f.get('SurveyDate'))]+[observed(when=m.get('survey_date')) for m in surveys if m.get('survey_type')=='final'])
         obs['pointload']=(bool(rows['Point Loads']),None)
@@ -157,7 +175,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
             m['note']=f'Includes {partial} draft/partial reports; record presence does not imply final acceptance.'
         m['title']=m['group']+' · '+m['title'].lower()
     out.metrics += results
-    gas_rows={ (hole_key(r.get('hole_id')),str(r.get('identifier','')).strip().upper()):r for r in registers if r['kind']=='gas_results'}
+    gas_rows={ (token(r.get('hole_id')),str(r.get('identifier','')).strip().upper()):r for r in registers if r['kind']=='gas_results'}
     if gas_rows:
         out.add('gas-master-results',3,'Gas · master results recorded',[(r.get('metrics',{}).get('gas_content_sample_ash') is not None,None) for r in gas_rows.values()], 'GeoGAS samples', 'Measured gas content at sample ash is recorded. Distinct hole / GeoGAS sample IDs; this does not assert compliance or acceptance.')
     if not results: out.notes.append('No linked laboratory-result records are available for the selected boreholes.')

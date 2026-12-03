@@ -40,7 +40,7 @@ def test_library_site_filter_is_independent_of_campaign_and_applies_before_pagin
     class LibraryCursor(Cursor):
         def fetchall(self):
             if 'FROM borehole_library_imports' in self.calls[-1][0]:return [{'id':'00000000-0000-4000-a000-000000000001','site_name':'Carborough Downs','filename':'source.xlsx','summary':{}}]
-            return [{'source_project':'CDOWNS','borehole':'CD1','site_name':'Carborough Downs'}]
+            return [{'source_project':'CDOWNS','borehole':'CD1','site_name':'Carborough Downs','fields':{}}]
     cur=LibraryCursor();scopes=[]
     monkeypatch.setattr(lib,'library_scope',lambda c,r:scopes.append(True))
     app=FastAPI();app.include_router(lib.create_borehole_library_router(lambda:cur));client=TestClient(app)

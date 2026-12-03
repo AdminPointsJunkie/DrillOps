@@ -11,7 +11,7 @@ import re
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from business_platform import current_business_scope
 from borehole_export import write_workbook, download
-from project_sites import source_site
+from project_sites import source_site, normalise_site_id, is_ironbark_site_id
 from project_register_parser import number, day
 from qaqc_eos_audit import eos_day, expectations
 from qaqc_site_audit import historical_hole
@@ -61,6 +61,8 @@ def assemble_collars(headers, plans, registers, activities):
     campaign_sites = defaultdict(set)
 
     def add(kind, row, hole, site, fields, rank, reference):
+        # Raw identifiers stay in provenance and the original export records.
+        reference = {**reference, 'borehole':str(hole or '').strip(), 'site_id':fields.get('Site ID')}
         hole = identity(hole)
         if hole in ('', '-', 'N/A', 'NA', 'NONE', 'NULL'): return
         site = source_site(site) or ''
@@ -122,6 +124,27 @@ def assemble_collars(headers, plans, registers, activities):
         if s['site']: known[s['hole']].add(s['site'])
     for s in sources:
         if not s['site'] and len(known[s['hole']]) == 1: s['site'] = next(iter(known[s['hole']]))
+    # Ironbark sheets sometimes put the drill-pad ID in the borehole column.
+    # Normalize the agreed short form only after the mine is resolved, then use
+    # a unique explicit pad -> borehole link. Real holes sharing a pad stay distinct.
+    pad_holes = defaultdict(set)
+    for s in sources:
+        if s['site'] != 'Ironbark No.1': continue
+        if present(s['fields'].get('Site ID')):
+            s['fields']['Site ID'] = normalise_site_id(s['fields']['Site ID'],s['site'])
+        if is_ironbark_site_id(s['hole'],s['site']):
+            s['hole'] = normalise_site_id(s['hole'],s['site'])
+            if not present(s['fields'].get('Site ID')): s['fields']['Site ID'] = s['hole']
+        elif is_ironbark_site_id(s['fields'].get('Site ID'),s['site']):
+            pad_holes[(s['site'],s['fields']['Site ID'])].add(s['hole'])
+    for s in sources:
+        if s['site'] != 'Ironbark No.1' or not is_ironbark_site_id(s['hole'],s['site']): continue
+        matches = pad_holes[(s['site'],s['hole'])]
+        if len(matches)==1:
+            s['reference']['matched_by_site_id'] = s['hole']
+            s['hole'] = next(iter(matches))
+        elif len(matches)>1:
+            s['ambiguous_site_id'] = True
     grouped = defaultdict(list)
     for s in sources: grouped[(s['site'],s['hole'])].append(s)
     output = []
@@ -161,6 +184,8 @@ def assemble_collars(headers, plans, registers, activities):
         fields['Status'] = ('Completed' if fields.get('Completion date') or any(v in ('completed','complete','drilled') for v in statuses)
             else 'Started' if fields.get('Start date') or any(v in ('started','in progress','drilling') for v in statuses)
             else next((v['value'] for v in observations['Status']), 'Recorded'))
+        # A stale plan/cancellation label cannot erase actual drilling evidence.
+        header_required = fields['Status'].strip().casefold() not in {'planned','cancelled','canceled'}
         campaigns = sorted({(s['campaign_id'],s['campaign']) for s in items if s['campaign_id']})
         fields['Campaign'] = '; '.join(name or cid for cid,name in campaigns) or 'Unassigned'
         versions = sorted({str(s['reference']['version']) for s in items if s['kind']=='1Point'})
@@ -171,7 +196,8 @@ def assemble_collars(headers, plans, registers, activities):
         if conflicts: checks.append(f'{len(conflicts)} field differences')
         if not site: checks.append('Site needs assignment')
         if len(campaigns)>1: checks.append('Multiple campaign labels')
-        if '1Point' not in kinds: checks.append('No 1Point header imported')
+        if '1Point' not in kinds and header_required: checks.append('No 1Point header imported')
+        if any(s.get('ambiguous_site_id') for s in items): checks.append('Site ID links to multiple boreholes')
         if len(versions)>1: checks.append('Multiple 1Point versions')
         fields['Checks'] = '; '.join(checks)
         # Keep the detail response compact: EOS evidence is summarized by file.
@@ -184,13 +210,13 @@ def assemble_collars(headers, plans, registers, activities):
                             last_date=max((r['date'] for r in refs if r['date']),default=None))
                        for (name,campaign),refs in sorted(eos_files.items())]
         has_header=any(s['kind']=='1Point' and s['reference']['source_row']>0 for s in items)
-        if '1Point' in kinds and not has_header:
+        if '1Point' in kinds and not has_header and header_required:
             checks.append('No populated 1Point header imported')
             fields['Checks']='; '.join(checks)
         output.append(dict(fields=fields, conflicts=conflicts, provenance=chosen_sources,
             sources=references, campaign_ids=[cid for cid,_ in campaigns], historical=historical_hole(hole),
             campaigns=[dict(id=cid,name=name or cid) for cid,name in campaigns],
-            has_header=has_header,source_count=len(items)))
+            has_header=has_header,header_required=header_required,source_count=len(items)))
     return output
 
 
@@ -276,6 +302,6 @@ def create_borehole_collars_router(get_conn):
             summary=dict(holes=len(all_rows),source_rows=sum(r['source_count'] for r in all_rows),
                          historical=sum(r['historical'] for r in all_rows),
                          differences=sum(bool(r['conflicts']) for r in rows),
-                         without_header=sum(not r['has_header'] for r in rows)),
+                         without_header=sum(r['header_required'] and not r['has_header'] for r in rows)),
             campaigns=[dict(id=k,name=v) for k,v in sorted(campaigns.items(),key=lambda p:p[1])])
     return router
