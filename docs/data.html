@@ -47,7 +47,7 @@
 <link rel="stylesheet" href="./public-site.css?v=20261028"/>
 <script defer src="./public-site.js"></script>
 
-<link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
+<link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
 <link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-sources1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
@@ -402,7 +402,7 @@
 
 
     <section class="page tracking-page" id="page-labs">
- <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / SAMPLES &amp; TESTING</div><h1>Labs</h1><p id="labs-context"></p></div><div><button class="btn-secondary" onclick="loadLabs()">Refresh</button><button class="btn-primary" id="labs-add" onclick="editLabSample()" disabled>Add sample</button></div></header>
+ <header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / SAMPLES &amp; TESTING</div><h1>Labs</h1><p id="labs-context"></p></div><div><button class="btn-secondary" onclick="loadLabs()">Refresh</button><button class="btn-primary" id="labs-add" onclick="editLabSample()" disabled>Add sample</button></div></header>
  <p id="labs-message" role="status"></p><div id="labs-content" hidden><div id="labs-kpis" class="tracking-kpis"></div>
  <div class="tracking-toolbar"><label>Category<select id="labs-category"><option value="">All categories</option><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Status<select id="labs-status"><option value="">All statuses</option><option value="pending">Results pending</option><option>Collected</option><option>Dispatched</option><option>Received by lab</option><option>Testing</option><option>Results received</option><option>Reviewed</option><option>Cancelled</option></select></label><label>Search<input id="labs-search" placeholder="Sample, hole or lab"></label></div>
  <div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Sample / hole</th><th>Category</th><th>Lab</th><th>Taken / sent</th><th>Results due</th><th>Status</th><th>Projected cost</th><th></th></tr></thead><tbody id="labs-rows"></tbody></table></div>
@@ -468,7 +468,7 @@
 </section>
 
     <section class="page tracking-page" id="page-borehole-qaqc">
- <header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / DATA QUALITY</div><h1>Borehole QA/QC report</h1></div><div class="bq-actions"><button class="btn-primary" id="bq-run">Run / refresh report</button><button class="btn-secondary" id="bq-print" disabled>Print report / PDF</button><button class="btn-secondary" id="bq-export" disabled>Export findings CSV</button></div></header>
+ <header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / DATA QUALITY</div><h1>Borehole QA/QC report</h1></div><div class="bq-actions"><button class="btn-primary" id="bq-run">Run / refresh report</button><button class="btn-secondary" id="bq-print" disabled>Print report / PDF</button><button class="btn-secondary" id="bq-export" disabled>Export findings CSV</button></div></header>
 <details class="bq-options"><summary>Options</summary> <label>Site library workbook<select id="bq-library" aria-label="Site library workbook"></select></label>  <div class="tracking-toolbar bq-filters"><label>Severity<select id="bq-severity"><option value="">All severities</option><option>Error</option><option>Review</option></select></label><label>Check<select id="bq-rule"><option value="">All checks</option></select></label><label>Worksheet<select id="bq-sheet"><option value="">All worksheets</option></select></label><label>Borehole / source project / version<input id="bq-search" type="search" placeholder="e.g. CD1749C"></label><button class="btn-secondary" id="bq-reset">Clear filters</button></div></details>
  <p id="bq-message" role="status" aria-live="polite">Choose a site library workbook.</p>
  <div id="bq-report" hidden>
@@ -481,7 +481,7 @@
 </section>
 
     <section class="page tracking-page" id="page-project-registers">
-<header class="tracking-heading"><div><div class="tracking-eyebrow">PROJECT / REGISTERS</div><h1>Boreholes &amp; samples</h1><span id="pr-project-name"></span></div><div><button class="btn-secondary" id="pr-import-toggle">Import workbooks</button><button class="btn-secondary" id="pr-refresh">Refresh</button></div></header>
+<header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / REGISTERS</div><h1>Boreholes &amp; samples</h1><span id="pr-project-name"></span></div><div><button class="btn-secondary" id="pr-import-toggle">Import workbooks</button><button class="btn-secondary" id="pr-refresh">Refresh</button></div></header>
 <details class="tracking-panel" id="pr-import-panel"><summary>Workbook imports</summary><div id="pr-drop" tabindex="0" role="button" aria-label="Choose or drop register workbooks">Drop register workbooks here or <strong>choose files</strong><input type="file" id="pr-files" multiple accept=".xlsx" hidden></div><div id="pr-preview"></div><button class="btn-primary" id="pr-save" disabled>Import records</button><p id="pr-import-message" role="status"></p></details>
 <div class="pr-tabs" id="pr-tabs" role="group" aria-label="Register"></div>
 <div class="tracking-toolbar"><label>Year<select id="pr-year"><option value="">All years</option></select></label><label>Worksheet<select id="pr-sheet"><option value="">All worksheets</option></select></label><label>Status<select id="pr-status"><option value="">All statuses</option></select></label><label>Find hole, site or sample<input type="search" id="pr-search"></label><button class="btn-secondary" id="pr-export" disabled>Export CSV</button></div>
@@ -512,7 +512,7 @@
 
 
 <script src="./workspace/borehole-library.js?v=20261203-csv1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261204-sources1"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261204-data1"></script>
 <script src="./workspace/ironbark-refresh.js?v=20261204-sources1"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
 <script src="./workspace/project-registers.js?v=20261204-sources1"></script>
