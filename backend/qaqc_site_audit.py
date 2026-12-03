@@ -1,10 +1,16 @@
 """Site-wide audit of current DrillOps records, including saved library edits."""
 from collections import defaultdict
+import re
 from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report
 
 
 def hole_key(value):
     return str(value or '').strip().upper()
+
+
+def historical_hole(value):
+    match = re.fullmatch(r'(IB|CD)[\s-]*(\d+)(?:[A-Z][A-Z0-9-]*)?', hole_key(value))
+    return bool(match and int(match[2]) < {'IB':458, 'CD':1700}[match[1]])
 
 
 def rehab_evidence(value, when=None):
@@ -17,13 +23,18 @@ def rehab_evidence(value, when=None):
     return (None,None)
 
 
-def site_report(headers, records, registers, source, mode='latest', start='', end=''):
+def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False):
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
     headers, records, registers = list(headers), list(records), list(registers)
     by_id = defaultdict(list)
     for r in registers: by_id[hole_key(r.get('hole_id'))].append(r)
     total = len(headers)
+    historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
+    if exclude_historical:
+        headers = [h for h in headers if not historical_hole(h['borehole'])]
+    historical_note = (f'Historical holes excluded: IB below 458; CD below 1700. {historical_removed:,} borehole versions removed.'
+                       if exclude_historical else 'Historical holes included.')
     undated = 0
     if mode == 'period':
         selected = []
@@ -152,6 +163,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         row['counts']['incomplete'] += row['counts']['unknown']
         row['counts']['unknown']=0
     out.notes += [f'{len(headers):,} borehole versions selected from {total:,}. Saved library edits and linked DrillOps master records are included.',
+               historical_note + ' Other hole naming patterns are retained.',
                'Dates select holes by CompleteDate, falling back to StartDate or the master spud date. All available status evidence for those holes is retained.',
                f'{undated:,} borehole versions without a drilling date excluded from the selected date range.' if mode=='period' else 'All drilling dates included.',
                'Not recorded means absent from the available DrillOps records; it does not assert that field work was not done.',
@@ -159,5 +171,6 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
                'Campaign labels do not partition the underlying borehole evidence.']
     result=out.finish(source)
     result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,
+                  exclude_historical=exclude_historical,historical_removed=historical_removed,historical_note=historical_note,
                   labels={'complete':'Recorded','incomplete':'Not recorded','unknown':'Check value','earlier':'Earlier'})
     return result

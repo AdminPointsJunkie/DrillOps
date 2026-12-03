@@ -1,4 +1,27 @@
-from qaqc_site_audit import site_report, rehab_evidence
+from qaqc_site_audit import site_report, rehab_evidence, historical_hole
+
+
+def test_historical_boundaries_and_suffixes():
+    for hole in ('IB457','ib457c','IB-0457CR','CD1699','CD1699C'):
+        assert historical_hole(hole),hole
+    for hole in ('IB458','IB458C','IB459','CD1700','CD1700CR','CD1701','IB-GR18','OTHER123','IB458/invalid'):
+        assert not historical_hole(hole),hole
+
+
+def test_historical_filter_removes_holes_and_their_sample_records_from_every_statistic():
+    def header(name): return dict(source_project='X',borehole=name,version='1',fields={'CompleteDate':'01/06/2026'})
+    headers=[header(n) for n in ('IB457C','IB458C','CD1699','CD1700','OTHER123')]
+    records=[{**h,'sheet':'Lithology','source_row':i,'fields':{'SampleNo':'S'+str(i),'SamplePurpose':'GT'}} for i,h in enumerate(headers)]
+    regs=[dict(kind='gas',hole_id=h['borehole'],year='2026',metrics={'maximum':1}) for h in headers]
+    filtered=site_report(headers,records,regs,{},'period','2026-01-01','2026-12-03',exclude_historical=True)
+    assert filtered['historical_removed']==2
+    assert {h['hole'] for h in filtered['holes']}=={'IB458C','CD1700','OTHER123'}
+    assert all(m['total']==3 for m in filtered['metrics'] if m['page']<3)
+    assert next(m for m in filtered['metrics'] if m['id']=='Gas-2')['total']==3
+    assert filtered['coverage'][0]['samples']==3
+    unfiltered=site_report(headers,records,regs,{},exclude_historical=False)
+    assert len(unfiltered['holes'])==5 and unfiltered['coverage'][0]['samples']==5
+    assert unfiltered['historical_removed']==0
 
 
 def test_known_rehab_statuses_are_not_unknown():

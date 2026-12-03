@@ -50,7 +50,7 @@
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
 <link rel="stylesheet" href="./workspace/project-budget-ledger.css?v=20261108-unallocated1"><link rel="stylesheet" href="./workspace/project-dashboard.css?v=20261108-report1">
-<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261203-site2"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/rig-scheduler.css?v=20261109-scheduler4"><link rel="stylesheet" href="./workspace/project-hole-report.css?v=20261108-rigcost1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-history1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="project">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Project…</div>
@@ -598,6 +598,7 @@
   <label>Site<select id="qd-source" required aria-label="Site"></select></label>
   <label>View<select id="qd-mode"><option value="latest">All drilling dates</option><option value="period">Drilling date range</option></select></label>
   <label>From<input id="qd-from" type="date" disabled></label><label>To<input id="qd-to" type="date" disabled></label>
+  <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Keep IB458 onward and CD1700 onward</small></label>
   <button id="qd-apply" class="btn-primary" type="submit">Apply to all pages</button>
  </form>
  <p id="qd-message" role="status" aria-live="polite"></p>
@@ -831,7 +832,7 @@
 <script src="./workspace/project-hole-report-model.js?v=20261108-accruals1"></script>
 <script src="./workspace/project-hole-report.js?v=20261118-scope2"></script>
 <script src="./workspace/borehole-library.js?v=20261203-csv1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261203-site3"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261204-history1"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
 <script src="./workspace/project-registers.js?v=20261110-1"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>

@@ -27,7 +27,7 @@ def create_qaqc_dashboard_router(get_conn):
         return libs
 
     @router.get('/dashboard')
-    def dashboard(request: Request, response: Response, source: str, mode: str = 'latest', start: str = '', end: str = ''):
+    def dashboard(request: Request, response: Response, source: str, mode: str = 'latest', start: str = '', end: str = '', exclude_historical: bool = False):
         response.headers['Cache-Control'] = 'no-store'
         s = scope()
         if mode not in ('latest','period'): raise HTTPException(400,'Choose all dates or a drilling date range.')
@@ -73,7 +73,7 @@ def create_qaqc_dashboard_router(get_conn):
                                  (nullif(r.fields->>'SampleNo','') IS NOT NULL OR EXISTS
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id
                                    AND c.sheet=r.sheet AND c.source_row=r.source_row AND c.column_name='SampleNo'))))""", (iid, s.workspace_id))
-                        return site_report(headers, overlay_edits(stream, edits), registers, meta, mode, start, end)
+                        return site_report(headers, overlay_edits(stream, edits), registers, meta, mode, start, end, exclude_historical=exclude_historical)
                 if kind == 'campaign':
                     try: pid = int(identifier)
                     except ValueError: raise HTTPException(400, 'Invalid campaign.')
