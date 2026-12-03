@@ -6,7 +6,7 @@
  const viewKey=()=>JSON.stringify([pid(),category,el('search').value,columnFilters,sortColumn,sortDirection,offset]);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const text=v=>v===null||v===undefined||v===''?'—':String(v);
- const sheets=['Borehole Header','Casing','Cementing','Drilling','Geologists','Lithology','Point Loads','Sample Dispatch','RMU & Defects'];
+ const sheets=['Borehole Header','Casing','Cementing','Drilling','Geologists','Lithology','Point Loads','Sample Dispatch','RMU & Defects','Water Observation'];
  let generation=0,listRequest=0,detailRequest=0,offset=0,total=0,rows=[],active=null,job=null,timer=null,busy=false,searchTimer=null;
  let category='Borehole Header';
  let valueRequest=0,valueTimer=null,choiceRequest=0,choiceTimer=null,choiceTarget=null,choiceValues=[];
@@ -171,8 +171,8 @@
  el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('value-column').value='';el('value-search').value='';el('search').value='';offset=0;list();};
  el('upload').onclick=async()=>{
   if(busy)return;const file=el('file').files[0],p=pid(),g=generation,site=el('import-site').value;
-  if(!site||!file){el('import-message').textContent='Choose a site and an .xlsx workbook.';return;}
-  if(!/\.xlsx$/i.test(file.name)||file.size>60*1024*1024){el('import-message').textContent='Choose an .xlsx workbook smaller than 60 MB.';return;}
+  if(!site||!file){el('import-message').textContent='Choose a site and an .xlsx workbook or CSV ZIP.';return;}
+  if(!/\.(xlsx|zip)$/i.test(file.name)||file.size>60*1024*1024){el('import-message').textContent='Choose an .xlsx workbook or CSV ZIP smaller than 60 MB.';return;}
   setBusy(true);el('publish').hidden=true;el('import-message').textContent='Uploading workbook…';
   try{const body=new FormData();body.append('site',site);body.append('file',file);const value=await api('/imports',{}, {method:'POST',body});if(!valid(g,p))return;preview(value);await poll(value.id,g,p);}
   catch(e){if(valid(g,p))el('import-message').textContent=e.message;}finally{setBusy(false);}

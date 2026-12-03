@@ -68,3 +68,34 @@ def test_scope_requires_write_permission(monkeypatch):
         with pytest.raises(HTTPException) as exc:lib.library_scope(Cur(),None,True)
         assert exc.value.status_code==403
     finally:lib.current_business_scope.reset(token)
+
+
+def test_csv_zip_preserves_literal_values_water_rows_and_dates(tmp_path):
+    from zipfile import ZipFile
+    path=tmp_path/'export.zip'
+    with ZipFile(path,'w') as z:
+        z.writestr('IRONBARK_Borehole Header_2026-12-03_00-39.csv',
+                   '\ufeffProject,Borehole,Borehole Version,Comments,StartDate\r\nIRONBARK,001,10,"=literal, text",2026-12-03\r\n')
+        z.writestr('IRONBARK_Water Observation_2026-12-03_00-39.csv',
+                   'Project,Borehole,Borehole Version,TestDepth,Comments\nIRONBARK,001,10,0,"line one\nline two"\nIRONBARK,001,10,,\n')
+    batches=[]
+    result=read_workbook(path,lambda s,r:batches.extend((s,row) for row in r))
+    assert result['counts']=={'Borehole Header':1,'Water Observation':2}
+    assert result['missing_headers']==0
+    assert batches[0][1][0]==('IRONBARK','001','10')
+    assert batches[0][1][2]['Comments']=='=literal, text'
+    assert batches[0][1][2]['StartDate']=='03/12/2026'
+    assert batches[1][1][2]['TestDepth']=='0'
+    assert batches[1][1][2]['Comments']=='line one\nline two'
+    assert batches[2][1][2]=={'Project':'IRONBARK','Borehole':'001','Borehole Version':'10'}
+
+
+@pytest.mark.parametrize('extra', ['Unexpected.csv','folder/Borehole Header.csv'])
+def test_csv_zip_rejects_unknown_or_duplicate_categories(tmp_path,extra):
+    from zipfile import ZipFile
+    path=tmp_path/'export.zip'
+    with ZipFile(path,'w') as z:
+        z.writestr('Borehole Header.csv','Project,Borehole,Borehole Version\nP,H,1\n')
+        z.writestr(extra,'Project,Borehole,Borehole Version\nP,H,1\n')
+    with pytest.raises(ValueError,match='Unsupported|Duplicate'):
+        read_workbook(path,lambda *a:None)

@@ -581,11 +581,11 @@
   <select id="bl-choice-values" size="10" aria-label="Cell value choices" required></select>
   <p id="bl-choice-message" role="status"></p><button id="bl-choice-save" class="btn-primary" disabled>Use selected value</button>
  </dialog>
- <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Workbook imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
- <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole workbook</summary>
-  <p>Choose a workbook with a Borehole Header sheet and its detail sheets (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
+ <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Library imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
+ <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole export</summary>
+  <p>Choose an Excel workbook or ZIP of 1Point CSV files with Borehole Header and detail categories (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
   <label>Site library<select id="bl-import-site" aria-label="Import site"></select></label>
-  <label class="bl-file">Workbook <input type="file" id="bl-file" accept=".xlsx"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
+  <label class="bl-file">Export <input type="file" id="bl-file" accept=".xlsx,.zip"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
   <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to site library</button>
  </details>
  <details class="tracking-panel" id="bl-history-panel"><summary>Import history</summary><div id="bl-history"></div></details>

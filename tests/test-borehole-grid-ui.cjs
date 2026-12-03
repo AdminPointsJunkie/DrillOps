@@ -20,7 +20,7 @@ w.eval(fs.readFileSync(path.join(base,'project-sites.js'),'utf8'));
 w.eval(fs.readFileSync(path.join(base,'borehole-library.js'),'utf8'));
 const el=id=>w.document.getElementById('bl-'+id),wait=()=>new Promise(r=>setTimeout(r,25));
 (async()=>{
- await w.loadBoreholeLibrary();assert.equal(el('sheet-tabs').querySelectorAll('button').length,9);
+ await w.loadBoreholeLibrary();assert.equal(el('sheet-tabs').querySelectorAll('button').length,10);
  assert.equal(el('grid-head').querySelectorAll('input').length,4);assert.equal(el('rows').querySelectorAll('td').length,4);assert.equal(el('rows').querySelectorAll('script').length,0);
  assert.equal(el('rows').querySelectorAll('[data-hole]').length,0);
  el('grid-head').querySelector('[data-sort="1"]').click();await wait();assert.match(requests.at(-1).url,/sort=HoleSize/);assert.match(requests.at(-1).url,/direction=asc/);

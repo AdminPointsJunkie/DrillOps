@@ -82,12 +82,13 @@ def create_borehole_library_router(get_conn):
                 scope = library_scope(cur,request,True)
                 site = validate_site(site)
                 if not site: raise HTTPException(400, 'Choose a site for the library.')
-        if not (file.filename or '').lower().endswith('.xlsx'):
-            raise HTTPException(400,'Choose an .xlsx drillhole export.')
+        suffix = Path(file.filename or '').suffix.lower()
+        if suffix not in ('.xlsx', '.zip'):
+            raise HTTPException(400,'Choose an .xlsx drillhole export or a ZIP of 1Point CSV files.')
         path = None
         try:
             digest, size = sha256(), 0
-            with NamedTemporaryFile(suffix='.xlsx',delete=False) as temp:
+            with NamedTemporaryFile(suffix=suffix,delete=False) as temp:
                 path = temp.name
                 while chunk := await file.read(1024*1024):
                     size += len(chunk)

@@ -43,7 +43,7 @@ def test_workbook_export_snapshot_permissions_and_counts(monkeypatch):
     monkeypatch.setattr(export,'library_scope',scope)
     app=FastAPI();app.include_router(export.create_borehole_export_router(conn));client=TestClient(app)
     response=client.get('/borehole-library/export-workbook?site=Carborough%20Downs')
-    assert response.status_code==200 and response.headers['X-Export-Rows']=='9'
+    assert response.status_code==200 and response.headers['X-Export-Rows']==str(len(export.SHEETS))
     assert 'CDOWNS - DrillOps.xlsx' in response.headers['content-disposition']
     book=openpyxl.load_workbook(io.BytesIO(response.content),read_only=True)
     assert book.sheetnames==list(export.SHEETS);book.close()
