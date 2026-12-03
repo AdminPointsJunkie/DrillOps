@@ -43,6 +43,10 @@ def create_qaqc_dashboard_router(get_conn):
                     cur.execute("SELECT id,site_name,filename,sha256 FROM borehole_library_imports WHERE id=%s AND workspace_id=%s AND active AND status='published'", (iid, s.workspace_id))
                     job = cur.fetchone()
                     if not job: raise HTTPException(404, 'Site library unavailable in this workspace.')
+                    # Site audit is independent of the logistical selector. Keep
+                    # workspace, role and all read grants intact; remove only
+                    # the selected project/campaign filters for this transaction.
+                    cur.execute("SELECT set_config('app.business_project_id','',true), set_config('app.campaign_id','',true)")
                     edits = load_edits(cur, iid)
                     cur.execute('SELECT source_project,borehole,version,source_row,fields FROM borehole_library_headers WHERE import_id=%s AND workspace_id=%s', (iid, s.workspace_id))
                     headers = list(overlay_edits(cur.fetchall(), edits, 'Borehole Header'))
