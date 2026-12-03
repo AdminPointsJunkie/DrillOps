@@ -412,7 +412,7 @@
  <dialog id="labs-rate-dialog" class="tracking-dialog"><form id="labs-rate-form"><header><h2>Lab rate</h2><button type="button" class="btn-ghost" onclick="document.getElementById('labs-rate-dialog').close()" aria-label="Close rate">×</button></header><div class="tracking-form-grid"><label>Lab<input name="lab" required maxlength="200" list="labs-lab-names"></label><label>Category<select name="category"><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Test / suite<input name="test_name" required maxlength="200"></label><label>Unit<input name="unit" value="sample" required maxlength="200"></label><label>Rate ($)<input name="unit_price" type="number" required min="0" max="1000000000" step="0.01"></label><label>Available for new samples<select name="active"><option value="true">Active</option><option value="false">Inactive</option></select></label></div><p id="labs-rate-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary">Save rate</button></footer></form></dialog>
 </section>
 
-<section class="page tracking-page bl-page" id="page-borehole-library">
+    <section class="page tracking-page bl-page" id="page-borehole-library">
  <header class="bl-heading"><div><h1>Borehole database</h1><p id="bl-scope"></p></div><div class="bl-actions"><button class="btn-secondary" id="bl-export" title="Export the selected site's imported datasets and saved edits, in the original 1Point format">Export 1Point workbook</button><a class="btn-secondary" href="./data.html?view=qaqc-dashboard">QA/QC dashboard</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
  <div id="bl-export-feedback" class="bl-export-feedback" hidden><span id="bl-export-status" role="status" aria-live="polite"></span><span id="bl-export-elapsed" aria-hidden="true"></span></div>
  <nav class="mc-view-tabs" aria-label="Borehole views"><button id="bl-show-collars" class="btn-secondary" aria-pressed="true">Master collar table</button><button id="bl-show-datasets" class="btn-secondary" aria-pressed="false">Detailed datasets</button></nav>
@@ -457,7 +457,7 @@
 
 </section>
 
-<section class="page tracking-page" id="page-data-imports">
+    <section class="page tracking-page" id="page-data-imports">
  <header class="tracking-heading"><div><h1>Data imports</h1><p>Upload 1Point data and refresh linked source spreadsheets.</p></div><div class="qd-actions"><button class="btn-secondary" id="di-refresh">Refresh status</button><a class="btn-secondary" href="./data.html?view=borehole-library">Borehole database</a></div></header>
  <section id="bl-import-dialog" class="tracking-panel di-panel"><h2>1Point imports</h2><p id="bl-import-scope"></p>
  <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole export</summary>
