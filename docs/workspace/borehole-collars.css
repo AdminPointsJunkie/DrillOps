@@ -2,3 +2,52 @@
 @media(max-width:700px){.mc-toolbar{gap:8px}.mc-toolbar label{min-width:120px}.mc-toolbar .mc-search{min-width:100%}.mc-options{gap:12px}.mc-options label{flex-wrap:wrap}.mc-options button{margin-left:0}.mc-summary>div{padding:12px 8px}.mc-summary strong{font-size:22px}.mc-summary span{font-size:10px}.mc-detail{padding:16px}.mc-view-tabs button{flex:1}.mc-table-wrap{max-height:55vh}}
 
 #page-borehole-library .mc-view-tabs{flex-direction:row;justify-content:flex-start;padding:0 0 12px;background:none}#page-borehole-library .mc-view-tabs button{width:auto;flex:none;min-width:160px}#page-borehole-library .mc-view-tabs button[aria-pressed=true]{color:#fff}#page-borehole-library .mc-options label{display:flex;flex-direction:row;margin:0}#page-borehole-library .mc-options input{width:auto;margin:0}#page-borehole-library .mc-table{min-width:2100px}#page-borehole-library .mc-table td,#page-borehole-library .mc-table th{font-size:12px}
+
+/* Collar worksheet: small controls, fixed-height rows and visible cell borders. */
+#page-borehole-library .bl-heading{margin-bottom:6px;gap:10px}
+#page-borehole-library .bl-heading h1{font-size:19px;margin:0 0 2px}
+#page-borehole-library .bl-actions{gap:5px}
+#page-borehole-library .bl-actions .btn-secondary,#page-borehole-library .mc-options button,#page-borehole-library .mc-view-tabs button,#page-borehole-library .bl-pagination button,#mc-undo{padding:5px 9px;min-height:27px;font-size:11px;line-height:16px;border-radius:3px}
+#page-borehole-library .mc-view-tabs{gap:3px;padding:0 0 5px;margin:0 0 5px}
+#page-borehole-library .mc-view-tabs button{min-width:0}
+#page-borehole-library .mc-intro{font-size:11px;line-height:16px;margin:3px 0;color:#62756b}
+#page-borehole-library .mc-toolbar{gap:7px;margin:5px 0;align-items:end}
+#page-borehole-library .mc-toolbar label{min-width:115px;gap:2px;flex:0 1 165px;font-size:10px;margin:0}
+#page-borehole-library .mc-toolbar .mc-search{flex:1 1 240px;min-width:180px}
+#page-borehole-library .mc-toolbar input,#page-borehole-library .mc-toolbar select{height:28px;min-height:28px;padding:3px 6px;border-radius:3px;font-size:11px}
+#page-borehole-library .mc-options{gap:12px;margin:5px 0;font-size:11px;line-height:18px}
+#page-borehole-library .mc-options label{gap:4px}
+#page-borehole-library .mc-options small{font-size:9px}
+#page-borehole-library .mc-summary{display:flex;flex-wrap:wrap;gap:5px 18px;background:none;border:0;border-radius:0;margin:5px 0}
+#page-borehole-library .mc-summary>div{display:flex;flex:none;align-items:baseline;gap:5px;padding:0;border:0}
+#page-borehole-library .mc-summary strong{display:inline;font-size:16px;letter-spacing:0;line-height:22px}
+#page-borehole-library .mc-summary span{display:inline;font-size:11px;margin:0}
+.mc-feedback{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:3px 0 5px;min-height:19px;font-size:11px}
+#page-borehole-library #mc-message{margin:0;min-height:0;font-size:11px}
+#mc-save-status{color:#1b6448;font-weight:600}#mc-save-status.tracking-error{color:#9b3526}#mc-undo[hidden]{display:none}
+#page-borehole-library .mc-table-wrap{height:calc(100dvh - 300px);max-height:none;min-height:270px;border-radius:0;overscroll-behavior:contain}
+#page-borehole-library .mc-table{width:max-content;min-width:0;table-layout:fixed;border-collapse:separate;border-spacing:0}
+#page-borehole-library .mc-table th,#page-borehole-library .mc-table td{padding:3px 7px;height:26px;min-width:65px;max-width:210px;line-height:18px;font-size:12px;box-sizing:border-box;text-align:left;vertical-align:middle;border-right:1px solid #dfe7e2;border-bottom:1px solid #dfe7e2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#page-borehole-library .mc-table th{height:28px;background:#eaf1ec}
+#page-borehole-library .mc-table th:first-child,#page-borehole-library .mc-table td:first-child{min-width:105px;max-width:210px}
+#page-borehole-library .mc-table tbody tr:nth-child(even) td{background:#f7faf8}
+#page-borehole-library .mc-table tbody tr td.mc-difference{background:#fff1cf}
+#page-borehole-library .mc-table td.mc-editable{cursor:cell}
+#page-borehole-library .mc-table td.mc-saved:not(.mc-difference){background:#edf7f0}
+#page-borehole-library .mc-table td:focus{outline:2px solid #247354;outline-offset:-2px}
+#page-borehole-library .mc-table button{padding:0;min-height:0;line-height:18px;margin:0;font-size:inherit;border-radius:0}
+#page-borehole-library .mc-table .mc-check{display:block;max-width:210px;border:0;background:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#page-borehole-library .mc-table .mc-hole{white-space:nowrap;max-width:195px;overflow:hidden;text-overflow:ellipsis;display:block}
+#page-borehole-library .mc-table td.mc-editing{padding:0;overflow:visible}
+#page-borehole-library .mc-table td input,#page-borehole-library .mc-table td select{display:block;box-sizing:border-box;width:100%;min-width:65px;height:25px;min-height:0;border:2px solid #247354;border-radius:0;padding:1px 5px;font:inherit;line-height:18px;background:white}
+#page-borehole-library .mc-table .mc-row-action{position:sticky;right:0;width:28px;min-width:28px;max-width:28px;padding:2px 5px;text-align:center;background:#f0f5f1;z-index:2}
+#page-borehole-library .mc-table thead .mc-row-action{z-index:4}
+#page-borehole-library .mc-table .mc-remove{display:block;width:18px;border:0;background:none;color:#8e4a3a;font-size:19px;cursor:pointer}
+#page-borehole-library .bl-pagination{margin-top:5px}
+#page-data-imports .di-panel{padding:16px;margin:12px 0;border:1px solid #dce6df;border-radius:5px;background:white}
+#page-data-imports h2{font-size:17px;margin:0 0 8px}#page-data-imports p{font-size:12px;line-height:1.5}
+#page-data-imports #bl-import-dialog{width:auto;max-height:none;max-width:none;position:static;margin:12px 0}
+#page-data-imports .tracking-panel .tracking-panel{padding:10px 0;margin:0;border:0}
+#page-data-imports select{max-width:600px}#page-data-imports .bl-file{margin:10px 0}
+#page-data-imports #bl-history small{display:block}#page-data-imports #bl-history article{padding:8px 0;border-bottom:1px solid #e3e9e5}
+@media(max-width:700px){#page-borehole-library .mc-toolbar label{flex:1 1 110px}#page-borehole-library .mc-toolbar .mc-search{flex-basis:100%}#page-borehole-library .mc-table-wrap{height:58dvh;min-height:250px}#page-borehole-library .mc-options{gap:7px 12px}.mc-feedback{gap:5px}}

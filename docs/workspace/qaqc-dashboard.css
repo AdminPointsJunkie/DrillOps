@@ -9,4 +9,21 @@
 
 .qd-history-filter span{display:flex;align-items:center;gap:7px}.qd-history-filter input{margin:0;width:16px;height:16px}.qd-history-filter small{color:#63736a}
 
+/* Compact report cards retain the same three printable sections. */
+#page-qaqc-dashboard .tracking-heading{margin-bottom:8px}
+.qd-filters{gap:8px;margin:10px 0}.qd-filters label{gap:3px}.qd-filters select,.qd-filters input{padding:6px 8px}
+#qd-message{font-size:12px;margin:8px 0}
+.qd-document{padding:18px;margin-bottom:12px;max-width:1050px}
+body .qd-document .do-report-header{padding-bottom:8px!important;margin-bottom:10px!important}
+.qd-legend{margin:8px 0 12px;gap:6px 14px}
+.qd-grid,.qd-page-1 .qd-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 12px}
+.qd-page-3 .qd-grid{row-gap:14px}
+.qd-ring,.qd-page-1 .qd-ring{width:120px;height:120px}
+.qd-center strong{font-size:21px}.qd-center span{margin-top:2px}
+.qd-metric h3{font-size:12px;margin-bottom:3px}.qd-base{margin:3px 0!important}
+.qd-footer{padding-top:8px;margin-top:12px}.qd-unavailable{padding:12px 8px}
+@media(max-width:900px){.qd-grid,.qd-page-1 .qd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:550px){.qd-document{padding:12px}.qd-grid,.qd-page-1 .qd-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}.qd-ring,.qd-page-1 .qd-ring{width:105px;height:105px}.qd-center strong{font-size:19px}}
+@media print{.qd-printing .qd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.qd-printing .qd-page-1 .qd-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.qd-printing .qd-page-1 .qd-ring{width:145px;height:145px}}
+
 .qd-audit-summary{font-size:11px;line-height:1.4;margin-top:14px}#qd-checks td{vertical-align:top;overflow-wrap:anywhere}#qd-checks .tracking-table-wrap{max-height:540px;overflow:auto}#ib-source-panel{margin:16px 0}#ib-destination{max-width:100%;margin:8px 0;padding:8px}@media print{.qd-printing .qd-audit-summary{font-size:8px;margin-top:8px}}

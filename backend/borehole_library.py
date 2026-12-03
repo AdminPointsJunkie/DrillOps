@@ -17,13 +17,27 @@ from borehole_dates import normalise_date_fields
 log = logging.getLogger(__name__)
 
 
-def library_scope(cur, request, write=False, project_id=None):
+def library_scope(cur, request, write=False, project_id=None, site=None):
     scope = current_business_scope.get()
     if scope is None:
         raise HTTPException(403, 'Workspace access required.')
     project = project_id or scope.project_id
+    if write and not project and site:
+        # Retain the site's storage/access owner without imposing a browsing filter.
+        cur.execute('''SELECT DISTINCT business_project_id::text AS id FROM borehole_library_imports
+            WHERE workspace_id=%s AND site_name=%s AND active''', (scope.workspace_id,site))
+        owners=cur.fetchall()
+        if len(owners)==1: project=owners[0]['id']
+        elif len(owners)>1: raise HTTPException(409, 'This site has multiple library owners. Resolve the duplicate libraries before importing.')
+        else:
+            cur.execute('''SELECT id::text,name FROM business_projects WHERE workspace_id=%s
+                AND business_private.library_allowed(workspace_id,id,true)''', (scope.workspace_id,))
+            available=cur.fetchall()
+            preferred=[p for p in available if p['name'].casefold()=='exploration']
+            if len(available)==1: project=available[0]['id']
+            elif len(preferred)==1: project=preferred[0]['id']
     if write and not project:
-        raise HTTPException(409, 'Select a workspace project before importing a site library.')
+        raise HTTPException(409, 'No writable site library destination is available in this company.')
     if project:
         cur.execute('SELECT business_private.library_allowed(%s::uuid,%s::uuid,%s) AS allowed', (scope.workspace_id,project,write))
         if not cur.fetchone()['allowed']:
@@ -79,9 +93,9 @@ def create_borehole_library_router(get_conn):
         # Authorize before accepting or parsing workbook contents.
         with get_conn() as conn:
             with conn.cursor() as cur:
-                scope = library_scope(cur,request,True)
                 site = validate_site(site)
                 if not site: raise HTTPException(400, 'Choose a site for the library.')
+                scope = library_scope(cur,request,True,site=site)
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in ('.xlsx', '.zip'):
             raise HTTPException(400,'Choose an .xlsx drillhole export or a ZIP of 1Point CSV files.')

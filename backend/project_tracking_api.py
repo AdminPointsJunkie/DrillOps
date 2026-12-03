@@ -152,11 +152,14 @@ def create_tracking_router(get_conn):
     def audit(cur,row,kind):record_audit_event(cur,action='save',entity_type=kind,entity_key=str(row['id']),project_id=row.get('project_id'),details={'revision':row['revision']})
 
     @router.get('/project-labs')
-    def labs(request:Request,project_id:int):
+    def labs(request:Request,project_id:int|None=None):
         with get_conn() as conn:
             with conn.cursor() as cur:
                 access(cur,request,project_id)
-                cur.execute('SELECT * FROM lab_samples WHERE project_id=%s ORDER BY taken_on DESC NULLS LAST,id DESC',(project_id,));samples=cur.fetchall()
+                if project_id is None:
+                    from business_platform import current_business_scope
+                    if current_business_scope.get() is None: raise HTTPException(403,'Company access required.')
+                cur.execute('SELECT * FROM lab_samples'+(' WHERE project_id=%s' if project_id is not None else '')+' ORDER BY taken_on DESC NULLS LAST,id DESC',(project_id,) if project_id is not None else ());samples=cur.fetchall()
                 cur.execute('SELECT * FROM lab_rates ORDER BY lab,category,test_name');rates=cur.fetchall()
                 return {'samples':samples,'rates':rates}
 

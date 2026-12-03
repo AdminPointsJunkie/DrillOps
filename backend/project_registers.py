@@ -7,6 +7,7 @@ from project_register_parser import parse_workbook
 from ironbark_sources import SOURCES
 from register_alignment import alignment
 from gas_sample_restore import restore_gas_samples
+from business_platform import current_business_scope
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS project_register_imports (
@@ -40,11 +41,14 @@ def ensure_register_schema(get_conn):
     with get_conn() as conn:
         with conn.cursor() as cur:cur.execute(SCHEMA)
 
-def access(cur,request,pid):
+def access(cur,request,pid=None):
     auth=current_auth_user(request)
     if not (getattr(auth,'owner',False) or 'project' in getattr(auth,'apps',())):
         cur.execute("SELECT 1 FROM user_profiles WHERE user_id=%s AND active AND system_role='system_admin'",(auth.user_id,))
         if not cur.fetchone():raise HTTPException(403,'Project access required.')
+    if pid is None:
+        if current_business_scope.get() is None: raise HTTPException(403,'Company access required.')
+        return
     cur.execute('SELECT id,name,program,year FROM projects WHERE id=%s',(pid,));p=cur.fetchone()
     if not p:raise HTTPException(404,'Project not found.')
     return p
@@ -161,12 +165,13 @@ def create_register_router(get_conn):
                 return {'files':summaries,'alignment':checked,'samples':restoration}
 
     @router.get('/project-registers')
-    def get_registers(request:Request,project_id:int):
+    def get_registers(request:Request,project_id:int|None=None):
         with get_conn() as conn:
             with conn.cursor() as cur:
                 access(cur,request,project_id)
-                cur.execute('SELECT r.*,i.filename FROM project_register_records r JOIN project_register_imports i ON i.id=r.import_id WHERE r.project_id=%s AND r.active ORDER BY r.kind,r.identifier,r.sheet',(project_id,));rows=cur.fetchall()
-                cur.execute('SELECT id,kind,filename,summary,created_at FROM project_register_imports WHERE project_id=%s ORDER BY id DESC LIMIT 20',(project_id,));imports=cur.fetchall()
+                params=(project_id,) if project_id is not None else ()
+                cur.execute('SELECT r.*,i.filename FROM project_register_records r JOIN project_register_imports i ON i.id=r.import_id WHERE r.active'+(' AND r.project_id=%s' if params else '')+' ORDER BY r.kind,r.identifier,r.sheet',params);rows=cur.fetchall()
+                cur.execute('SELECT id,kind,filename,summary,created_at FROM project_register_imports'+(' WHERE project_id=%s' if params else '')+' ORDER BY id DESC LIMIT 20',params);imports=cur.fetchall()
                 return {'records':rows,'imports':imports}
     @router.post('/project-registers/import')
     async def import_register(request:Request,project_id:int=Form(...),commit:bool=Form(False),file:UploadFile=File(...)):

@@ -157,6 +157,7 @@
     "copy": "Borehole libraries, QA/QC, source registers, samples and laboratory results.",
     "panels": [
       "borehole-library",
+      "data-imports",
       "qaqc-dashboard",
       "borehole-qaqc",
       "project-registers",
@@ -166,6 +167,10 @@
       [
         "borehole-library",
         "Borehole database"
+      ],
+      [
+        "data-imports",
+        "Data imports"
       ],
       [
         "qaqc-dashboard",

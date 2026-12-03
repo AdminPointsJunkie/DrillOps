@@ -94,6 +94,33 @@ def grid_query(imports,sheet,columns,filters,search,sort,direction):
             order_args=[sort]*5
     return sql,where,args,order,order_args
 
+def save_cell(cur,request,body):
+    if body.sheet not in SHEETS or body.source_row<1:raise HTTPException(400,'Invalid source cell.')
+    if body.column in IDENTITY:raise HTTPException(400,'Borehole identity columns are read-only to preserve record links.')
+    cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published'",(str(body.import_id),));job=cur.fetchone()
+    if not job:raise HTTPException(404,'Library not found.')
+    library_scope(cur,request,True,job['business_project_id'])
+    if body.column not in job['summary'].get('columns',{}).get(body.sheet,[]):raise HTTPException(400,'Unknown column.')
+    cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(body.import_id)+body.sheet+str(body.source_row),))
+    table='borehole_library_headers' if body.sheet=='Borehole Header' else 'borehole_library_records'
+    sql=f'SELECT fields FROM {table} WHERE import_id=%s AND source_row=%s'
+    args=[str(body.import_id),body.source_row]
+    if body.sheet!='Borehole Header':sql+=' AND sheet=%s';args.append(body.sheet)
+    cur.execute(sql,args);row=cur.fetchone()
+    if not row:raise HTTPException(404,'Source row not found.')
+    original=row['fields'].get(body.column)
+    cur.execute('SELECT value,revision FROM borehole_library_cells WHERE import_id=%s AND sheet=%s AND source_row=%s AND column_name=%s', (str(body.import_id),body.sheet,body.source_row,body.column));existing=cur.fetchone()
+    revision=existing['revision'] if existing else 0
+    if revision!=body.expected_revision:raise HTTPException(409,'This cell changed since you loaded it. Refresh before editing again.')
+    value=converted(body.value,original,body.column);before=existing['value'] if existing else original
+    cur.execute('''INSERT INTO borehole_library_cells(import_id,workspace_id,business_project_id,sheet,source_row,column_name,value,revision)
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(import_id,sheet,source_row,column_name)
+      DO UPDATE SET value=excluded.value,revision=excluded.revision,updated_at=now()''',
+      (str(body.import_id),job['workspace_id'],job['business_project_id'],body.sheet,body.source_row,body.column,Json(value),revision+1))
+    record_audit_event(cur,action='update',entity_type='borehole_library_cell',entity_key=str(body.import_id),details=dict(sheet=body.sheet,source_row=body.source_row,column=body.column,original=original,before=before,after=value,revision=revision+1))
+    return dict(value=value,revision=revision+1)
+
+
 def create_borehole_grid_router(get_conn):
     router=APIRouter(prefix='/borehole-library',tags=['Borehole spreadsheet'])
 
@@ -132,32 +159,6 @@ def create_borehole_grid_router(get_conn):
                     if cur.fetchone()['allowed']:writable.append(str(j['id']))
                 return dict(columns=columns,rows=rows,total=total,sheet=sheet,readonly_columns=sorted(IDENTITY),writable_imports=writable,
                     counts={s:sum(j['summary'].get('counts',{}).get(s,0) for j in jobs) for s in SHEETS})
-
-    def save_cell(cur,request,body):
-        if body.sheet not in SHEETS or body.source_row<1:raise HTTPException(400,'Invalid source cell.')
-        if body.column in IDENTITY:raise HTTPException(400,'Borehole identity columns are read-only to preserve record links.')
-        cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published'",(str(body.import_id),));job=cur.fetchone()
-        if not job:raise HTTPException(404,'Library not found.')
-        library_scope(cur,request,True,job['business_project_id'])
-        if body.column not in job['summary'].get('columns',{}).get(body.sheet,[]):raise HTTPException(400,'Unknown column.')
-        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(body.import_id)+body.sheet+str(body.source_row),))
-        table='borehole_library_headers' if body.sheet=='Borehole Header' else 'borehole_library_records'
-        sql=f'SELECT fields FROM {table} WHERE import_id=%s AND source_row=%s'
-        args=[str(body.import_id),body.source_row]
-        if body.sheet!='Borehole Header':sql+=' AND sheet=%s';args.append(body.sheet)
-        cur.execute(sql,args);row=cur.fetchone()
-        if not row:raise HTTPException(404,'Source row not found.')
-        original=row['fields'].get(body.column)
-        cur.execute('SELECT value,revision FROM borehole_library_cells WHERE import_id=%s AND sheet=%s AND source_row=%s AND column_name=%s', (str(body.import_id),body.sheet,body.source_row,body.column));existing=cur.fetchone()
-        revision=existing['revision'] if existing else 0
-        if revision!=body.expected_revision:raise HTTPException(409,'This cell changed since you loaded it. Refresh before editing again.')
-        value=converted(body.value,original,body.column);before=existing['value'] if existing else original
-        cur.execute('''INSERT INTO borehole_library_cells(import_id,workspace_id,business_project_id,sheet,source_row,column_name,value,revision)
-          VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(import_id,sheet,source_row,column_name)
-          DO UPDATE SET value=excluded.value,revision=excluded.revision,updated_at=now()''',
-          (str(body.import_id),job['workspace_id'],job['business_project_id'],body.sheet,body.source_row,body.column,Json(value),revision+1))
-        record_audit_event(cur,action='update',entity_type='borehole_library_cell',entity_key=str(body.import_id),details=dict(sheet=body.sheet,source_row=body.source_row,column=body.column,original=original,before=before,after=value,revision=revision+1))
-        return dict(value=value,revision=revision+1)
 
     @router.patch('/cell')
     def edit(request:Request,body:CellEdit):

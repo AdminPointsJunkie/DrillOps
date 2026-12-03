@@ -20,7 +20,7 @@
   }catch(error){if(error.name==='AbortError')throw Error('Loading took too long. Use Refresh to retry.');throw error;}finally{clearTimeout(timeout);}
  }
  function valid(g,p){return g===generation&&p===pid();}
- function setBusy(on){busy=on;el('upload').disabled=on;el('file').disabled=on;el('publish').disabled=on;}
+ function setBusy(on){busy=on;el('upload').disabled=on;el('file').disabled=on;el('import-site').disabled=on;el('publish').disabled=on;}
  function preview(value){
   job=value;const s=value.summary||{};
   el('publish').hidden=!['ready','published'].includes(value.status)||value.active;
@@ -142,7 +142,6 @@
  window.loadBoreholeLibrary=async()=>{
   if(pasting)return;
   if(!await finishEdit())return;const g=++generation;clearTimeout(timer);clearTimeout(searchTimer);job=null;rows=[];active=null;offset=0;renderTabs();
-  if(el('import-dialog').open)el('import-dialog').close();
   el('results').hidden=true;el('empty').hidden=true;el('rows').innerHTML='';el('history').innerHTML='';el('preview').innerHTML='';el('publish').hidden=true;el('import-message').textContent='';el('file').value='';
   el('prev').disabled=true;el('next').disabled=true;updateScope();
   if(!el('collar-view')?.hidden&&window.loadMasterCollars){await window.loadMasterCollars();return;}
@@ -160,7 +159,10 @@
   el('collar-view').hidden=false;el('dataset-view').hidden=true;el('show-collars').setAttribute('aria-pressed','true');el('show-datasets').setAttribute('aria-pressed','false');
   if(window.loadMasterCollars)await window.loadMasterCollars();
  };
- el('manage').onclick=()=>{updateScope();el('import-site').value=pid();el('import-dialog').showModal();history(generation,pid()).catch(e=>el('import-message').textContent=e.message);};
+ window.loadDataImports=async()=>{updateScope();if(!busy){el('import-site').value=pid();await history(generation,pid()).catch(e=>el('import-message').textContent=e.message);}};
+ el('manage').onclick=()=>drawerNav(document.querySelector('#drawer [data-page="data-imports"]'));
+ document.getElementById('di-refresh').onclick=()=>window.loadDataImports();
+ el('import-site').onchange=()=>{if(busy)return;clearTimeout(timer);generation++;job=null;el('preview').innerHTML='';el('publish').hidden=true;el('site').value=el('import-site').value;window.loadDataImports();};
  el('export').onclick=async()=>{
   if(pasting||el('export').disabled)return;
   const button=el('export'),feedback=el('export-feedback'),status=el('export-status'),elapsed=el('export-elapsed'),started=Date.now();
@@ -181,7 +183,6 @@
   }catch(error){const message=error.name==='AbortError'?'Export took too long. Please retry.':error.message;status.textContent=message;feedback.classList.add('tracking-error');el('message').textContent=message;el('message').classList.add('tracking-error');}
   finally{clearTimeout(timeout);clearInterval(clock);button.disabled=false;button.removeAttribute('aria-busy');button.textContent='Export 1Point workbook';elapsed.textContent='';}
  };
- el('import-close').onclick=()=>el('import-dialog').close();
  el('clear').onclick=()=>{columnFilters={};el('grid-head').innerHTML='';el('value-column').value='';el('value-search').value='';el('search').value='';offset=0;list();};
  el('upload').onclick=async()=>{
   if(busy)return;const file=el('file').files[0],p=pid(),g=generation,site=el('import-site').value;
@@ -276,5 +277,5 @@
  el('prev').onclick=()=>{offset=Math.max(0,offset-100);list();};el('next').onclick=()=>{offset+=100;list();};
  el('site').onchange=()=>{clearTimeout(searchTimer);columnFilters={};sortColumn='';columns=[];el('grid-head').innerHTML='';offset=0;updateScope();list();};
  el('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{offset=0;list();},250);};el('refresh').onclick=loadBoreholeLibrary;
- const previous=triggerPageLoad;triggerPageLoad=function(page){previous(page);if(page==='borehole-library')loadBoreholeLibrary();};
+ const previous=triggerPageLoad;triggerPageLoad=function(page){previous(page);if(page==='borehole-library')loadBoreholeLibrary();if(page==='data-imports')window.loadDataImports();};
 })();

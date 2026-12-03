@@ -96,15 +96,17 @@
   const request=new Request(input instanceof Request?input:new URL(input,root.location.href),options);
   const url=new URL(request.url),headers=new Headers(request.headers);
   if(url.hostname==='api.drillops.com.au'||(['localhost','127.0.0.1'].includes(url.hostname)&&url.port==='8000')){
+   const app=root.document.body.dataset.workspaceArea||root.location.pathname.match(/\/(eos|account|project|data)\.html$/)?.[1];
    try{
     const session=root.DrillOpsSession.load();
     const subject=session?.user?.id||JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub;
     const scope=JSON.parse(root.localStorage.getItem('drillops_business_scope')||'null');
     if(scope?.subject===subject){
-     for(const [name,value] of Object.entries({'x-workspace-id':scope.workspace_id,'x-business-project-id':scope.project_id,'x-campaign-id':scope.campaign_id}))if(value)headers.set(name,value);
+     const filters=app==='data'?{'x-workspace-id':scope.workspace_id}:{'x-workspace-id':scope.workspace_id,'x-business-project-id':scope.project_id,'x-campaign-id':scope.campaign_id};
+     for(const [name,value] of Object.entries(filters))if(value)headers.set(name,value);
     }
    }catch{}
-   const app=root.document.body.dataset.workspaceArea||root.location.pathname.match(/\/(eos|account|project|data)\.html$/)?.[1];
+   if(app==='data'){headers.delete('x-business-project-id');headers.delete('x-campaign-id');}
    if(app)headers.set('x-drillops-app',app==='data'?'project':app);
   }
   return scopedFetch(new Request(request,{headers}),{});

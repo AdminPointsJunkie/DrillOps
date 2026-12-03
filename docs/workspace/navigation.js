@@ -20,7 +20,7 @@ const WORKSPACE_PAGES = {
  eos:['workspace-settings','reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],
  account:['workspace-settings','accounts-overview','invoices','accruals','reconciliation','claim-reconciliation','purchase-orders','contractors','importer'],
  project:['workspace-settings','project-dashboard','project-budgets','budget','boreholes','drilling-schedule','reports','admin'],
- data:['workspace-settings','borehole-library','qaqc-dashboard','borehole-qaqc','project-registers','labs']
+ data:['workspace-settings','borehole-library','data-imports','qaqc-dashboard','borehole-qaqc','project-registers','labs']
 };
 // Preserve bookmarks for the pages moved out of Project.
 if(WORKSPACE_APP==='project'&&WORKSPACE_PAGES.data.includes(new URLSearchParams(location.search).get('view'))&&new URLSearchParams(location.search).get('view')!=='workspace-settings'){

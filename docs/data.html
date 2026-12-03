@@ -49,7 +49,7 @@
 
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-collars1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-sources1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261123-contractors1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-edit1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-compact1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="data">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Data…</div>
@@ -123,7 +123,7 @@
   </div>
   <div class="drawer-body">
 
-    <div class="drawer-section"><div class="drawer-section-title">Data management</div><button class="drawer-nav-item" data-page="borehole-library" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Borehole database</span></button><button class="drawer-nav-item" data-page="qaqc-dashboard" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v17h17M8 15v-4M13 15V7M18 15V4"/></svg><span>QA/QC dashboard</span></button><button class="drawer-nav-item" data-page="borehole-qaqc" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v13l-5 5H5zM14 21v-5h5M8 7h8M8 11h6"/></svg><span>Data quality findings</span></button><button class="drawer-nav-item" data-page="project-registers" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Boreholes & samples</span></button><button class="drawer-nav-item" data-page="labs" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Labs</span></button><button class="drawer-nav-item" data-page="workspace-settings" onclick="openBusinessWorkspaceSettings()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8"/></svg><span>Workspace settings</span></button></div>
+    <div class="drawer-section"><div class="drawer-section-title">Data management</div><button class="drawer-nav-item" data-page="borehole-library" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Borehole database</span></button><button class="drawer-nav-item" data-page="data-imports" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 15v6h16v-6"/></svg><span>Data imports</span></button><button class="drawer-nav-item" data-page="qaqc-dashboard" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v17h17M8 15v-4M13 15V7M18 15V4"/></svg><span>QA/QC dashboard</span></button><button class="drawer-nav-item" data-page="borehole-qaqc" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v13l-5 5H5zM14 21v-5h5M8 7h8M8 11h6"/></svg><span>Data quality findings</span></button><button class="drawer-nav-item" data-page="project-registers" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Boreholes & samples</span></button><button class="drawer-nav-item" data-page="labs" onclick="drawerNav(this)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11M15 9v11"/></svg><span>Labs</span></button><button class="drawer-nav-item" data-page="workspace-settings" onclick="openBusinessWorkspaceSettings()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8"/></svg><span>Workspace settings</span></button></div>
 
   </div>
 </div>
@@ -314,7 +314,7 @@
 
 
   <main>
-<nav class="app-local-nav" aria-label="Data navigation"><a class="app-nav-link" href="./data.html?view=borehole-library">Borehole database<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=qaqc-dashboard">QA/QC dashboard<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=borehole-qaqc">Data quality findings<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=project-registers">Boreholes &amp; samples<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=labs">Labs<span aria-hidden="true">↗</span></a></nav>
+<nav class="app-local-nav" aria-label="Data navigation"><a class="app-nav-link" href="./data.html?view=borehole-library">Borehole database<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=data-imports">Data imports<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=qaqc-dashboard">QA/QC dashboard<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=borehole-qaqc">Data quality findings<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=project-registers">Boreholes &amp; samples<span aria-hidden="true">↗</span></a><a class="app-nav-link" href="./data.html?view=labs">Labs<span aria-hidden="true">↗</span></a></nav>
 
 
     <!-- Importer -->
@@ -408,27 +408,27 @@
  <div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Sample / hole</th><th>Category</th><th>Lab</th><th>Taken / sent</th><th>Results due</th><th>Status</th><th>Projected cost</th><th></th></tr></thead><tbody id="labs-rows"></tbody></table></div>
 
  <details class="tracking-panel" id="labs-rate-section"><summary>Lab rate lists</summary><div class="tracking-toolbar"><button class="btn-primary" onclick="editLabRate()">Add lab rate</button></div><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Lab</th><th>Category</th><th>Test</th><th>Unit</th><th>Rate</th><th>Active</th><th></th></tr></thead><tbody id="labs-rates"></tbody></table></div></details></div>
- <dialog id="labs-sample-dialog" class="tracking-dialog"><form id="labs-sample-form"><header><h2 id="labs-sample-title">Sample</h2><button type="button" class="btn-ghost" onclick="document.getElementById('labs-sample-dialog').close()" aria-label="Close sample">×</button></header><div class="tracking-form-grid"><label>Sample ID<input name="sample_id" required maxlength="500"></label><label>Hole<select name="hole_id"></select></label><label>Category<select name="category"><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Lab<input name="lab" list="labs-lab-names" maxlength="500"><datalist id="labs-lab-names"></datalist></label><label>Sample taken<input name="taken_on" type="date"></label><label>Dispatched<input name="sent_on" type="date"></label><label>Results due<input name="due_on" type="date"></label><label>Status<select name="status"><option>Collected</option><option>Dispatched</option><option>Received by lab</option><option>Testing</option><option>Results received</option><option>Reviewed</option><option>Cancelled</option></select></label><label>Results received<input name="results_on" type="date"></label><label>Result / report reference<input name="result_reference" maxlength="500"></label></div><h3>Tests &amp; quantities</h3><div id="labs-test-options"></div><p id="labs-test-total"></p><label>Notes<textarea name="notes" rows="3" maxlength="4000"></textarea></label><p id="labs-sample-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary" type="submit">Save sample</button></footer></form></dialog>
+ <dialog id="labs-sample-dialog" class="tracking-dialog"><form id="labs-sample-form"><header><h2 id="labs-sample-title">Sample</h2><button type="button" class="btn-ghost" onclick="document.getElementById('labs-sample-dialog').close()" aria-label="Close sample">×</button></header><div class="tracking-form-grid"><label>Campaign<select name="project_id" required></select></label><label>Sample ID<input name="sample_id" required maxlength="500"></label><label>Hole<select name="hole_id"></select></label><label>Category<select name="category"><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Lab<input name="lab" list="labs-lab-names" maxlength="500"><datalist id="labs-lab-names"></datalist></label><label>Sample taken<input name="taken_on" type="date"></label><label>Dispatched<input name="sent_on" type="date"></label><label>Results due<input name="due_on" type="date"></label><label>Status<select name="status"><option>Collected</option><option>Dispatched</option><option>Received by lab</option><option>Testing</option><option>Results received</option><option>Reviewed</option><option>Cancelled</option></select></label><label>Results received<input name="results_on" type="date"></label><label>Result / report reference<input name="result_reference" maxlength="500"></label></div><h3>Tests &amp; quantities</h3><div id="labs-test-options"></div><p id="labs-test-total"></p><label>Notes<textarea name="notes" rows="3" maxlength="4000"></textarea></label><p id="labs-sample-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary" type="submit">Save sample</button></footer></form></dialog>
  <dialog id="labs-rate-dialog" class="tracking-dialog"><form id="labs-rate-form"><header><h2>Lab rate</h2><button type="button" class="btn-ghost" onclick="document.getElementById('labs-rate-dialog').close()" aria-label="Close rate">×</button></header><div class="tracking-form-grid"><label>Lab<input name="lab" required maxlength="200" list="labs-lab-names"></label><label>Category<select name="category"><option>Gas</option><option>Geotech</option><option value="CQ">Coal Quality</option><option value="FI">Frictional ignition</option><option value="Spon Comb">Spontaneous combustion</option></select></label><label>Test / suite<input name="test_name" required maxlength="200"></label><label>Unit<input name="unit" value="sample" required maxlength="200"></label><label>Rate ($)<input name="unit_price" type="number" required min="0" max="1000000000" step="0.01"></label><label>Available for new samples<select name="active"><option value="true">Active</option><option value="false">Inactive</option></select></label></div><p id="labs-rate-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary">Save rate</button></footer></form></dialog>
 </section>
 
-    <section class="page tracking-page bl-page" id="page-borehole-library">
+<section class="page tracking-page bl-page" id="page-borehole-library">
  <header class="bl-heading"><div><h1>Borehole database</h1><p id="bl-scope"></p></div><div class="bl-actions"><button class="btn-secondary" id="bl-export" title="Export the selected site's imported datasets and saved edits, in the original 1Point format">Export 1Point workbook</button><a class="btn-secondary" href="./data.html?view=qaqc-dashboard">QA/QC dashboard</a><button class="btn-secondary" id="bl-manage">Imports</button><button class="btn-secondary" id="bl-refresh">Refresh</button></div></header>
  <div id="bl-export-feedback" class="bl-export-feedback" hidden><span id="bl-export-status" role="status" aria-live="polite"></span><span id="bl-export-elapsed" aria-hidden="true"></span></div>
  <nav class="mc-view-tabs" aria-label="Borehole views"><button id="bl-show-collars" class="btn-secondary" aria-pressed="true">Master collar table</button><button id="bl-show-datasets" class="btn-secondary" aria-pressed="false">Detailed datasets</button></nav>
  <section id="bl-collar-view" aria-label="Master borehole collars">
-  <p class="mc-intro">One row per site and borehole. Campaign is a column. 1Point imports, master registers, plans and EOS contribute to the same record.</p>
+  <p class="mc-intro">Double-click a collar cell to edit · Enter to save · Esc to cancel · Arrow keys to move</p>
   <div class="mc-toolbar">
    <label class="mc-search">Find a borehole<input id="mc-search" type="search" placeholder="Search holes, campaigns or collar values…"></label>
+   <label>Hole category<select id="mc-category"><option value="without-sis">All except SIS</option><option value="">All categories</option><option>Exploration</option><option>Gas Riser</option><option>SIS</option><option>Service Hole</option><option>Other</option></select></label>
    <label>Site<select id="mc-site"><option value="">All sites</option></select></label>
-   <label>Campaign<select id="mc-campaign"><option value="">All campaigns</option><option value="unassigned">Unassigned</option></select></label>
    <label>Drilling from<input type="date" id="mc-start"></label><label>To<input type="date" id="mc-end"></label>
   </div>
-  <div class="mc-options"><label><input type="checkbox" id="mc-historical"> Exclude historical holes <small>All EF · IB below 458 · CD below 1700</small></label><label><input type="checkbox" id="mc-differences"> Show rows needing review</label><label><input type="checkbox" id="mc-all-columns"> All collar fields</label><button class="btn-secondary" id="mc-export">Export collar table</button></div>
-  <div id="mc-summary" class="mc-summary"></div><p id="mc-message" role="status" aria-live="polite"></p>
+  <div class="mc-options"><label><input type="checkbox" id="mc-historical"> Exclude historical holes <small>All EF · IB below 458 · CD below 1700</small></label><label><input type="checkbox" id="mc-differences"> Show rows needing review</label><label><input type="checkbox" id="mc-all-columns"> All collar fields</label><label><input type="checkbox" id="mc-removed"> Removed rows</label><button class="btn-secondary" id="mc-export">Export collar table</button></div>
+  <div id="mc-summary" class="mc-summary"></div><div class="mc-feedback"><p id="mc-message" role="status" aria-live="polite"></p><span id="mc-save-status" role="status" aria-live="polite"></span><button id="mc-undo" class="btn-secondary" hidden>Undo removal</button></div>
   <div class="tracking-table-wrap mc-table-wrap"><table class="tracking-table mc-table" aria-label="Master borehole collar table"><thead id="mc-head"></thead><tbody id="mc-rows"></tbody></table></div>
   <div class="bl-pagination"><span id="mc-page"></span><button class="btn-secondary" id="mc-prev" disabled>Previous</button><button class="btn-secondary" id="mc-next" disabled>Next</button></div>
-  <p class="mc-footnote">Dates use completion, falling back to start. Open a hole to see where each value came from. Saved 1Point edits take priority, followed by imported collars, master registers, EOS and plans; different values are flagged. Coordinates within 0.01 m count as matching. Planned and cancelled holes are not expected in 1Point unless drilling evidence shows work started. Ironbark site IDs use IB-YY-NNN, including short forms such as 26-011. The 1Point workbook retains its original columns and detailed source rows.</p>
+
  </section>
  <div id="bl-dataset-view" hidden>
  <p class="mc-intro">Detailed records linked to the collar table. Edit the original fields here; saved changes appear in the master collar table and the 1Point workbook export.</p>
@@ -454,15 +454,26 @@
   <select id="bl-choice-values" size="10" aria-label="Cell value choices" required></select>
   <p id="bl-choice-message" role="status"></p><button id="bl-choice-save" class="btn-primary" disabled>Use selected value</button>
  </dialog>
- <dialog id="bl-import-dialog" class="tracking-dialog bl-dialog"><header><h2>Library imports</h2><button class="btn-secondary" id="bl-import-close">Close</button></header><p id="bl-import-scope"></p>
+
+</section>
+
+<section class="page tracking-page" id="page-data-imports">
+ <header class="tracking-heading"><div><h1>Data imports</h1><p>Upload 1Point data and refresh linked source spreadsheets.</p></div><div class="qd-actions"><button class="btn-secondary" id="di-refresh">Refresh status</button><a class="btn-secondary" href="./data.html?view=borehole-library">Borehole database</a></div></header>
+ <section id="bl-import-dialog" class="tracking-panel di-panel"><h2>1Point imports</h2><p id="bl-import-scope"></p>
  <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole export</summary>
   <p>Choose an Excel workbook or ZIP of 1Point CSV files with Borehole Header and detail categories (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
   <label>Site library<select id="bl-import-site" aria-label="Import site"></select></label>
-  <label class="bl-file">Export <input type="file" id="bl-file" accept=".xlsx,.zip"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
+  <label class="bl-file">Workbook / ZIP <input type="file" id="bl-file" accept=".xlsx,.zip"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
   <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to site library</button>
  </details>
  <details class="tracking-panel" id="bl-history-panel"><summary>Import history</summary><div id="bl-history"></div></details>
- </dialog>
+ </section>
+ <section class="tracking-panel di-panel" id="ib-source-panel"><h2>Fetch Ironbark source files</h2>
+  <p>Connect <strong>H:\7. Tech Services</strong> once in this browser. Refresh checks all six workbooks and imports changed records together. Missing gas samples with an unambiguous hole/sample match are added to the 1Point-format Sample Dispatch export. Existing samples are preserved. Source spreadsheets are read only.</p>
+  <label>Register destination <select id="ib-destination" aria-label="Ironbark register destination"></select></label>
+  <div class="qd-actions"><button type="button" class="btn-secondary" id="ib-connect">Connect source folder</button><button type="button" class="btn-primary" id="ib-refresh">Refresh Ironbark source files</button><button type="button" class="btn-secondary" id="ib-select">Select six files manually</button><input type="file" id="ib-upload" accept=".xlsx" multiple hidden></div>
+  <p id="ib-message" role="status" aria-live="polite" style="white-space:pre-line"></p><details><summary>Configured source paths</summary><pre id="ib-files" style="white-space:pre-wrap"></pre></details>
+ </section>
 </section>
 
     <section class="page tracking-page" id="page-qaqc-dashboard">
@@ -474,15 +485,8 @@
   <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Exclude all EF, IB below 458 and CD below 1700</small></label>
   <button id="qd-apply" class="btn-primary" type="submit">Apply to all pages</button>
  </form>
- <details class="tracking-panel" id="ib-source-panel"><summary>Ironbark source files · refresh and alignment</summary>
-  <p>Connect <strong>H:\7. Tech Services</strong> once in this browser. Refresh checks all six workbooks and imports changed records together. Missing gas samples with an unambiguous hole/sample match are added to the 1Point-format Sample Dispatch export. Existing samples are preserved. Source spreadsheets are read only.</p>
-  <label>Register destination <select id="ib-destination" aria-label="Ironbark register destination"></select></label>
-  <div class="qd-actions"><button type="button" class="btn-secondary" id="ib-connect">Connect source folder</button><button type="button" class="btn-primary" id="ib-refresh">Refresh Ironbark source files</button><button type="button" class="btn-secondary" id="ib-select">Select six files manually</button><input type="file" id="ib-upload" accept=".xlsx" multiple hidden></div>
-  <p id="ib-message" role="status" aria-live="polite" style="white-space:pre-line"></p><details><summary>Configured source paths</summary><pre id="ib-files" style="white-space:pre-wrap"></pre></details>
- </details>
  <p id="qd-message" role="status" aria-live="polite"></p>
  <div id="qd-report" hidden></div>
- <details id="qd-evidence" class="tracking-panel" hidden><summary>Sources, coverage and report definitions</summary><div id="qd-notes"></div><div class="tracking-table-wrap" id="qd-coverage"></div></details>
 </section>
 
     <section class="page tracking-page" id="page-borehole-qaqc">
@@ -500,7 +504,6 @@
 
     <section class="page tracking-page" id="page-project-registers">
 <header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / REGISTERS</div><h1>Boreholes &amp; samples</h1><span id="pr-project-name"></span></div><div><button class="btn-secondary" id="pr-import-toggle">Import workbooks</button><button class="btn-secondary" id="pr-refresh">Refresh</button></div></header>
-<details class="tracking-panel" id="pr-import-panel"><summary>Workbook imports</summary><div id="pr-drop" tabindex="0" role="button" aria-label="Choose or drop register workbooks">Drop register workbooks here or <strong>choose files</strong><input type="file" id="pr-files" multiple accept=".xlsx" hidden></div><div id="pr-preview"></div><button class="btn-primary" id="pr-save" disabled>Import records</button><p id="pr-import-message" role="status"></p></details>
 <div class="pr-tabs" id="pr-tabs" role="group" aria-label="Register"></div>
 <div class="tracking-toolbar"><label>Year<select id="pr-year"><option value="">All years</option></select></label><label>Worksheet<select id="pr-sheet"><option value="">All worksheets</option></select></label><label>Status<select id="pr-status"><option value="">All statuses</option></select></label><label>Find hole, site or sample<input type="search" id="pr-search"></label><button class="btn-secondary" id="pr-export" disabled>Export CSV</button></div>
 <p id="pr-message" role="status"></p><div id="pr-kpis" class="tracking-kpis"></div><div class="tracking-panel"><div class="tracking-table-wrap"><table class="tracking-table pr-table"><thead id="pr-head"></thead><tbody id="pr-rows"></tbody></table></div><button class="btn-secondary" id="pr-more" hidden>Show more</button></div>
@@ -523,21 +526,21 @@
 
 <script src="./config.js?v=20261108-account1"></script>
 
-<script src="./workspace/navigation.js?v=20261204-data1"></script>
-<script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-data1"></script>
+<script src="./workspace/navigation.js?v=20261204-imports1"></script>
+<script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/runtime.js?v=20261204-data1"></script>
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 
 
-<script src="./workspace/borehole-collars.js?v=20261204-collars2"></script>
-<script src="./workspace/borehole-library.js?v=20261204-collars1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261204-core1"></script>
-<script src="./workspace/ironbark-refresh.js?v=20261204-sources1"></script>
+<script src="./workspace/borehole-collars.js?v=20261204-edit1"></script>
+<script src="./workspace/borehole-library.js?v=20261204-imports1"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261204-compact1"></script>
+<script src="./workspace/ironbark-refresh.js?v=20261204-imports1"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
-<script src="./workspace/project-registers.js?v=20261204-sources1"></script>
+<script src="./workspace/project-registers.js?v=20261204-company1"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>
-<script src="./workspace/labs.js?v=20261204-data1"></script>
-<script src="./workspace/business-platform.js?v=20261204-data1"></script>
+<script src="./workspace/labs.js?v=20261204-company1"></script>
+<script src="./workspace/business-platform.js?v=20261204-company1"></script>
 <script src="./workspace/start.js?v=20261116-app-session1"></script>
 </body>
 </html>

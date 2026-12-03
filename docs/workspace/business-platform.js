@@ -7,6 +7,8 @@
  const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const options=(rows,value,all)=>`${all?`<option value="">${all}</option>`:''}`+rows.map(r=>`<option value="${escape(r.id)}" ${r.id===value?'selected':''}>${escape(r.name)}</option>`).join('');
  const workspace=()=>context.workspaces.find(w=>w.id===selection.workspace_id);
+ const companyData=WORKSPACE_APP==='data'&&!document.body.dataset.workspaceLanding;
+ window.dataCompany=()=>workspace();
  const canManage=()=>context.platform_admin||['owner','admin'].includes(workspace()?.role);
  const appShares=()=>context.shares.filter(s=>s.apps.includes((document.body.dataset.workspaceLanding?currentApp():WORKSPACE_APP)==='data'?'project':(document.body.dataset.workspaceLanding?currentApp():WORKSPACE_APP)));
  const campaigns=()=>context.campaigns.filter(c=>c.workspace_id===selection.workspace_id&&(canManage()||appShares().some(s=>s.project_id===c.project_id||s.campaign_id===c.id)));
@@ -17,8 +19,8 @@
  }
  function persist(){localStorage.setItem(key,JSON.stringify(selection));}
  function apply(){
-  const campaign=context.campaigns.find(c=>c.id===selection.campaign_id);
-  activeProjectName=campaign?.legacy_name||'';activeProgram=campaign?.legacy_program||context.projects.find(p=>p.id===selection.project_id)?.name||'';
+  const campaign=companyData?null:context.campaigns.find(c=>c.id===selection.campaign_id);
+  activeProjectName=campaign?.legacy_name||'';activeProgram=companyData?'':campaign?.legacy_program||context.projects.find(p=>p.id===selection.project_id)?.name||'';
   activeClientId=campaign?.client_id||context.campaigns.find(c=>c.workspace_id===selection.workspace_id)?.client_id||null;
   if(typeof eosScope!=='undefined'){eosScope={project:activeProjectName,program:activeProgram};if(activeProjectName)eosKnownProjects.add(activeProjectName);}
   document.getElementById('workspace-gate')?.classList.remove('open');document.body.classList.remove('workspace-locked');return true;
@@ -27,6 +29,11 @@
   let bar=document.getElementById('business-context');
   if(!bar){bar=document.createElement('nav');bar.id='business-context';bar.setAttribute('aria-label','Workspace context');document.querySelector('body > header').append(bar);}
   const project=context.projects.find(p=>p.id===selection.project_id),campaign=context.campaigns.find(c=>c.id===selection.campaign_id);
+  if(companyData){
+   bar.innerHTML=`<a href="./workspace.html">Workspace home</a><label class="data-company-control">Company <select id="business-company">${options(context.workspaces,selection.workspace_id)}</select></label><small class="business-role">${context.platform_admin?'Platform Admin':escape(workspace()?.role||'Member')}</small>`;
+   document.getElementById('business-company').onchange=e=>{selection.workspace_id=e.target.value;selection.project_id='';selection.campaign_id='';persist();location.reload();};
+   return;
+  }
   bar.innerHTML=`<a href="./workspace.html">Workspace home</a><span>${escape([workspace()?.name,project?.name,campaign?.name].filter(Boolean).join(' / '))}</span><small class="business-role">${context.platform_admin?'Platform Admin':escape(workspace()?.role||'Member')}</small>`;
   if(project&&!document.body.dataset.workspaceLanding){
    bar.insertAdjacentHTML('beforeend',`<div class="workspace-campaign-controls"><label>Campaign <select id="business-campaign">${options(campaigns().filter(c=>c.project_id===project.id),selection.campaign_id,'All campaigns')}</select></label></div>`);
