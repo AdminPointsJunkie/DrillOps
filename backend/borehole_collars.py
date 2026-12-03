@@ -48,6 +48,13 @@ def first(fields, *keys):
     return next((fields[k] for k in keys if present(fields.get(k))), None)
 
 
+def same_value(column, left, right):
+    if column in {'Easting','Northing','Elevation (m)'}:
+        return abs(left-right) <= 0.01 + 1e-8
+    if isinstance(left,str) and isinstance(right,str): return left.casefold()==right.casefold()
+    return left==right
+
+
 def assemble_collars(headers, plans, registers, activities):
     """Pure reconciliation, independent of the selected logistical campaign."""
     sources = []
@@ -148,7 +155,7 @@ def assemble_collars(headers, plans, registers, activities):
             for v in values:
                 # Less-deep EOS progress doesn't contradict a final collar depth.
                 if column=='Depth (m)' and v['source']=='EOS' and v['value'] <= selected['value']: continue
-                if not any(v['value']==d['value'] for d in different): different.append(v)
+                if not any(same_value(column,v['value'],d['value']) for d in different): different.append(v)
             if len(different)>1: conflicts[column] = [dict(value=v['value'],source=v['source']) for v in different]
         statuses = [str(v['value']).lower() for v in observations['Status']]
         fields['Status'] = ('Completed' if fields.get('Completion date') or any(v in ('completed','complete','drilled') for v in statuses)

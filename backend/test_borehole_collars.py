@@ -55,6 +55,14 @@ def test_corrections_win_and_conflicts_remain_inspectable():
     assert [v['value'] for v in row['conflicts']['Depth (m)']]==[100,110]
 
 
+def test_coordinate_rounding_is_not_a_conflict_and_zero_is_retained():
+    row=collars.assemble_collars([header(Easting=621558.576,Northing=0,Elevation=325.75)],
+        [plan(easting=621558.58,northing=0,rl=325.80)],[],[])[0]
+    assert row['fields']['Easting']==621558.576 and row['fields']['Northing']==0
+    assert 'Easting' not in row['conflicts'] and 'Northing' not in row['conflicts']
+    assert 'Elevation (m)' in row['conflicts']
+
+
 def test_no_cross_site_fuzzy_or_suffix_merging_and_unique_site_inference():
     hs=[header('SHARED'),header('SHARED','Carborough Downs'),header('IB458C')]
     ps=[{**plan('SHARED',''),'campaign_id':'unresolved'},plan('IB458C',''),plan('IB0458','Ironbark No.1')]
