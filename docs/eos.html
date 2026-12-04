@@ -49,7 +49,7 @@
 <link rel="stylesheet" href="./invoice-ledger.css?v=20261108-edit1">
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/time-register.css?v=20261110-2"><link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/eos-production.css?v=20261117-visible1"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261205-fleet1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/eos-production.css?v=20261117-visible1"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261205-grid1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="eos">
 <div id="app-session-loading" role="status" aria-live="polite">Opening EOS…</div>
@@ -369,8 +369,8 @@
  <p id="lmp-status" role="status" aria-live="polite"></p>
  <div id="lmp-kpis" class="lmp-kpis"></div>
  <p class="lmp-basis" id="lmp-basis"></p>
- <details id="lmp-upload-panel"><summary>Import handwritten LMP PDFs</summary><p id="lmp-destination"></p><p>Each page is extracted with OpenAI and saved for review. Re-uploading the identical PDF resumes it without adding duplicate pages. Different scans of the same report need manual duplicate review.</p><input id="lmp-file" type="file" accept="application/pdf,.pdf" multiple><button class="btn-primary" id="lmp-upload">Upload & extract</button><pre id="lmp-progress" role="status"></pre></details>
- <nav class="lmp-tabs" aria-label="LMP views"><button data-lmp-tab="rows" aria-pressed="true">Activity register</button><button data-lmp-tab="pages">Source reports & review</button><button data-lmp-tab="periods">Period report</button><button data-lmp-tab="rates">Schedule of rates</button></nav>
+ <details id="lmp-upload-panel"><summary>Import handwritten LMP PDFs</summary><p id="lmp-destination"></p><p>Each page is extracted with OpenAI into a draft grid. Review the rows and choose Import selected rows to add them to reports. Re-uploading the identical PDF resumes it without adding duplicate pages. Different scans of the same report need manual duplicate review.</p><input id="lmp-file" type="file" accept="application/pdf,.pdf" multiple><button class="btn-primary" id="lmp-upload">Upload & extract</button><pre id="lmp-progress" role="status"></pre></details>
+ <nav class="lmp-tabs" aria-label="LMP views"><button data-lmp-tab="staging">Review before import</button><button data-lmp-tab="rows" aria-pressed="true">Activity register</button><button data-lmp-tab="pages">Source PDFs</button><button data-lmp-tab="periods">Period report</button><button data-lmp-tab="rates">Schedule of rates</button></nav>
  <div id="lmp-content"></div>
  <dialog id="lmp-fleet-dialog"><form id="lmp-fleet-form"><header><h2>Equipment rate mapping</h2><button type="button" id="lmp-fleet-close" class="btn-ghost">Close</button></header><p>Choose the equipment class from the fleet register or hire agreement. A call sign alone does not identify its rate.</p><div id="lmp-fleet-fields" class="lmp-fields"></div><p id="lmp-fleet-status" role="status" aria-live="polite"></p><button id="lmp-fleet-save" type="submit" class="btn-primary">Save mapping</button></form></dialog>
  <dialog id="lmp-review"><header><div><h2 id="lmp-review-title">Review report</h2><p id="lmp-review-status" role="status"></p></div><button id="lmp-close" class="btn-ghost">Close</button></header><div class="lmp-review-layout"><div class="lmp-original"><p>The original PDF is saved with this import. Download a page copy or the complete original at any time.</p><p><button type="button" class="btn-ghost" id="lmp-page-pdf">Download page PDF</button> <button type="button" class="btn-ghost" id="lmp-original-pdf">Download original PDF</button></p><a id="lmp-source-link" target="_blank" rel="noopener">Open source at full size</a><img id="lmp-source" alt="Original handwritten LMP report page"></div><form id="lmp-review-form"></form></div></dialog>
@@ -925,7 +925,8 @@
 <script src="./workspace/business-platform.js?v=20261204-company1"></script>
 <script src="./workspace/geophysical-model.js?v=20261120-reconciliation1"></script>
 <script src="./workspace/geophysical.js?v=20261120-reconciliation1"></script>
-<script src="./workspace/lmp.js?v=20261205-fleet1"></script>
+<script src="./workspace/lmp-staging.js?v=20261205-grid1"></script>
+<script src="./workspace/lmp.js?v=20261205-grid1"></script>
 <script src="./workspace/start.js?v=20261116-app-session1"></script>
 </body>
 </html>

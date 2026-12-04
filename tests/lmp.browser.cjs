@@ -8,14 +8,18 @@ sys.path.insert(0,'backend')
 from test_lmp import priced,source_pdf_fixture
 from lmp_model import validate,summary
 from lmp_rates import RATES,VERSION
-record={'id':'11111111-1111-4111-8111-111111111111','document':validate(priced()),'page_number':2,'filename':'Example LMP.pdf','revision':1,'can_edit':True,'state':'ready','raw_ocr':{'warnings':['Check shift-level SMU']}}
+document=priced();document['rows'][0]['imported']=True
+record={'id':'11111111-1111-4111-8111-111111111111','document':validate(document),'page_number':2,'filename':'Example LMP.pdf','revision':1,'can_edit':True,'state':'ready','raw_ocr':{'warnings':['Check shift-level SMU']}}
 print(json.dumps({'record':record,'report':summary([record]),'catalog':{'rates':RATES,'version':VERSION,'can_import':True},'pdf':base64.b64encode(source_pdf_fixture()).decode()}))
 `],{encoding:'utf8'}));
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
-let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false;
+let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null;
+fixture.record.document.rows[0].imported=true;
+const staged=structuredClone(fixture.record);staged.id='22222222-2222-4222-8222-222222222222';staged.page_number=3;
+staged.document.rows=[0,1].map(()=>({...structuredClone(fixture.record.document.rows[0]),imported:false,reviewed:false}));
 let fleet={fleet:[{call_sign:'ABI09',description:'',equipment_rate_id:'',labour_rate_id:'',notes:'',revision:0,mapped:false}],can_manage:true};
 await context.route('http://localhost:8000/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -28,7 +32,11 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/eos/lmp/fleet/ABI09'&&request.method()==='PUT'){savedMapping=JSON.parse(request.postData());fleet.fleet[0]={...fleet.fleet[0],...savedMapping,revision:1,mapped:true};data={item:fleet.fleet[0]};}
  if(path==='/eos/lmp/fleet/apply'&&request.method()==='POST'){applied=true;data={pages_updated:1,rows_updated:1};}
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
- if(path==='/eos/lmp/pages')data={pages:[fixture.record],next:null};
+ if(path==='/eos/lmp/staging')data={pages:[fixture.record,staged],next:null};
+ if(path==='/eos/lmp/staging/save'){saved=JSON.parse(request.postData());assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
+ if(path==='/eos/lmp/staging/import'){importPayload=JSON.parse(request.postData());assert.equal(importPayload.pages[0].revision,staged.revision);for(const index of importPayload.pages[0].row_indices)staged.document.rows[index].imported=true;staged.revision++;data={pages:[staged],imported_rows:importPayload.pages[0].row_indices.length};}
+ if(path==='/eos/lmp/pages')data={pages:[fixture.record,staged],next:null};
+ if(path==='/eos/lmp/pages/'+staged.id)data=staged;
  if(path==='/eos/lmp/pages/'+fixture.record.id){data=fixture.record;if(request.method()==='PUT'){saved=JSON.parse(request.postData());data={document:saved.document,revision:2};}}
  if(path.endsWith('/pdf')){pdfRequests.push(url.searchParams.get('original'));return route.fulfill({contentType:'application/pdf',body:Buffer.from(fixture.pdf,'base64')});}
  if(path.endsWith('/image'))return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFioAAAAASUVORK5CYII=','base64')});
@@ -64,17 +72,29 @@ try{
  await page.screenshot({path:'tmp/lmp-fleet.png',fullPage:true});
  fleet.can_manage=false;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('.lmp-fleet')?.textContent.includes('A workspace administrator'));
  assert.equal(await page.locator('[data-lmp-fleet]').count(),0,'read-only users cannot edit fleet mappings');
- await page.locator('.drawer-nav-item[data-page=importer]').click();await page.waitForSelector('#page-importer.lmp-contractor-mode #lmp-content [data-lmp-open]');
+ await page.locator('.drawer-nav-item[data-page=importer]').click();await page.waitForSelector('.lmp-edit-grid tbody tr');
  assert.equal(await page.locator('#lmp-upload-panel').isVisible(),true);
  assert.equal(await page.locator('#operational-import-title').isVisible(),false);
- await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').click();
+ assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),2,'only staged rows shown initially');
+ await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).fill('IB-26-054A');
+ await page.locator('[data-lmp-group=equipment]').click();await page.locator('[data-lmp-group=essentials]').click();
+ assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).inputValue(),'IB-26-054A','column changes preserve draft edits');
+ await page.locator('[data-lmp-source]').first().click();await page.waitForSelector('#lmp-review[open]');
+ assert.equal(await page.locator('#lmp-review-form input').count(),0,'source preview does not show the old tall edit form');
+ await page.locator('#lmp-close').click();
+ assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).inputValue(),'IB-26-054A','source preview preserves draft edits');
+ await page.locator('#lmp-save-drafts').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Draft edits saved'));
+ assert.equal(saved.pages[0].document.rows[0].hole_ids,'IB-26-054A');assert.equal(saved.pages[0].revision,1);assert.equal(staged.document.rows[0].imported,false,'save does not import');
+ await page.getByRole('checkbox',{name:'Select page 3 row 1',exact:true}).check();
+ await page.locator('#lmp-import-selection').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('1 rows imported'));
+ assert.deepEqual(importPayload.pages[0].row_indices,[0]);assert.equal(importPayload.pages[0].revision,2);assert.equal(staged.document.rows[1].imported,false);assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),1);
+ await page.locator('#lmp-include-imported').check();assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),3);
+ await page.screenshot({path:'tmp/lmp-staging-grid.png',fullPage:true});
+ await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').first().click();
  await page.waitForSelector('#lmp-review[open]');
  for(const [id,name]of [['lmp-page-pdf','Example LMP-page-2.pdf'],['lmp-original-pdf','Example LMP.pdf']]){const downloading=page.waitForEvent('download');await page.locator('#'+id).click();const file=await downloading;assert.equal(file.suggestedFilename(),name);assert.deepEqual(fs.readFileSync(await file.path()),Buffer.from(fixture.pdf,'base64'));}
  assert.deepEqual(pdfRequests,[null,'true']);
- await page.locator('[name="0:hole_ids"]').fill('IB-26-054A');
- await page.locator('#lmp-review-form [type=submit]').click();await page.waitForFunction(()=>document.querySelector('#lmp-review-status').textContent.startsWith('Saved'));
- assert.equal(saved.document.rows[0].hole_ids,'IB-26-054A');assert.equal(saved.revision,1);
- await page.locator('#lmp-close').click();await page.locator('[data-lmp-tab=rows]').click();
+ await page.locator('#lmp-close').click();
  const download=page.waitForEvent('download');await page.locator('#lmp-csv').click();assert.match((await download).suggestedFilename(),/LMP-EOS/);
  await page.locator('#eos-scope-switcher summary').click();
  await page.locator('#eos-contractor-filter').selectOption('DEPCO Drilling');
@@ -84,7 +104,7 @@ try{
  await page.locator('#eos-contractor-filter').selectOption('Other earthworks');
  assert.equal(await page.locator('#page-lmp').isVisible(),false,'Earthworks category alone does not select LMP data');
  await page.locator('#eos-contractor-filter').selectOption('LMP');
- await page.waitForSelector('#page-importer.lmp-contractor-mode #lmp-content [data-lmp-open]');
+ await page.waitForSelector('#page-importer.lmp-contractor-mode .lmp-edit-grid tbody tr');
  await page.locator('.drawer-nav-item[data-page=reports]').click();
  await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-content tbody tr');
  assert.match(await page.locator('#lmp-page-title').innerText(),/Earthworks production/);

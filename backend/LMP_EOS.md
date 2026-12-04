@@ -11,6 +11,13 @@ The LMP **Rate library** includes fleet mapping. Imported call signs appear as
 unmapped until a workspace administrator selects an equipment rate (and optional
 labour default). Mappings can be applied explicitly to empty fields on unreviewed
 rows; they never establish billable quantities or approve charges.
+The importer stages OCR results in a spreadsheet-style grid, one activity per row.
+Work details, equipment/costs and water/raw details are column groups. Source-page
+buttons open a compact preview and saved PDF downloads. Draft edits survive source
+previews and column changes; **Save draft edits** does not import. Only **Import
+selected rows** includes a selected row in activity and production reports. Unknown
+dates, rates and quantities remain visible as unresolved issues. **Include imported
+rows** enables later corrections without importing the same row again.
 Existing company/project/campaign access still applies. No workstream or site
 classification is required. Imports require a selected campaign and editor access;
 reads can combine all permitted campaigns in the selected scope.

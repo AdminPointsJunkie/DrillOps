@@ -1,0 +1,78 @@
+/* Editable source rows remain staged until the user imports a selection. */
+window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refreshView,rates}){
+ const e=encode;
+ let pages=[],drafts=new Map(),chosen=new Set(),group='essentials',includeImported=false,key='',saving=false;
+ const groups={
+  essentials:[['date','Date'],['operator','Operator'],['start','Start'],['end','Finish'],['task','Task'],['location_raw','Written location'],['site','Site'],['workstream','Workstream'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs']],
+  equipment:[['equipment_id','Call sign'],['equipment_type','Equipment'],['smu_start_raw','SMU start'],['smu_finish_raw','SMU finish'],['machine_hours','Machine h'],['labour_rate_id','Labour rate'],['labour_hours','Labour h'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Equipment qty'],['chargeable','Chargeable'],['reviewed','Costing reviewed']],
+  raw:[['time_in_raw','Written start'],['time_out_raw','Written finish'],['water_loads_raw','Water tally'],['water_loads','Loads'],['litres_per_load','L/load'],['standby_hours','Standby h'],['notes','Notes'],['review_note','Review note'],['date_raw','Written date'],['report_notes','Report notes']]
+ };
+ const numeric=new Set(['machine_hours','labour_hours','equipment_quantity','water_loads','litres_per_load','standby_hours']);
+ const headers=new Set(['date','date_raw','report_notes']);
+ const rowKey=(page,index)=>page.id+':'+index;
+ const docFor=page=>drafts.get(page.id)?.document||page.document;
+ const dirty=()=>drafts.size>0;
+ function ingest(next,nextKey){
+  if(key!==nextKey){pages=[];drafts.clear();chosen.clear();key=nextKey;}
+  pages=next.filter(p=>p.document&&Array.isArray(p.document.rows));
+  const available=new Set(pages.flatMap(p=>docFor(p).rows.map((r,i)=>!r.imported&&p.can_edit?rowKey(p,i):'').filter(Boolean)));
+  chosen=new Set([...chosen].filter(id=>available.has(id)));
+ }
+ function rows(search=''){
+  const query=search.trim().toLowerCase();
+  return pages.flatMap(page=>docFor(page).rows.map((row,index)=>({page,doc:docFor(page),row,index,id:rowKey(page,index)}))).filter(x=>(includeImported||!x.row.imported)&&(!query||[x.doc.date,x.doc.operator,...Object.values(x.row),x.page.filename].join(' ').toLowerCase().includes(query)));
+ }
+ function cell(x,field,label){
+  const value=field==='report_notes'?x.doc.notes:headers.has(field)?x.doc[field]:field==='operator'?x.row.operator||x.doc.operator:x.row[field];
+  const attrs=' data-page="'+e(x.page.id)+'" data-row="'+x.index+'" data-field="'+field+'" aria-label="Page '+x.page.page_number+' row '+(x.index+1)+' '+e(label)+'" '+(!x.page.can_edit?'disabled':'');
+  let control;
+  if(['chargeable','reviewed'].includes(field))control='<input type="checkbox"'+attrs+(value?' checked':'')+'>';
+  else if(field.endsWith('_rate_id'))control='<select'+attrs+'><option value="">Unmapped</option>'+rates().filter(r=>(r.group==='Labour')===(field==='labour_rate_id')).map(r=>'<option value="'+e(r.id)+'"'+(r.id===value?' selected':'')+'>'+e(r.name+' · $'+r.rate+'/'+r.unit)+'</option>').join('')+'</select>';
+  else control='<input'+attrs+' type="'+(field==='date'?'date':numeric.has(field)?'number':'text')+'"'+(numeric.has(field)?' min="0" step="any"':'')+' value="'+e(value??'')+'" title="'+e(value??'')+'">';
+  const raw=field==='start'?x.row.time_in_raw:field==='end'?x.row.time_out_raw:field==='date'?x.doc.date_raw:'';
+  return '<td class="lmp-cell-'+field+'">'+control+(raw?'<small>Written: '+e(raw)+'</small>':'')+'</td>';
+ }
+ function html(search=''){
+  const visible=rows(search),cols=groups[group];
+  return '<section class="lmp-staging"><div class="lmp-stage-toolbar"><div><h2>Review before import</h2><p>Edit directly in the grid. Use Tab to move between cells; open a source page when you need to check the handwriting.</p></div><div class="lmp-stage-actions"><button class="btn-ghost" id="lmp-save-drafts" '+(!dirty()||saving?'disabled':'')+'>Save draft edits</button><button class="btn-ghost" id="lmp-discard-drafts" '+(!dirty()||saving?'disabled':'')+'>Discard draft edits</button><button class="btn-primary" id="lmp-import-selection" '+(!chosen.size||saving?'disabled':'')+'>Import selected rows ('+chosen.size+')</button></div></div><div class="lmp-stage-groups">'+[['essentials','Work details'],['equipment','Equipment & costs'],['raw','Water & raw details']].map(([id,label])=>'<button class="btn-ghost" data-lmp-group="'+id+'" aria-pressed="'+(group===id)+'">'+label+'</button>').join('')+'<label><input id="lmp-include-imported" type="checkbox" '+(includeImported?'checked':'')+'> Include imported rows</label></div><p id="lmp-draft-status" role="status">'+(dirty()?drafts.size+' pages have unsaved edits.':'Draft edits are separate from importing. Unresolved costs can be reviewed later.')+'</p><div class="lmp-grid-scroll"><table class="lmp-edit-grid"><thead><tr><th><input id="lmp-select-visible" type="checkbox" aria-label="Select visible staged rows" '+(visible.some(x=>!x.row.imported&&x.page.can_edit)&&visible.filter(x=>!x.row.imported&&x.page.can_edit).every(x=>chosen.has(x.id))?'checked':'')+'></th><th>Source / status</th>'+cols.map(([,label])=>'<th>'+e(label)+'</th>').join('')+'<th>Review issues</th></tr></thead><tbody>'+visible.map(x=>'<tr data-stage-id="'+e(x.id)+'"><td><input type="checkbox" data-lmp-select="'+e(x.id)+'" aria-label="Select page '+x.page.page_number+' row '+(x.index+1)+'" '+(chosen.has(x.id)?'checked':'')+' '+(x.row.imported||!x.page.can_edit?'disabled':'')+'></td><td class="lmp-stage-source"><button class="btn-ghost" data-lmp-source="'+e(x.page.id)+'">Page '+x.page.page_number+' · row '+(x.index+1)+'</button><small>'+e(x.row.imported?'Imported':'Staged')+'</small></td>'+cols.map(([field,label])=>cell(x,field,label)).join('')+'<td class="lmp-stage-issues"><details><summary>'+((x.row.issues||[]).length)+' issues</summary>'+e((x.row.issues||[]).join(' · '))+'</details></td></tr>').join('')+'</tbody></table></div>'+(!visible.length?'<p class="lmp-empty">No staged rows match. Upload a PDF or include imported rows to edit existing records.</p>':'')+'</section>';
+ }
+ function bind(host,search=''){
+  const draw=()=>{host.innerHTML=html(search);bind(host,search);};
+  const counters=()=>{const save=host.querySelector('#lmp-save-drafts'),importer=host.querySelector('#lmp-import-selection');save.disabled=!dirty()||saving;host.querySelector('#lmp-discard-drafts').disabled=!dirty()||saving;importer.disabled=!chosen.size||saving;importer.textContent='Import selected rows ('+chosen.size+')';host.querySelector('#lmp-draft-status').textContent=dirty()?drafts.size+' pages have unsaved edits.':'Draft edits saved. Select rows to import.';reportImportBusy=saving||dirty();};
+  host.querySelectorAll('[data-lmp-group]').forEach(b=>b.onclick=()=>{group=b.dataset.lmpGroup;draw();});
+  host.querySelector('#lmp-include-imported').onchange=event=>{includeImported=event.target.checked;draw();};
+  host.querySelector('#lmp-select-visible').onchange=event=>{rows(search).filter(x=>!x.row.imported&&x.page.can_edit).forEach(x=>event.target.checked?chosen.add(x.id):chosen.delete(x.id));draw();};
+  host.querySelectorAll('[data-lmp-select]').forEach(input=>input.onchange=()=>{input.checked?chosen.add(input.dataset.lmpSelect):chosen.delete(input.dataset.lmpSelect);counters();});
+  host.querySelectorAll('[data-lmp-source]').forEach(button=>button.onclick=()=>source(button.dataset.lmpSource));
+  host.querySelectorAll('[data-field]').forEach(input=>input.oninput=()=>{
+   const page=pages.find(p=>p.id===input.dataset.page);if(!page?.can_edit)return;
+   if(!drafts.has(page.id))drafts.set(page.id,{id:page.id,revision:page.revision,document:structuredClone(page.document)});
+   const doc=drafts.get(page.id).document,field=input.dataset.field,value=input.type==='checkbox'?input.checked:numeric.has(field)?(input.value===''?null:input.value):input.value;
+   if(headers.has(field)){doc[field==='report_notes'?'notes':field]=value;host.querySelectorAll('[data-page="'+page.id+'"][data-field="'+field+'"]').forEach(el=>{if(el!==input)el.value=value;});}
+   else doc.rows[Number(input.dataset.row)][field]=value;
+   counters();
+  });
+  host.querySelector('#lmp-discard-drafts').onclick=async()=>{if(saving)return;drafts.clear();reportImportBusy=false;await reload();status('Discarded unsaved grid edits. Saved records are unchanged.');};
+  host.querySelector('#lmp-save-drafts').onclick=()=>save(false);
+  host.querySelector('#lmp-import-selection').onclick=()=>save(true);
+ }
+ async function save(importSelected){
+  if(saving||(!dirty()&&!importSelected))return;saving=true;setBusy(true);status(importSelected?'Saving edits and importing selected rows…':'Saving draft edits…');
+  try{
+   if(dirty()){
+    const saved=await api('/staging/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages:[...drafts.values()]})});
+    for(const update of saved.pages){const page=pages.find(p=>p.id===update.id);if(page)Object.assign(page,update);drafts.delete(update.id);}
+   }
+   let count=0;
+   if(importSelected){
+    const selection=pages.map(page=>({id:page.id,revision:page.revision,row_indices:page.document.rows.map((row,index)=>chosen.has(rowKey(page,index))&&!row.imported?index:-1).filter(index=>index>=0)})).filter(page=>page.row_indices.length);
+    const imported=await api('/staging/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages:selection})});
+    count=imported.imported_rows;for(const update of imported.pages){const page=pages.find(p=>p.id===update.id);if(page)Object.assign(page,update);}chosen.clear();
+   }
+   await reload();status(importSelected?count+' rows imported. Costing issues remain visible until resolved.':'Draft edits saved. Rows stay staged until you import them.');
+  }catch(error){status(error.message+' Your grid entries have been kept.');}
+  finally{saving=false;setBusy(false);refreshView();}
+ }
+ window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue='';}});
+ return {ingest,html,bind,dirty,rows,resetScope:nextKey=>{if(key!==nextKey)ingest([],nextKey);}};
+};
