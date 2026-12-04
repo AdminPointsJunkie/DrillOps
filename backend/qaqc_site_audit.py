@@ -188,8 +188,8 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     # At most sixteen rings; the print grid is sized for six compact rows.
     for m in results:
         if m['id'] in ('CQ-1','FI-1','Spon Comb-1'):
-            category=m['id'].rsplit('-',1)[0]
-            batches=[b for r in registers if r['kind']=='samples' for b in (r.get('metrics') or {}).get('batches',[]) if b.get('category')==category]
+            sample_category=m['id'].rsplit('-',1)[0]
+            batches=[b for r in registers if r['kind']=='samples' for b in (r.get('metrics') or {}).get('batches',[]) if b.get('category')==sample_category]
             partial=sum(b.get('status')=='Partial results' and bool(b.get('report_notes')) for b in batches)
             m['counts']['complete']+=partial
             m['counts']['incomplete']-=partial

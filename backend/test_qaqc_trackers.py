@@ -93,7 +93,9 @@ def test_all_source_closeout_columns_are_available_and_na_is_not_missing():
 
 def test_hole_categories_filter_every_tracker_and_honour_saved_choices():
     hs=[header(h) for h in ('IB458','SIS11V','IB-SV01','IB-GR18','IB459')]
-    regs=[dict(kind='boreholes',hole_id='IB459',fields={'Purpose':'SIS production'})]
+    regs=[dict(kind='boreholes',hole_id='IB459',fields={'Purpose':'SIS production'}),
+          dict(kind='samples',hole_id='IB458',fields={},metrics={'batches':[
+              dict(category='Spon Comb',status='Partial results',report_notes=['Draft'])]})]
     cells=[dict(borehole='SIS11V',column_name='Hole category',value='Exploration')]
     data=site_report(hs,[],regs,{},collar_cells=cells,category='without-sis')
     assert {r['hole'] for r in data['holes']}=={'IB458','SIS11V','IB-SV01','IB-GR18'}
