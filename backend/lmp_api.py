@@ -5,6 +5,8 @@ import json
 from io import BytesIO
 from datetime import date
 from uuid import uuid4
+from urllib.parse import quote
+from pypdf import PdfReader, PdfWriter
 import pdfplumber
 from fastapi import APIRouter, File, UploadFile, Request, HTTPException, Query
 from fastapi.responses import Response
@@ -35,6 +37,21 @@ def page_png(content,number):
         if page.width*page.height>2000000: raise ValueError('PDF page is too large')
         image=page.to_image(resolution=180).original
         buffer=BytesIO(); image.save(buffer,format='PNG'); return buffer.getvalue()
+
+def page_pdf(content,number):
+    """Copy the requested page's PDF objects, preserving scan quality and rotation."""
+    reader=PdfReader(BytesIO(content))
+    if not 1<=number<=len(reader.pages): raise ValueError('Page is outside the source PDF')
+    writer=PdfWriter(); writer.append(reader,pages=[number-1],import_outline=False)
+    buffer=BytesIO(); writer.write(buffer); return buffer.getvalue()
+
+def pdf_response(content,filename):
+    # Encode non-ASCII filenames and remove path/control characters before headers.
+    name=''.join(c for c in filename.replace('\\','/').rsplit('/',1)[-1] if ord(c)>=32 and ord(c)!=127)
+    name=name or 'LMP-report.pdf'
+    return Response(content,media_type='application/pdf',headers={
+        'Content-Disposition':"attachment; filename=\"LMP-report.pdf\"; filename*=UTF-8''"+quote(name,safe=''),
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 def create_lmp_router(get_conn,generate_json):
     router=APIRouter(prefix='/eos/lmp',tags=['LMP earthworks'])
@@ -105,6 +122,22 @@ def create_lmp_router(get_conn,generate_json):
             cur.execute('SELECT source_pdf FROM eos_lmp_imports WHERE id=%s',(row['import_id'],)); content=bytes(cur.fetchone()['source_pdf'])
         data=await run_in_threadpool(page_png,content,row['page_number'])
         return Response(data,media_type='image/png',headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+    @router.get('/pages/{pid}/pdf')
+    async def download_pdf(pid:str,original:bool=False):
+        scope=read_scope()
+        with get_conn() as conn,conn.cursor() as cur:
+            # Resolve through the same workspace/campaign RLS as the page viewer.
+            row=load(cur,scope,pid)
+            cur.execute('SELECT source_pdf FROM eos_lmp_imports WHERE id=%s',(row['import_id'],))
+            source=cur.fetchone()
+            if not source: raise HTTPException(404,'Source PDF not found or access denied')
+            content=bytes(source['source_pdf'])
+        filename=row['filename']
+        if not original:
+            content=await run_in_threadpool(page_pdf,content,row['page_number'])
+            filename=filename.removesuffix('.pdf').removesuffix('.PDF')+'-page-'+str(row['page_number'])+'.pdf'
+        return pdf_response(content,filename)
 
     @router.post('/pages/{pid}/extract')
     async def extract(pid:str):

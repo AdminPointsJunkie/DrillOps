@@ -3,19 +3,19 @@ const fs=require('fs');const assert=require('node:assert/strict');
 (async()=>{
 fs.mkdirSync('tmp',{recursive:true});
 const fixture=JSON.parse(require('node:child_process').execFileSync('python',['-X','utf8','-c',`
-import sys,json
+import sys,json,base64
 sys.path.insert(0,'backend')
-from test_lmp import priced
+from test_lmp import priced,source_pdf_fixture
 from lmp_model import validate,summary
 from lmp_rates import RATES,VERSION
 record={'id':'11111111-1111-4111-8111-111111111111','document':validate(priced()),'page_number':2,'filename':'Example LMP.pdf','revision':1,'can_edit':True,'state':'ready','raw_ocr':{'warnings':['Check shift-level SMU']}}
-print(json.dumps({'record':record,'report':summary([record]),'catalog':{'rates':RATES,'version':VERSION,'can_import':True}}))
+print(json.dumps({'record':record,'report':summary([record]),'catalog':{'rates':RATES,'version':VERSION,'can_import':True},'pdf':base64.b64encode(source_pdf_fixture()).decode()}))
 `],{encoding:'utf8'}));
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
-let saved=null,fail=false;
+let saved=null,fail=false,pdfRequests=[];
 await context.route('http://localhost:8000/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname;
  let data=[];
@@ -26,12 +26,13 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record],next:null};
  if(path==='/eos/lmp/pages/'+fixture.record.id){data=fixture.record;if(request.method()==='PUT'){saved=JSON.parse(request.postData());data={document:saved.document,revision:2};}}
+ if(path.endsWith('/pdf')){pdfRequests.push(url.searchParams.get('original'));return route.fulfill({contentType:'application/pdf',body:Buffer.from(fixture.pdf,'base64')});}
  if(path.endsWith('/image'))return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFioAAAAASUVORK5CYII=','base64')});
  return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
 });
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
- await page.goto('http://127.0.0.1:8767/eos.html?view=lmp');
+ await page.goto((process.env.LMP_TEST_URL||'http://127.0.0.1:8767')+'/eos.html?view=lmp');
  await page.waitForSelector('#lmp-content [data-lmp-open]');
  assert.equal(await page.locator('#page-lmp').isVisible(),true);
  assert.match(await page.locator('#lmp-kpis').innerText(),/595\.50/);
@@ -41,7 +42,10 @@ try{
  await page.locator('#lmp-period').selectOption('week');await page.waitForFunction(()=>document.querySelector('#lmp-content').textContent.includes('2026-11-30'));
  await page.locator('[data-lmp-tab=rates]').click();assert.equal(await page.locator('#lmp-content tbody tr').count(),52);
  await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').click();
- await page.waitForSelector('#lmp-review[open]');await page.locator('[name="0:hole_ids"]').fill('IB-26-054A');
+ await page.waitForSelector('#lmp-review[open]');
+ for(const [id,name]of [['lmp-page-pdf','Example LMP-page-2.pdf'],['lmp-original-pdf','Example LMP.pdf']]){const downloading=page.waitForEvent('download');await page.locator('#'+id).click();const file=await downloading;assert.equal(file.suggestedFilename(),name);assert.deepEqual(fs.readFileSync(await file.path()),Buffer.from(fixture.pdf,'base64'));}
+ assert.deepEqual(pdfRequests,[null,'true']);
+ await page.locator('[name="0:hole_ids"]').fill('IB-26-054A');
  await page.locator('#lmp-review-form [type=submit]').click();await page.waitForFunction(()=>document.querySelector('#lmp-review-status').textContent.startsWith('Saved'));
  assert.equal(saved.document.rows[0].hole_ids,'IB-26-054A');assert.equal(saved.revision,1);
  await page.locator('#lmp-close').click();await page.locator('[data-lmp-tab=rows]').click();
@@ -52,6 +56,6 @@ try{
  await page.screenshot({path:'tmp/lmp-mobile.png',fullPage:true});
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
  assert.equal(await page.locator('#lmp-content tbody tr').count(),0,'failed load clears stale amounts');
- assert.deepEqual(errors,[]);console.log('PASS: actual EOS shell, LMP route, register, search, period, 52 rates, source review, optimistic save, CSV, mobile, failure state');
+ assert.deepEqual(errors,[]);console.log('PASS: actual EOS shell, LMP route, register, search, period, 52 rates, source review, page/original PDF downloads, optimistic save, CSV, mobile, failure state');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

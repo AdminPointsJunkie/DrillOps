@@ -1,4 +1,5 @@
 import copy
+from io import BytesIO
 from decimal import Decimal
 import pytest
 from fastapi import FastAPI
@@ -6,7 +7,9 @@ from fastapi.testclient import TestClient
 from business_platform import BusinessScope,current_business_scope
 from lmp_model import draft,validate,summary,TEXT_FIELDS
 from lmp_rates import RATES,charge
-from lmp_api import create_lmp_router,pdf_count,read_scope
+from lmp_api import create_lmp_router,pdf_count,read_scope,page_pdf
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from app_access import route_apps
 
 def rate(name): return next(r['id'] for r in RATES if r['name']==name)
@@ -88,6 +91,8 @@ def test_missing_scope_prevents_reads_and_ocr():
     app.include_router(create_lmp_router(no_db,no_ocr));client=TestClient(app)
     assert client.get('/eos/lmp/report').status_code==409
     assert client.post('/eos/lmp/pages/00000000-0000-0000-0000-000000000000/extract').status_code==409
+    assert client.get('/eos/lmp/pages/00000000-0000-0000-0000-000000000000/pdf').status_code==409
+    assert client.get('/eos/lmp/pages/00000000-0000-0000-0000-000000000000/pdf?original=true').status_code==409
 
 def test_viewer_cannot_upload_before_ocr_or_db():
     app=FastAPI()
@@ -112,3 +117,58 @@ def test_multi_operator_form_and_cross_report_duplicates():
     assert result['unresolved_rows']==4 and Decimal(result['cost'])==0
     doc['rows'][1]['operator']='Person A'
     assert validate(doc)['unresolved_rows']==2
+
+
+def source_pdf_fixture():
+    writer=PdfWriter();writer.add_blank_page(width=500,height=700)
+    page=writer.add_blank_page(width=800,height=600);page.rotate(90)
+    stream=DecodedStreamObject();stream.set_data(b'q 1 0 0 rg 10 20 30 40 re f Q')
+    page[NameObject('/Contents')]=writer._add_object(stream)
+    buffer=BytesIO();writer.write(buffer);return buffer.getvalue()
+
+
+def test_page_pdf_preserves_page_content_size_and_rotation():
+    source=source_pdf_fixture();original=PdfReader(BytesIO(source))
+    extracted=PdfReader(BytesIO(page_pdf(source,2)))
+    assert len(extracted.pages)==1
+    assert extracted.pages[0].mediabox==original.pages[1].mediabox
+    assert extracted.pages[0].rotation==90
+    assert extracted.pages[0].get_contents().get_data()==original.pages[1].get_contents().get_data()
+    for invalid in [0,3]:
+        with pytest.raises(ValueError):page_pdf(source,invalid)
+
+
+@pytest.mark.parametrize('accessible',[True,False])
+def test_source_pdf_download_uses_page_access_and_preserves_original(accessible):
+    source=source_pdf_fixture();pid='11111111-1111-4111-8111-111111111111'
+    class DB:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def cursor(self):return self
+        def execute(self,query,params):
+            if 'JOIN eos_lmp_imports' in query:
+                assert 'p.workspace_id=%s AND p.id=%s' in query
+                assert params==('w',pid)
+                self.result={'id':pid,'import_id':'i','page_number':2,'filename':'Daily reports.pdf'} if accessible else None
+            else:
+                assert accessible,'Cannot retrieve source for an inaccessible page'
+                assert params==('i',)
+                self.result={'source_pdf':memoryview(source)}
+        def fetchone(self):return self.result
+    app=FastAPI();app.include_router(create_lmp_router(DB,None))
+    @app.middleware('http')
+    async def scope(request,call_next):
+        token=current_business_scope.set(BusinessScope('w','p','c',read_campaigns=('c',)))
+        try:return await call_next(request)
+        finally:current_business_scope.reset(token)
+    client=TestClient(app)
+    for suffix in ['', '?original=true']:
+        result=client.get('/eos/lmp/pages/'+pid+'/pdf'+suffix)
+        if not accessible:
+            assert result.status_code==404
+            continue
+        assert result.status_code==200 and result.headers['content-type']=='application/pdf'
+        assert result.headers['cache-control']=='private, no-store'
+        assert 'attachment;' in result.headers['content-disposition']
+        if suffix:assert result.content==source
+        else:assert len(PdfReader(BytesIO(result.content)).pages)==1

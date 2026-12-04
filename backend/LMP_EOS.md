@@ -9,7 +9,10 @@ reads can combine all permitted campaigns in the selected scope.
 ## Data and calculations
 
 - Original PDFs are retained privately in `eos_lmp_imports`; each page has immutable
-  OCR, editable document, revision and previous-document audit history.
+  OCR, editable document, revision and previous-document audit history. The source
+  viewer downloads the complete original byte-for-byte or a single-page PDF copy
+  extracted from that saved original without rasterising or reducing scan quality.
+  The copies remain available after refresh and do not depend on the local upload.
 - Upload up to 25 MB / 100 pages. The browser extracts pages sequentially through
   the existing server-side OpenAI Responses helper/model. Closing the tab stops
   the remaining work. Re-upload the same PDF to resume; its SHA-256 prevents a
@@ -46,6 +49,7 @@ reads can combine all permitted campaigns in the selected scope.
 
 `/eos/lmp/catalog`, `/imports` (POST), `/pages` (cursor pagination),
 `/pages/{id}` (GET/PUT with revision), `/pages/{id}/image`,
+`/pages/{id}/pdf` (add `?original=true` for the complete original),
 `/pages/{id}/extract` (POST), `/report?start=&end=&period=day|week|month`.
 
 All routes require the existing EOS grant. RLS uses `business_private.allowed`;

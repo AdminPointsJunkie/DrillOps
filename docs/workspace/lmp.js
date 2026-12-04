@@ -97,6 +97,19 @@
   catch(error){$('lmp-review-status').textContent=error.message;button.disabled=false;}
  };
  $('lmp-close').onclick=()=>$('lmp-review').close();$('lmp-review').addEventListener('close',()=>{ocrReviewActive=false;selected=null;if(imageURL){URL.revokeObjectURL(imageURL);imageURL=null;}});
+ async function downloadSource(original){
+  if(!selected)return;const item=selected,key=scope(),button=$(original?'lmp-original-pdf':'lmp-page-pdf');button.disabled=true;
+  $('lmp-review-status').textContent='Preparing saved PDF…';
+  try{
+   const response=await fetch(API+'/eos/lmp/pages/'+item.id+'/pdf'+(original?'?original=true':''));
+   if(!response.ok)throw Error('Could not download saved PDF ('+response.status+')');
+   const blob=await response.blob();if(scope()!==key||selected?.id!==item.id)return;
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;
+   a.download=original?item.filename:item.filename.replace(/\.pdf$/i,'')+'-page-'+item.page_number+'.pdf';
+   a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('lmp-review-status').textContent='Saved PDF downloaded.';
+  }catch(error){if(selected?.id===item.id)$('lmp-review-status').textContent=error.message;}finally{button.disabled=false;}
+ }
+ $('lmp-page-pdf').onclick=()=>downloadSource(false);$('lmp-original-pdf').onclick=()=>downloadSource(true);
  function csv(){
   const quote=v=>'"'+(/^[\s]*[=+@-]/.test(String(v??''))?"'":'')+String(v??'').replaceAll('"','""')+'"';
   const lines=[columns.map(c=>c[1]),...filtered().map(r=>columns.map(([k])=>display(r,k)))];
