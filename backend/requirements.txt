@@ -1,5 +1,6 @@
-# Verified runtime; 0.165.1 fails requests with OpenTelemetry 1.46.
+# Verified pair: OpenTelemetry 1.46 changed get_logger's positional arguments.
 fastapi==0.163.2
+opentelemetry-api==1.45.2
 uvicorn[standard]>=0.30.0
 python-multipart>=0.0.12
 pdfplumber>=0.11.0
