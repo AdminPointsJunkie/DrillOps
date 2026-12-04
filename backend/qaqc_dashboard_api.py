@@ -10,6 +10,7 @@ from qaqc_eos_audit import eos_audit
 from register_alignment import alignment
 from project_sites import SITE_ALIASES
 from borehole_categories import CATEGORIES
+from cad_audit import refresh_visible_cad
 
 
 def create_qaqc_dashboard_router(get_conn):
@@ -65,7 +66,7 @@ def create_qaqc_dashboard_router(get_conn):
                         (regexp_replace(lower(coalesce(p.name,'')),'[^a-z0-9]','','g')=ANY(%s::text[]) OR EXISTS (SELECT 1 FROM boreholes b WHERE b.workspace_id=r.workspace_id
                          AND b.business_project_id=r.business_project_id AND b.campaign_id=r.campaign_id AND b.site_name=%s))""",
                         (s.workspace_id,list(SITE_ALIASES.get(job['site_name'],())),job['site_name']))
-                    registers=cur.fetchall()
+                    registers=refresh_visible_cad(cur,cur.fetchall(),s.workspace_id)
                     cur.execute("""SELECT a.id,a.hole_num,a.date,a.code,a.notes,a.total_metres,a.metres_to,a.total_time,a.contractor,a.source_file
                         FROM activities a WHERE a.workspace_id=%s AND
                         (regexp_replace(lower(coalesce(a.project,'')),'[^a-z0-9]','','g')=ANY(%s::text[]) OR a.site_name=%s OR EXISTS (SELECT 1 FROM boreholes b

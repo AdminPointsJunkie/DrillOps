@@ -1,0 +1,69 @@
+(function(){
+ 'use strict';
+ const el=id=>document.getElementById('cad-'+id);if(!el('run'))return;
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const params=new URLSearchParams(location.hash.slice(1)),port=Number(params.get('cad-runner')),key=params.get('cad-key')||'';
+ let bridge=Number.isInteger(port)&&port>=1024&&port<=65535&&port!==8000&&/^[A-Za-z0-9_-]{43,128}$/.test(key)?{url:'http://127.0.0.1:'+port,key}:null;
+ if(params.has('cad-key'))history.replaceState(null,'',location.pathname+location.search);
+ let timer=null,busy=false,stopped=false,companyId='',lastSynced='',current=null,autoSync=Boolean(bridge),generation=0;
+ function company(){try{return window.dataCompany?.()||null;}catch(_){return null;}}
+ function message(text,error=false){el('message').textContent=text;el('message').classList.toggle('tracking-error',error);}
+ function buttons(){el('connect').disabled=busy||!bridge;el('run').disabled=busy||!bridge||current?.state==='running';el('sync').disabled=busy||!bridge||current?.state!=='complete';}
+ async function local(path,method='GET',body){
+  if(!bridge)throw Error('Open the Windows checker and choose Open DrillOps to connect it.');
+  if(method==='POST'&&body===undefined)body={};
+  let r;try{r=await fetch(bridge.url+path,{method,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+bridge.key,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+  catch(e){throw Error('The Windows checker could not be reached. Keep it open and allow this site to connect to your local device when the browser asks.');}
+  const data=await r.json();if(!r.ok)throw Error(data.error||data.message||'The Windows checker rejected this request. Reconnect from the EXE.');return data;
+ }
+ async function api(path,options={}){const r=await fetch(API+path,{cache:'no-store',...options});const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'DrillOps could not save the audit.');return data;}
+ function sameCompany(){const c=company();if(!c?.id)throw Error('Choose a company in DrillOps first.');if(companyId&&companyId!==c.id)throw Error('The selected company changed. Press Connect checker to confirm the new company before syncing.');companyId=c.id;return c;}
+ function render(status){
+  current=status;el('state').textContent=status.state==='complete'?'Audit complete':status.state==='running'?'Checking sources':status.state==='failed'?'Audit failed':'Checker connected';
+  const progress=Number(status.progress);el('progress').value=Number.isFinite(progress)?Math.max(0,Math.min(100,progress)):status.state==='complete'?100:0;
+  el('progress').hidden=!['running','complete'].includes(status.state);
+  const summary=status.summary||{};el('summary').innerHTML=['collar','gas'].filter(k=>summary[k]).map(k=>{
+   const s=summary[k],total=Number(s.total)||0,passed=Number(s.passed)||0,percent=total?Math.round(passed/total*100):0;
+   return '<div class="cad-result"><div class="cad-mini-ring" style="--cad-percent:'+percent+'%"><b>'+percent+'%</b></div><div><strong>'+passed+' / '+total+'</strong><span>'+esc(k==='collar'?'Collars passed':'Gas annotations passed')+'</span><small>'+Number(s.exceptions||0)+' exceptions · '+Number(s.review||0)+' review</small></div></div>';
+  }).join('');
+   if(status.state==='complete'&&status.run_id===lastSynced)el('state').textContent='Synced to DrillOps';
+   else if(status.message)message(status.message,status.state==='failed');buttons();
+ }
+ async function historyList(){
+  try{const rows=await api('/project-registers/cad-audit/history');el('history').innerHTML=rows.length?'<table class="tracking-table"><thead><tr><th>Audit</th><th>Imported</th><th>Checks</th><th>Sources</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.audit_date?new Date(r.audit_date).toLocaleString('en-AU'):r.filename)+'</td><td>'+esc(new Date(r.created_at).toLocaleString('en-AU'))+'</td><td>'+esc(r.records)+'</td><td>'+esc(Object.values(r.source_checks||{}).join(' · '))+'</td></tr>').join('')+'</tbody></table>':'<p>No CAD audits synced in this company yet.</p>';}catch(e){el('history').textContent=e.message;}
+ }
+ async function sync(){
+  if(busy)return;const c=sameCompany();busy=true;buttons();message('Saving the verified CAD audit to '+c.name+'…');
+  try{
+   const bundle=await local('/bundle');sameCompany();
+   const body=new FormData();for(const name of ['audit','metadata','verification','manifest']){
+    if(typeof bundle[name]!=='string'||bundle[name].length>15*1024*1024)throw Error('The checker returned an incomplete or oversized audit bundle.');
+    body.append(name,new Blob([bundle[name]],{type:'application/json'}),name+'.json');
+   }
+   body.append('fingerprints',JSON.stringify(bundle.fingerprints||{}));
+   const result=await api('/project-registers/cad-audit',{method:'POST',body});lastSynced=current?.run_id||result.run_id||'';
+   const text='Saved to '+c.name+' · '+result.records+' CAD checks. Borehole collars and QAQC trackers refreshed.';
+   message(text);el('state').textContent='Synced to DrillOps';
+   try{await local('/sync-result','POST',{ok:true,message:text});}catch(_){}
+   await historyList();window.dispatchEvent(new Event('drillops-cad-audit-synced'));await window.loadMasterCollars?.();
+  }catch(e){autoSync=false;message(e.message,true);try{await local('/sync-result','POST',{ok:false,message:e.message});}catch(_){}throw e;}
+  finally{busy=false;buttons();}
+ }
+ async function poll(){
+  const token=++generation;clearTimeout(timer);if(!bridge||stopped)return;
+  try{
+   sameCompany();const status=await local('/status');if(token!==generation)return;render(status);
+   if(status.state==='complete'&&autoSync&&status.run_id&&status.run_id!==lastSynced){await sync();}
+   if(token===generation&&!stopped)timer=setTimeout(poll,status.state==='running'?2000:5000);
+  }catch(e){autoSync=false;message(e.message,true);el('state').textContent='Connection needs attention';buttons();}
+ }
+ el('connect').onclick=()=>{companyId=company()?.id||'';autoSync=true;stopped=false;poll();};
+ el('run').onclick=async()=>{
+  if(busy)return;try{sameCompany();busy=true;buttons();await local('/run','POST');autoSync=true;stopped=false;lastSynced='';}
+  catch(e){message(e.message,true);return;}finally{busy=false;buttons();}await poll();
+ };
+ el('sync').onclick=()=>sync().catch(()=>{});
+ const previous=window.loadDataImports;window.loadDataImports=async()=>{await previous?.();await historyList();if(bridge)await poll();else{el('state').textContent='Windows checker not connected';message('Open DrillOps CAD QAQC.exe, then choose Open DrillOps.');buttons();}};
+ window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);generation++;});
+ buttons();
+})();

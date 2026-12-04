@@ -1,0 +1,11 @@
+DrillOps CAD QAQC portable package
+
+Node.js: bundled portable Windows x64 runtime. Copyright and licence notices are included at runtime/NODE-LICENSE.txt in runtime-win-x64.zip.
+
+ExcelJS: bundled JavaScript workbook library. MIT licence notice is included at runtime/EXCELJS-LICENSE.txt in runtime-win-x64.zip.
+
+Original Ironbark audit scripts were supplied from the user's AutoCAd Audit project and adapted for the DrillOps runner and report styling.
+
+Autodesk AutoCAD/AutoCAD LT is not distributed with this package. DWG conversion uses a separately installed and licensed Autodesk Core Console selected by the user.
+
+Microsoft .NET Framework is a Windows prerequisite and is not redistributed by this package.

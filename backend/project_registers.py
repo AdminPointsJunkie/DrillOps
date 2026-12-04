@@ -8,6 +8,8 @@ from ironbark_sources import SOURCES
 from register_alignment import alignment
 from gas_sample_restore import restore_gas_samples
 from business_platform import current_business_scope
+from cad_audit import parse_audit, invalidate_cad_freshness, refresh_visible_cad, SOURCES as CAD_SOURCES, AUDIT_PATH
+import json
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS project_register_imports (
@@ -100,6 +102,10 @@ def preview(cur,parsed,project):
     return {'filename':parsed['filename'],'kind':parsed['kind'],'label':parsed['label'],'records':len(parsed['records']),'new':new,'changed':changed,'unchanged':len(parsed['records'])-new-changed,'sheets':parsed['sheets'],'ignored_sheets':parsed['ignored_sheets'],'warnings':parsed['warnings']+conflicts,'borehole_updates':changes}
 
 def save_import(cur,parsed,project):
+    scope=current_business_scope.get()
+    role={'boreholes':'master','survey':'survey','gas':'gasRegister'}.get(parsed['kind'])
+    if scope and (role or parsed['kind']=='cad_audit'):
+        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(scope.workspace_id+':ironbark:cad',))
     cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94732,project['id']))
     summary=preview(cur,parsed,project)
     cur.execute('INSERT INTO project_register_imports(project_id,kind,filename,sha256,summary,payload) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id',(project['id'],parsed['kind'],parsed['filename'],parsed['sha256'],Json(summary),Json(parsed)));iid=cur.fetchone()['id']
@@ -115,9 +121,42 @@ def save_import(cur,parsed,project):
     for change in summary['borehole_updates']:
         vals=change['after'];cur.execute('UPDATE boreholes SET '+','.join(k+'=%s' for k in vals)+',updated_at=NOW() WHERE id=%s',list(vals.values())+[change['id']])
     summary['lab_batches_synced']=sync_labs(cur,parsed['records'],project)
+    if role and scope:
+        cur.execute("SELECT r.* FROM project_register_records r WHERE r.workspace_id=%s AND r.kind='cad_audit' AND r.active FOR UPDATE",(scope.workspace_id,))
+        for record in invalidate_cad_freshness(cur.fetchall(),role,parsed['sha256']):
+            cur.execute('UPDATE project_register_records SET fields=%s,metrics=%s,status=%s,updated_at=NOW() WHERE id=%s AND workspace_id=%s',
+                        (Json(record['fields']),Json(record['metrics']),record['status'],record['id'],scope.workspace_id))
     cur.execute('UPDATE project_register_imports SET summary=%s WHERE id=%s',(Json(summary),iid))
     record_audit_event(cur,action='import',entity_type='project_register',entity_key=str(iid),project_id=project['id'],details=summary)
     return summary
+
+
+def cad_destination(cur,request,project_id=None):
+    """Choose a writable storage record within the company; it assigns no campaign to a hole."""
+    access(cur,request)
+    scope=current_business_scope.get()
+    cur.execute("""SELECT id,name,program,year,business_project_id::text,campaign_id::text FROM projects
+        WHERE workspace_id=%s AND lower(name)='ironbark' AND program='Exploration'
+        ORDER BY year DESC,id""",(scope.workspace_id,))
+    candidates=[p for p in cur.fetchall() if project_id is None or p['id']==project_id]
+    project=next((p for p in candidates if scope.admin or p.get('business_project_id') in scope.write_projects
+                  or p.get('campaign_id') in scope.write_campaigns),None)
+    if not project:raise HTTPException(403,'A writable Ironbark Exploration register is required in the selected company.')
+    return project
+
+
+def reconcile_cad_dependencies(cur,parsed,workspace_id):
+    # A delayed local run cannot restore a pass after DrillOps received newer source data.
+    cur.execute("""SELECT DISTINCT ON (kind) kind,sha256 FROM project_register_imports
+        WHERE workspace_id=%s AND kind IN ('boreholes','survey','gas') AND created_at>%s::timestamptz
+        ORDER BY kind,created_at DESC,id DESC""",(workspace_id,parsed['generated_at']))
+    for source in cur.fetchall():
+        role={'boreholes':'master','survey':'survey','gas':'gasRegister'}[source['kind']]
+        changed=invalidate_cad_freshness(parsed['records'],role,source['sha256'],parsed['checked_at'])
+        by_key={r['source_key']:r for r in changed}
+        if changed:
+            parsed['records']=[by_key.get(r['source_key'],r) for r in parsed['records']]
+            parsed['source_checks'][role]='Source changed'
 
 def create_register_router(get_conn):
     router=APIRouter(tags=['Project registers'])
@@ -129,7 +168,45 @@ def create_register_router(get_conn):
                 cur.execute("SELECT id,name,program,year FROM projects WHERE lower(name)='ironbark' AND program='Exploration' ORDER BY year DESC,id")
                 destinations=cur.fetchall()
                 for p in destinations: access(cur,request,p['id'])
-                return {'sources':[dict(kind=k,path=p) for k,p in SOURCES], 'destinations':destinations}
+                return {'sources':[dict(kind=k,path=p) for k,p in SOURCES], 'destinations':destinations,
+                        'cad':{'run_path':AUDIT_PATH,'sources':CAD_SOURCES}}
+
+    @router.get('/project-registers/cad-audit/history')
+    def cad_history(request:Request):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                access(cur,request)
+                cur.execute("""SELECT id,filename,created_at,summary->'records' AS records,
+                    payload->>'generated_at' AS audit_date,payload->'source_checks' AS source_checks
+                    FROM project_register_imports WHERE workspace_id=%s AND kind='cad_audit'
+                    ORDER BY id DESC LIMIT 20""",(current_business_scope.get().workspace_id,))
+                return cur.fetchall()
+
+    @router.post('/project-registers/cad-audit')
+    async def import_cad_audit(request:Request,audit:UploadFile=File(...),metadata:UploadFile=File(...),verification:UploadFile=File(...),
+                               manifest:UploadFile|None=File(None),fingerprints:str=Form('{}'),project_id:int|None=Form(None)):
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                project=cad_destination(cur,request,project_id)
+                scope=current_business_scope.get()
+                try:
+                    if len(fingerprints)>2000:raise ValueError('Invalid source fingerprints.')
+                    parsed=parse_audit(await audit.read(15*1024*1024+1),await metadata.read(15*1024*1024+1),await verification.read(15*1024*1024+1),json.loads(fingerprints),
+                                       await manifest.read(15*1024*1024+1) if manifest else None)
+                except (ValueError,TypeError,KeyError,AttributeError) as exc: raise HTTPException(400,str(exc) if isinstance(exc,ValueError) else 'Audit files have an invalid structure.')
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(scope.workspace_id+':ironbark:cad',))
+                cur.execute("SELECT id,project_id,sha256,payload->>'generated_at' generated_at FROM project_register_imports WHERE workspace_id=%s AND kind='cad_audit' ORDER BY payload->>'generated_at' DESC,id DESC LIMIT 1",(scope.workspace_id,))
+                old=cur.fetchone()
+                if old and (old.get('generated_at') or '')>parsed['generated_at']:raise HTTPException(409,'A newer CAD audit is already loaded. Refresh the latest completed run.')
+                reconcile_cad_dependencies(cur,parsed,scope.workspace_id)
+                if old and old['sha256']==parsed['sha256'] and old['project_id']==project['id']:
+                    for record in parsed['records']:
+                        cur.execute('UPDATE project_register_records SET fields=%s,metrics=%s,status=%s,updated_at=NOW() WHERE import_id=%s AND source_key=%s AND workspace_id=%s AND active',
+                                    (Json(record['fields']),Json(record['metrics']),record['status'],old['id'],record['source_key'],scope.workspace_id))
+                    cur.execute('UPDATE project_register_imports SET payload=%s WHERE id=%s AND workspace_id=%s',(Json(parsed),old['id'],scope.workspace_id))
+                    return dict(state='unchanged',records=len(parsed['records']),audit_date=parsed['generated_at'],source_checks=parsed['source_checks'],checked_at=parsed['checked_at'],run_id=parsed['source_metadata'].get('runId'))
+                summary=save_import(cur,parsed,project)
+                return dict(summary,state='imported',audit_date=parsed['generated_at'],source_checks=parsed['source_checks'],checked_at=parsed['checked_at'],run_id=parsed['source_metadata'].get('runId'))
 
     @router.post('/project-registers/refresh-ironbark')
     async def refresh_sources(request:Request,project_id:int=Form(...),files:list[UploadFile]=File(...)):
@@ -149,6 +226,8 @@ def create_register_router(get_conn):
                     except Exception as exc: raise HTTPException(400,name+': '+(str(exc) if isinstance(exc,ValueError) else 'Workbook could not be read.'))
                     if item['kind']!=expected[name]: raise HTTPException(400,name+': layout does not match the selected source.')
                     item['replace_all']=True;parsed.append(item)
+                scope=current_business_scope.get()
+                if scope:cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(scope.workspace_id+':ironbark:cad',))
                 cur.execute('SELECT pg_advisory_xact_lock(%s,%s)',(94732,project_id))
                 summaries=[]
                 for item in parsed:
@@ -171,6 +250,8 @@ def create_register_router(get_conn):
                 access(cur,request,project_id)
                 params=(project_id,) if project_id is not None else ()
                 cur.execute('SELECT r.*,i.filename FROM project_register_records r JOIN project_register_imports i ON i.id=r.import_id WHERE r.active'+(' AND r.project_id=%s' if params else '')+' ORDER BY r.kind,r.identifier,r.sheet',params);rows=cur.fetchall()
+                scope=current_business_scope.get()
+                if scope:rows=refresh_visible_cad(cur,rows,scope.workspace_id)
                 cur.execute('SELECT id,kind,filename,summary,created_at FROM project_register_imports'+(' WHERE project_id=%s' if params else '')+' ORDER BY id DESC LIMIT 20',params);imports=cur.fetchall()
                 return {'records':rows,'imports':imports}
     @router.post('/project-registers/import')

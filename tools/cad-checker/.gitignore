@@ -1,0 +1,6 @@
+runtime/
+runtime-win-x64.zip
+*.exe
+DrillOps-CAD-QAQC-win-x64.zip
+checksums.sha256
+validation-config.json

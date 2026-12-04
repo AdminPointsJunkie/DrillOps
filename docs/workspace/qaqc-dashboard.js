@@ -17,10 +17,10 @@
   const states=['complete','incomplete','unknown'];let offset=0;
   const arcs=m.total?states.map(key=>{const value=m.counts[key],share=100*value/m.total,svg=value?'<circle cx="50" cy="50" r="37" pathLength="100" fill="none" stroke="'+colors[key]+'" stroke-width="11" stroke-dasharray="'+share+' '+(100-share)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 50 50)"><title>'+esc(metricLabels[key]+': '+n(value)+' of '+n(m.total))+'</title></circle>':'';offset+=share;return svg;}).join(''):'<circle cx="50" cy="50" r="37" fill="none" stroke="#e5e9e6" stroke-width="11"/>';
   const value=m.percent===null?'—':Number(m.percent).toLocaleString('en-AU',{maximumFractionDigits:1})+'%';
-  const center=!m.total?'no records':m.percent===null?'check value':'recorded';
+  const center=!m.total?'no records':m.percent===null?'check value':m.center||'recorded';
   const description=m.title+'. Base '+n(m.total)+' '+m.unit+'. '+states.map(k=>n(m.counts[k])+' '+metricLabels[k]).join('; ');
   const title=m.holes?'<button type="button" class="qd-open-tracker" data-metric="'+esc(m.id)+'">'+esc(m.title)+'</button>':esc(m.title);
-  return '<section class="qd-metric"><h3>'+title+'</h3><div class="qd-ring" role="img" aria-label="'+esc(description)+'"><svg viewBox="0 0 100 100" aria-hidden="true">'+arcs+'</svg><div class="qd-center"><strong>'+value+'</strong><span>'+center+'</span></div></div><p class="qd-base">'+(m.total?'Base: '+n(m.total)+' '+esc(m.unit):'No eligible records / requirement not established')+'</p><div class="qd-counts">'+states.map(k=>'<span>'+n(m.counts[k])+' '+metricLabels[k].toLowerCase()+'</span>').join('')+'</div>'+(m.undated?'<p class="qd-undated">'+n(m.undated)+' positive records without completion dates</p>':'')+'</section>';
+  return '<section class="qd-metric"><h3>'+title+'</h3><div class="qd-ring" role="img" aria-label="'+esc(description)+'"><svg viewBox="0 0 100 100" aria-hidden="true">'+arcs+'</svg><div class="qd-center"><strong>'+value+'</strong><span>'+center+'</span></div></div><p class="qd-base">'+(m.total?'Base: '+n(m.total)+' '+esc(m.unit):'No eligible records / requirement not established')+'</p><div class="qd-counts">'+states.map(k=>'<span>'+n(m.counts[k])+' '+metricLabels[k].toLowerCase()+'</span>').join('')+'</div>'+(m.audit_date?'<p class="qd-base">'+esc(m.audit_date)+'</p>':'')+(m.undated?'<p class="qd-undated">'+n(m.undated)+' positive records without completion dates</p>':'')+'</section>';
  }
  function chartButton(group,label,body,css=''){
   const index=chartItems.push({title:label,items:group.items||[]})-1;
@@ -42,18 +42,19 @@
   const items=detailItems.filter(r=>!detailMetric||el('detail-all').checked||r.state!=='complete');
   el('detail-count').textContent=n(items.length)+' records';
   const state={complete:'Recorded',incomplete:'Not recorded',unknown:'Check value'};
-  el('detail-rows').innerHTML=items.map(r=>'<tr><td><a href="./data.html?'+new URLSearchParams({view:'borehole-library',site:report.source.name,hole:r.hole}).toString()+'">'+esc(r.hole)+'</a></td><td>'+esc(r.sample||r.category||'—')+'</td><td>'+esc(state[r.state]||(r.days==null?(r.sent_on?date(r.sent_on):'—'):n(r.days)+' days'))+'</td></tr>').join('')||'<tr><td colspan="3">No records need attention.</td></tr>';
+  el('detail-rows').innerHTML=items.map(r=>'<tr><td><a href="./data.html?'+new URLSearchParams({view:'borehole-library',site:report.source.name,hole:r.hole}).toString()+'">'+esc(r.hole)+'</a></td><td>'+esc(r.sample||r.category||'—')+'</td><td>'+esc(r.detail||state[r.state]||(r.days==null?(r.sent_on?date(r.sent_on):'—'):n(r.days)+' days'))+'</td></tr>').join('')||'<tr><td colspan="3">No records need attention.</td></tr>';
  }
  el('detail-close').onclick=()=>el('detail').close();el('detail-all').onchange=drawDetails;
  el('report').onclick=e=>{const metric=e.target.closest('[data-metric]'),chart=e.target.closest('[data-chart]');if(metric){const m=report.metrics.find(m=>m.id===metric.dataset.metric);if(m)showDetails(m.title,m.holes,true);}else if(chart){const c=chartItems[Number(chart.dataset.chart)];if(c)showDetails(c.title,c.items,false);}};
  function render(data){
   Object.assign(labels,data.labels||{complete:'Complete',incomplete:'Incomplete',unknown:'Unknown',earlier:'Completed earlier'});
   const titles=['Site Prep & Rehab','Drill Hole Data','Samples & Results'];
-  chartItems=[];const extra=followup(data);if(extra)titles.push('Sample Follow-up');
+  chartItems=[];const extra=followup(data),hasCad=data.metrics.some(m=>m.page===4);if(extra||hasCad)titles.push(hasCad?'Sample & CAD Follow-up':'Sample Follow-up');
   const legend=Object.entries(colors).filter(([k])=>k!=='earlier').map(([k,c])=>'<span><i style="background:'+c+'"></i>'+labels[k]+'</span>').join('');
   el('report').innerHTML=titles.map((title,i)=>{
    const rows=data.metrics.filter(m=>m.page===i+1);
-   const content=i===3?extra:rows.length?'<div class="qd-grid">'+rows.map(m=>ring(m,data.mode)).join('')+'</div>':'<p>No sample or result records for the selected boreholes.</p>';
+   const grid=rows.length?'<div class="qd-grid">'+rows.map(m=>ring(m,data.mode)).join('')+'</div>':'';
+   const content=i===3?extra+(grid?'<section class="qd-chart"><h3>CAD audit</h3>'+grid+'</section>':''):grid||'<p>No sample or result records for the selected boreholes.</p>';
    return '<article class="qd-document qd-page-'+(i+1)+'">'+DrillOpsReport.header('Data',title,data.source.name,period(data))+(i===3?'':'<div class="qd-legend">'+legend+'</div>')+content+'<footer class="qd-footer"><span>'+esc(data.source.filename)+'<br>Generated '+esc(new Date(data.generated_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'}))+' (Brisbane)</span><span>Page '+(i+1)+' of '+titles.length+'</span></footer></article>';
   }).join('');
   el('report').hidden=false;el('print').disabled=false;

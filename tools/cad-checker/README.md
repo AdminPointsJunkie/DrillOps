@@ -1,0 +1,42 @@
+# DrillOps CAD QAQC
+
+Portable Windows checker for **Ironbark collar coordinates and gas-result drawings**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
+
+## Run and sync
+
+1. Set the source folder to `H:\7. Tech Services`, or browse to the equivalent company-network folder. The checker falls back to `\\IB-FILE-01\Ironbark_No1\7. Tech Services` when the default mapped drive is unavailable.
+2. Select the installed AutoCAD Core Console (`accoreconsole.exe`). AutoCAD LT 2026 is supported by the tested workflow. A working licensed AutoCAD installation is required; Autodesk software is not included.
+3. Select the output folder and click **Run & sync**. The checker makes verified local copies, exports the two drawings, compares collars and gas values, and verifies the resulting Excel workbook.
+4. DrillOps opens in your browser. Sign in and select the intended company there. The Data Import page receives the completed audit through a temporary local connection. Credentials remain in your browser. Keep the checker open until the sync outcome appears.
+
+Your browser may ask to allow the DrillOps site to connect to the local checker. This is browser local-network access, not a ChatGPT extension or file-upload dependency. If syncing is unavailable, the complete evidence remains in the output folder for manual import in DrillOps.
+
+## Files and results
+
+The scope uses these five source files relative to the source folder:
+
+- `12. Exploration/IB Master Borehole Spreadsheet.xlsx`
+- `12. Exploration/2. Survey Request/IB- Survey Requests.xlsx`
+- `12. Exploration/Ironbark Gas Compliance Register.xlsx`
+- `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6006 Ironbark No1 Borehole Base Map.dwg`
+- `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6007 Ironbark No1 Gas Compliance Results.dwg`
+
+Completed runs are retained in `%LOCALAPPDATA%\DrillOps\CAD QAQC\runs\<run_id>`. A complete extra copy goes into your chosen output folder. The run contains the Excel report, detailed audit JSON, verification JSON, source-copy metadata and a SHA-256 manifest. Exact source/copy/DXF paths and engine hashes are retained. Original files are rehashed at completion and again before browser sync; changed sources require a fresh run.
+
+The findings and workbook distinguish **exceptions**, **review** and **passed**. A medium-severity matching concern is review, even if the original audit engine labels the raw JSON row PASS. The workbook Exceptions sheets include FAIL and REVIEW rows; the All sheets retain full evidence. This edition does not run the separate borehole-tail audit engine.
+
+Only saved source-file content is checked. AutoCAD may resolve absolute Xrefs from their original network locations; the checker does not modify those references or source drawings. Numeric comparisons parse the separate local base-map and gas DXFs and do not use Xref INSERT geometry. Relative references benefit from preserved original filenames in one local source-copies folder.
+
+## Portable runtime and privacy
+
+The first launch extracts the supplied `runtime-win-x64.zip` beside the EXE. Keep this archive and all `engine`/JavaScript files with the EXE. Windows .NET Framework 4.8 and a writable extraction folder are required. There is no installer, service or scheduled task. The build is not code-signed.
+
+The bridge listens only on `127.0.0.1` at a random port. Each native session has a random 256-bit key; only the two exact DrillOps website origins are allowed. The key is carried in the browser URL fragment and held in memory. Settings contain paths only. The bridge exposes four fixed routes, accepts no file paths or commands over HTTP, and expires after 15 minutes of inactivity or eight hours total. Closing the native checker stops only its owned bridge and audit processes.
+
+## Build and verification
+
+Run `build-gui.ps1` with the existing Windows PowerShell/.NET Framework compiler. It builds the x64 executable without installing packages. Run `runtime\node.exe --test tests\runner.test.mjs tests\bridge.test.mjs` for orchestration, checksum, timeout, source-mutation and bridge-access tests. Tests use temporary fixtures and no real AutoCAD session.
+
+For an unattended local run, `runtime\node.exe run-cli.mjs --config settings.json` accepts a JSON object with `sourceRoot`, `outputRoot` and `autoCadPath`. The CLI creates the same verified evidence bundle; it does not sign into DrillOps or upload results.
+
+Node.js and ExcelJS redistribution notices are in the runtime archive and extracted runtime folder. The checker bundles no Autodesk binary and grants no Autodesk licence.

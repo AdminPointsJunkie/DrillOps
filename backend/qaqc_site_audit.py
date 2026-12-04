@@ -5,6 +5,7 @@ from qaqc_dashboard import Report, day, flag, evidence, key, library_report, cam
 from project_sites import normalise_site_id, is_ironbark_site_id, source_site
 from qaqc_trackers import build_trackers
 from borehole_categories import hole_category
+from cad_audit import cad_metrics, select_latest_cad_records
 
 
 def hole_key(value):
@@ -31,6 +32,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
     headers, records, registers = list(headers), list(records), list(registers)
+    registers=[r for r in registers if r.get('kind')!='cad_audit']+select_latest_cad_records(registers)
     removed={hole_key(e['borehole']) for e in collar_cells if e['column_name']=='__removed__' and e['value'] is True}
     headers=[h for h in headers if hole_key(h['borehole']) not in removed]
     def token(value):
@@ -226,6 +228,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     result=out.finish(source)
     trackers=build_trackers(headers,records,registers,collar_cells)
     result['metrics']+=trackers.pop('metrics')
+    result['metrics']+=cad_metrics(registers)
     result['trackers']=trackers
     result['category']=category
     result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,

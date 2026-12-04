@@ -23,18 +23,19 @@ from borehole_grid import CellEdit, save_cell, converted
 from audit import record_audit_event
 from qaqc_trackers import TRACKER_FIELDS, STATUS_FIELDS, tracker_value
 from borehole_categories import CATEGORIES, hole_category
+from cad_audit import CAD_COLUMNS, cad_collar_fields, refresh_visible_cad
 
 COLUMNS = ['Borehole', 'Hole category', 'Site', 'Campaign', 'Status', 'Easting', 'Northing',
            'Elevation (m)', 'Datum', 'Zone', 'Height datum', 'Depth (m)',
            'Planned depth (m)', 'Start date', 'Completion date', 'Site ID',
-           'Type', 'Purpose', *TRACKER_FIELDS, '1Point versions', 'Sources', 'Checks']
+           'Type', 'Purpose', *TRACKER_FIELDS, *CAD_COLUMNS, '1Point versions', 'Sources', 'Checks']
 NUMERIC = {'Easting', 'Northing', 'Elevation (m)', 'Depth (m)', 'Planned depth (m)', 'Zone'}
 DATES = {'Start date', 'Completion date'}
 HEADER_FIELDS = {'Easting':'Easting', 'Northing':'Northing', 'Elevation (m)':'Elevation',
                  'Datum':'GeodeticDatum', 'Zone':'UtmZone', 'Height datum':'HeightDatum',
                  'Depth (m)':'TotalDepth', 'Start date':'StartDate', 'Completion date':'CompleteDate',
                  'Site ID':'SiteId', 'Type':'BoreholeType', 'Purpose':'BoreholePurpose1'}
-READONLY = {'Borehole','Site','Campaign','Status','1Point versions','Sources','Checks','Project','Borehole Version','__removed__'}
+READONLY = {'Borehole','Site','Campaign','Status','1Point versions','Sources','Checks','Project','Borehole Version','__removed__',*CAD_COLUMNS}
 
 
 class CollarEdit(BaseModel):
@@ -119,8 +120,14 @@ def assemble_collars(headers, plans, registers, activities):
              'Elevation (m)':number(b.get('rl')), 'Planned depth (m)':number(b.get('eoh_depth')),
              'Site ID':b.get('site_id'), 'Type':b.get('bh_type'), 'Purpose':b.get('purpose'),
              'Status':b.get('status')}, 40, dict(id=b['id'], contractor=b.get('contractor','')))
+    for cad in cad_collar_fields(registers):
+        r=cad['row']
+        add('CAD audit',{**r,'campaign_id':'','campaign_name':''},cad['hole_id'],cad['site'],cad['fields'],20,
+            dict(id=r.get('id'),filename=r.get('filename',''),records=cad['records']))
     for r in registers:
         f = r.get('fields') or {}
+        if r.get('kind')=='cad_audit':
+            continue
         values = {'Easting':first(f,'Easting'), 'Northing':first(f,'Northing'),
                   'Elevation (m)':first(f,'Surface RL','RL'),
                   'Depth (m)':first(f,'Total Depth','TD'), 'Start date':first(f,'Hitch/Spud'),
@@ -275,8 +282,8 @@ def read_collars(cur, workspace_id):
         JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
         JOIN project_register_imports i ON i.id=r.import_id AND i.workspace_id=r.workspace_id
         LEFT JOIN business_campaigns c ON c.id=r.campaign_id AND c.workspace_id=r.workspace_id
-        WHERE r.workspace_id=%s AND r.active AND r.kind='boreholes'""", (workspace_id,))
-    registers = cur.fetchall()
+        WHERE r.workspace_id=%s AND r.active AND r.kind IN ('boreholes','cad_audit')""", (workspace_id,))
+    registers = refresh_visible_cad(cur,cur.fetchall(),workspace_id)
     cur.execute("""SELECT a.id,a.hole_num,a.project,a.site_name,a.business_project_id,a.campaign_id,c.name campaign_name,
         a.date,a.code,a.notes,a.total_metres,a.metres_to,a.total_time,a.contractor,a.source_file
         FROM activities a LEFT JOIN business_campaigns c ON c.id=a.campaign_id AND c.workspace_id=a.workspace_id

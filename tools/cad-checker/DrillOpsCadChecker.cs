@@ -1,0 +1,545 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+[assembly: System.Reflection.AssemblyTitle("DrillOps CAD QAQC")]
+[assembly: System.Reflection.AssemblyDescription("Ironbark collar and gas CAD checks")]
+[assembly: System.Reflection.AssemblyCompany("DrillOps")]
+[assembly: System.Reflection.AssemblyProduct("DrillOps CAD QAQC")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new CheckerForm());
+    }
+}
+
+internal sealed class CheckerForm : Form
+{
+    internal static readonly Color Green = Color.FromArgb(49, 93, 73);
+    internal static readonly Color Ink = Color.FromArgb(38, 53, 45);
+    internal static readonly Color Muted = Color.FromArgb(99, 115, 106);
+    internal static readonly Color Paper = Color.FromArgb(247, 248, 247);
+    internal static readonly Color Line = Color.FromArgb(223, 229, 224);
+    private readonly string appRoot = AppDomain.CurrentDomain.BaseDirectory;
+    private readonly string settingsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DrillOps", "CAD QAQC");
+    private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
+    private readonly TextBox sourceBox = new TextBox(), outputBox = new TextBox(), cadBox = new TextBox();
+    private readonly Button runButton = new Button(), reportButton = new Button(), browserButton = new Button();
+    private readonly CheckBox syncCheck = new CheckBox();
+    private readonly Label statusLabel = new Label(), syncLabel = new Label(), countLabel = new Label(), historyLabel = new Label();
+    private readonly ProgressBar progress = new ProgressBar();
+    private readonly DataGridView findings = new DataGridView();
+    private readonly ListBox history = new ListBox();
+    private readonly MetricCard collar = new MetricCard("Collar checks"), gas = new MetricCard("Gas checks");
+    private readonly System.Windows.Forms.Timer pollTimer = new System.Windows.Forms.Timer();
+    private readonly List<Control> pathControls = new List<Control>();
+    private Process bridge;
+    private OwnedProcessJob bridgeJob;
+    private HttpClient client;
+    private Task stdoutDrain;
+    private string bridgeConfig = "", sessionKey = "", currentReport = "", lastRenderedRun = "", lastHistory = "", currentState = "idle";
+    private int port;
+    private bool busy, polling, closing;
+
+    public CheckerForm()
+    {
+        Text = "DrillOps | CAD QAQC";
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1180, 860);
+        MinimumSize = new Size(1000, 740);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = new Font("Segoe UI", 9F);
+        BackColor = Paper;
+        ForeColor = Ink;
+        BuildLayout();
+        LoadSettings();
+        pollTimer.Interval = 1000;
+        pollTimer.Tick += async delegate { await PollAsync(); };
+        runButton.Click += async delegate { await RunAsync(); };
+        reportButton.Click += delegate { OpenReport(); };
+        browserButton.Click += delegate { OpenDrillOps(client != null); };
+        history.SelectedIndexChanged += delegate { ShowSelectedHistory(); };
+        FormClosing += ClosingForm;
+        Shown += async delegate { await ConnectAsync(); };
+    }
+
+    private Label LabelFor(string text, float size, bool bold)
+    {
+        return new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular), ForeColor = Ink, Margin = new Padding(0) };
+    }
+
+    private void StyleButton(Button button, string caption, bool primary)
+    {
+        button.Text = caption; button.UseMnemonic = false; button.AutoSize = true; button.Height = 34; button.Padding = new Padding(13, 4, 13, 4);
+        button.FlatStyle = FlatStyle.Flat; button.FlatAppearance.BorderColor = primary ? Green : Line;
+        button.BackColor = primary ? Green : Color.White; button.ForeColor = primary ? Color.White : Ink;
+        button.Font = new Font("Segoe UI", 9F, FontStyle.Bold); button.Cursor = Cursors.Hand;
+        button.Margin = new Padding(0, 0, 8, 0); button.UseVisualStyleBackColor = false;
+    }
+
+    private void BuildLayout()
+    {
+        var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(22, 16, 22, 10) };
+        outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (float height in new float[] { 72, 127, 47, 57, 130 }) outer.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
+        outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        Controls.Add(outer);
+
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36)); header.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        header.Controls.Add(LabelFor("DrillOps  /  CAD QAQC", 21F, true), 0, 0);
+        var subtitle = LabelFor("Ironbark collar and gas CAD checks", 10F, false); subtitle.ForeColor = Muted;
+        header.Controls.Add(subtitle, 0, 1);
+        var badge = LabelFor("DATA  •  LOCAL CHECKER", 9F, true); badge.ForeColor = Green; badge.Anchor = AnchorStyles.Right; header.Controls.Add(badge, 1, 0);
+        outer.Controls.Add(header, 0, 0);
+
+        var paths = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, Margin = new Padding(0, 0, 0, 12) };
+        paths.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116)); paths.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); paths.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
+        AddPathRow(paths, 0, "Source folder", sourceBox, false);
+        AddPathRow(paths, 1, "Save reports to", outputBox, false);
+        AddPathRow(paths, 2, "AutoCAD console", cadBox, true);
+        outer.Controls.Add(paths, 0, 1);
+
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = false };
+        StyleButton(runButton, "Run & sync", true); StyleButton(reportButton, "Open report", false); reportButton.Enabled = false;
+        StyleButton(browserButton, "Open DrillOps", false);
+        syncCheck.Text = "Sync results to DrillOps"; syncCheck.Checked = true; syncCheck.AutoSize = true; syncCheck.Margin = new Padding(8, 9, 0, 0);
+        syncCheck.CheckedChanged += delegate { runButton.Text = syncCheck.Checked ? "Run & sync" : "Run checks"; };
+        actions.Controls.AddRange(new Control[] { runButton, reportButton, browserButton, syncCheck }); outer.Controls.Add(actions, 0, 2);
+
+        var progressArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 1, 0, 10) };
+        progressArea.RowStyles.Add(new RowStyle(SizeType.Absolute, 25)); progressArea.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
+        statusLabel.Text = "Ready to check the latest drawings and registers."; statusLabel.AutoEllipsis = true; statusLabel.Dock = DockStyle.Fill;
+        progress.Dock = DockStyle.Fill; progress.Minimum = 0; progress.Maximum = 100; progress.Margin = new Padding(0);
+        progressArea.Controls.Add(statusLabel, 0, 0); progressArea.Controls.Add(progress, 0, 1); outer.Controls.Add(progressArea, 0, 3);
+
+        var metrics = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 12) };
+        metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        collar.Dock = DockStyle.Fill; collar.Margin = new Padding(0, 0, 7, 0); gas.Dock = DockStyle.Fill; gas.Margin = new Padding(7, 0, 0, 0);
+        metrics.Controls.Add(collar, 0, 0); metrics.Controls.Add(gas, 1, 0); outer.Controls.Add(metrics, 0, 4);
+
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0) };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 29)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        countLabel.Text = "Findings"; countLabel.Font = new Font(Font, FontStyle.Bold); countLabel.Dock = DockStyle.Fill;
+        historyLabel.Text = "Recent runs"; historyLabel.Font = new Font(Font, FontStyle.Bold); historyLabel.Dock = DockStyle.Fill; historyLabel.Margin = new Padding(14, 0, 0, 0);
+        body.Controls.Add(countLabel, 0, 0); body.Controls.Add(historyLabel, 1, 0);
+        findings.Dock = DockStyle.Fill; findings.ReadOnly = true; findings.AllowUserToAddRows = false; findings.AllowUserToDeleteRows = false; findings.AllowUserToResizeRows = false;
+        findings.RowHeadersVisible = false; findings.BackgroundColor = Color.White; findings.BorderStyle = BorderStyle.None; findings.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        findings.GridColor = Line; findings.SelectionMode = DataGridViewSelectionMode.FullRowSelect; findings.MultiSelect = false; findings.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        findings.EnableHeadersVisualStyles = false; findings.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(237, 243, 238); findings.ColumnHeadersDefaultCellStyle.ForeColor = Green;
+        findings.ColumnHeadersDefaultCellStyle.Font = new Font(Font, FontStyle.Bold); findings.ColumnHeadersHeight = 31; findings.RowTemplate.Height = 27;
+        findings.DefaultCellStyle.SelectionBackColor = Color.FromArgb(225, 236, 228); findings.DefaultCellStyle.SelectionForeColor = Ink;
+        findings.DefaultCellStyle.Padding = new Padding(5, 0, 3, 0); findings.DefaultCellStyle.ForeColor = Ink;
+        findings.Columns.Add("hole", "Borehole"); findings.Columns.Add("check", "Check"); findings.Columns.Add("status", "Result"); findings.Columns.Add("detail", "Finding");
+        findings.Columns[0].FillWeight = 18; findings.Columns[1].FillWeight = 15; findings.Columns[2].FillWeight = 14; findings.Columns[3].FillWeight = 53;
+        findings.Columns[3].DefaultCellStyle.WrapMode = DataGridViewTriState.False;
+        findings.CellToolTipTextNeeded += delegate(object sender, DataGridViewCellToolTipTextNeededEventArgs e) { if (e.RowIndex >= 0 && e.ColumnIndex >= 0) e.ToolTipText = Convert.ToString(findings.Rows[e.RowIndex].Cells[e.ColumnIndex].Value); };
+        findings.Margin = new Padding(0); body.Controls.Add(findings, 0, 1);
+        history.Dock = DockStyle.Fill; history.BorderStyle = BorderStyle.FixedSingle; history.BackColor = Color.White; history.ForeColor = Ink; history.ItemHeight = 25; history.IntegralHeight = false;
+        history.Margin = new Padding(14, 0, 0, 0); body.Controls.Add(history, 1, 1); outer.Controls.Add(body, 0, 5);
+        syncLabel.Text = "Sync uses your signed-in DrillOps browser."; syncLabel.ForeColor = Muted; syncLabel.Dock = DockStyle.Fill; syncLabel.Padding = new Padding(0, 8, 0, 0); syncLabel.AutoEllipsis = true; outer.Controls.Add(syncLabel, 0, 6);
+        var footer = LabelFor("Source files remain unchanged  ·  Borehole-tail checks are not included", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 7);
+    }
+
+    private void AddPathRow(TableLayoutPanel panel, int row, string label, TextBox field, bool file)
+    {
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
+        var caption = LabelFor(label, 9F, false); caption.Anchor = AnchorStyles.Left; panel.Controls.Add(caption, 0, row);
+        field.Dock = DockStyle.Fill; field.Margin = new Padding(0, 5, 9, 4); field.BorderStyle = BorderStyle.FixedSingle; panel.Controls.Add(field, 1, row);
+        var browse = new Button(); StyleButton(browse, "Browse…", false); browse.Padding = new Padding(5, 0, 5, 0); browse.Dock = DockStyle.Fill; browse.Margin = new Padding(0, 2, 0, 4);
+        browse.Click += delegate
+        {
+            if (file) { using (var dialog = new OpenFileDialog { Title = "Select AutoCAD Core Console", Filter = "AutoCAD Core Console (accoreconsole.exe)|accoreconsole.exe", FileName = field.Text, CheckFileExists = true }) { if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.FileName; } }
+            else { using (var dialog = new FolderBrowserDialog { Description = label, SelectedPath = Directory.Exists(field.Text) ? field.Text : "", ShowNewFolderButton = row == 1 }) { if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath; } }
+        };
+        panel.Controls.Add(browse, 2, row); pathControls.Add(field); pathControls.Add(browse);
+    }
+
+    private void LoadSettings()
+    {
+        sourceBox.Text = Directory.Exists(@"H:\7. Tech Services") ? @"H:\7. Tech Services" : @"\\IB-FILE-01\Ironbark_No1\7. Tech Services";
+        outputBox.Text = Path.Combine(settingsRoot, "exports");
+        cadBox.Text = FindAutoCad();
+        try
+        {
+            string file = Path.Combine(settingsRoot, "settings.json");
+            if (!File.Exists(file)) return;
+            var saved = Parse(File.ReadAllText(file));
+            if (TextOf(saved, "sourceRoot") != "") sourceBox.Text = TextOf(saved, "sourceRoot");
+            if (TextOf(saved, "outputRoot") != "") outputBox.Text = TextOf(saved, "outputRoot");
+            if (TextOf(saved, "autoCadPath") != "") cadBox.Text = TextOf(saved, "autoCadPath");
+        }
+        catch { statusLabel.Text = "Saved paths could not be read. Select the folders for this computer."; }
+    }
+
+    private static string FindAutoCad()
+    {
+        string preferred = @"C:\Program Files\Autodesk\AutoCAD LT 2026\accoreconsole.exe";
+        if (File.Exists(preferred)) return preferred;
+        try
+        {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Autodesk");
+            string[] dirs = Directory.GetDirectories(root, "AutoCAD*"); Array.Sort(dirs, StringComparer.OrdinalIgnoreCase); Array.Reverse(dirs);
+            foreach (string dir in dirs) { string candidate = Path.Combine(dir, "accoreconsole.exe"); if (File.Exists(candidate)) return candidate; }
+        }
+        catch { }
+        return preferred;
+    }
+
+    private string ConfigJson()
+    {
+        return json.Serialize(new Dictionary<string, object> { { "sourceRoot", sourceBox.Text.Trim() }, { "outputRoot", outputBox.Text.Trim() }, { "autoCadPath", cadBox.Text.Trim() } });
+    }
+
+    private void SaveSettings(string config)
+    {
+        Directory.CreateDirectory(settingsRoot);
+        File.WriteAllText(Path.Combine(settingsRoot, "settings.json"), config, new UTF8Encoding(false));
+    }
+
+    private async Task ConnectAsync()
+    {
+        if (busy || closing) return;
+        busy = true; runButton.Enabled = false;
+        try { await EnsureBridgeAsync(); await PollAsync(); }
+        catch (Exception error) { ShowError("Checker could not connect", error); }
+        finally { busy = false; if (!closing) runButton.Enabled = currentState != "running"; }
+    }
+
+    private async Task RunAsync()
+    {
+        if (busy || currentState == "running" || closing) return;
+        busy = true; runButton.Enabled = false;
+        foreach (Control control in pathControls) control.Enabled = false;
+        try
+        {
+            string source = sourceBox.Text.Trim(), output = outputBox.Text.Trim(), acad = cadBox.Text.Trim();
+            bool sourceAvailable = await Task.Run(() => Directory.Exists(source));
+            if (!sourceAvailable && String.Equals(source.TrimEnd('\\', '/'), @"H:\7. Tech Services", StringComparison.OrdinalIgnoreCase))
+            {
+                const string sharedSource = @"\\IB-FILE-01\Ironbark_No1\7. Tech Services";
+                sourceAvailable = await Task.Run(() => Directory.Exists(sharedSource));
+                if (sourceAvailable) { source = sharedSource; sourceBox.Text = sharedSource; }
+            }
+            if (!sourceAvailable) throw new IOException("The source folder is unavailable. Connect the network drive or select its shared folder.");
+            if (String.IsNullOrWhiteSpace(output) || !Path.IsPathRooted(output)) throw new IOException("Select a full folder path for reports.");
+            if (!File.Exists(acad) || !String.Equals(Path.GetFileName(acad), "accoreconsole.exe", StringComparison.OrdinalIgnoreCase)) throw new IOException("Select accoreconsole.exe from your installed AutoCAD folder.");
+            await Task.Run(() => Directory.CreateDirectory(output));
+            await EnsureBridgeAsync();
+            using (var response = await client.PostAsync("/run", new StringContent("{}", Encoding.UTF8, "application/json")))
+            {
+                if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
+            }
+            currentState = "running"; lastRenderedRun = ""; currentReport = ""; reportButton.Enabled = false;
+            collar.SetCounts(new Dictionary<string, object>()); gas.SetCounts(new Dictionary<string, object>());
+            findings.Rows.Clear(); countLabel.Text = "Findings · checking…"; history.Enabled = false;
+            syncLabel.Text = syncCheck.Checked ? "Waiting for DrillOps to import this run…" : "Local run. Open DrillOps when you are ready to sync.";
+            if (syncCheck.Checked) OpenDrillOps(true);
+            await PollAsync();
+        }
+        catch (Exception error) { ShowError("Checks could not start", error); }
+        finally
+        {
+            busy = false;
+            if (!closing) { runButton.Enabled = currentState != "running"; foreach (Control control in pathControls) control.Enabled = currentState != "running"; }
+        }
+    }
+
+    private async Task EnsureBridgeAsync()
+    {
+        string config = ConfigJson();
+        if (bridge != null && !bridge.HasExited && client != null && config == bridgeConfig) { pollTimer.Start(); return; }
+        StopBridge();
+        SaveSettings(config);
+        statusLabel.Text = "Starting the local checker…";
+        await Task.Run((Action)EnsureRuntime);
+        string script = Path.Combine(appRoot, "bridge.mjs");
+        if (!File.Exists(script)) throw new FileNotFoundException("The checker files are incomplete. Extract the complete portable ZIP before opening the EXE.");
+        var info = new ProcessStartInfo(Path.Combine(appRoot, "runtime", "node.exe"), Quote(script) + " --config " + Quote(Path.Combine(settingsRoot, "settings.json")))
+        {
+            WorkingDirectory = appRoot, UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        bridge = new Process { StartInfo = info };
+        // Drain stderr without recording session secrets or opening a console window.
+        bridge.ErrorDataReceived += delegate { };
+        if (!bridge.Start()) throw new IOException("The local checker process could not start.");
+        bridgeJob = new OwnedProcessJob(bridge);
+        bridge.BeginErrorReadLine();
+        Task<string> firstLine = bridge.StandardOutput.ReadLineAsync();
+        if (await Task.WhenAny(firstLine, Task.Delay(20000)) != firstLine) { StopBridge(); throw new IOException("The local checker did not respond. Check that the portable package is complete."); }
+        string line = await firstLine;
+        var hello = Parse(line ?? "{}");
+        port = NumberOf(hello, "port"); sessionKey = TextOf(hello, "key");
+        if (port < 1024 || port > 65535 || sessionKey.Length < 32) { StopBridge(); throw new IOException("The local checker returned an invalid connection."); }
+        // Remaining output is drained without logging it.
+        var stdout = bridge.StandardOutput; stdoutDrain = Task.Run(async delegate { try { while (await stdout.ReadLineAsync() != null) { } } catch { } });
+        client = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri("http://127.0.0.1:" + port), Timeout = TimeSpan.FromSeconds(10) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", sessionKey);
+        bridgeConfig = config; pollTimer.Start();
+    }
+
+    private void EnsureRuntime()
+    {
+        string node = Path.Combine(appRoot, "runtime", "node.exe"), excel = Path.Combine(appRoot, "runtime", "exceljs.cjs");
+        if (File.Exists(node) && File.Exists(excel)) return;
+        string archive = Path.Combine(appRoot, "runtime-win-x64.zip");
+        if (!File.Exists(archive)) throw new IOException("The portable runtime is missing. Extract all files from the DrillOps CAD QAQC ZIP.");
+        string root = Path.GetFullPath(appRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        using (var zip = ZipFile.OpenRead(archive))
+        {
+            // Validate the complete archive before writing any entry.
+            foreach (var entry in zip.Entries)
+            {
+                string name = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                string destination = Path.GetFullPath(Path.Combine(root, name));
+                if (Path.IsPathRooted(name) || !name.StartsWith("runtime" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !destination.StartsWith(root + "runtime" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new IOException("The runtime archive contains an invalid file path.");
+                if (name.IndexOf(':') >= 0 || entry.Length > 200L * 1024 * 1024) throw new IOException("The runtime archive is invalid.");
+            }
+            foreach (var entry in zip.Entries)
+            {
+                string destination = Path.GetFullPath(Path.Combine(root, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
+                if (entry.FullName.EndsWith("/")) { Directory.CreateDirectory(destination); continue; }
+                string parent = Path.GetDirectoryName(destination);
+                for (string ancestor = parent; ancestor != null && ancestor.StartsWith(root, StringComparison.OrdinalIgnoreCase); ancestor = Path.GetDirectoryName(ancestor))
+                    if (Directory.Exists(ancestor) && (File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) != 0) throw new IOException("Runtime extraction cannot use a redirected folder.");
+                Directory.CreateDirectory(parent);
+                if (File.Exists(destination) && (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0) throw new IOException("Runtime extraction cannot replace a redirected file.");
+                entry.ExtractToFile(destination, true);
+            }
+        }
+        if (!File.Exists(node) || !File.Exists(excel)) throw new IOException("The portable runtime is incomplete.");
+    }
+
+    private async Task PollAsync()
+    {
+        if (polling || closing || client == null) return;
+        polling = true;
+        try
+        {
+            using (var response = await client.GetAsync("/status"))
+            {
+                if ((int)response.StatusCode == 410) { StopBridge(); throw new IOException("This local session expired. Run again to reconnect."); }
+                if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
+                var status = Parse(await response.Content.ReadAsStringAsync());
+                if (!closing) RenderStatus(status);
+            }
+        }
+        catch (Exception error)
+        {
+            if (!closing) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = true; }
+        }
+        finally { polling = false; }
+    }
+
+    private void RenderStatus(Dictionary<string, object> status)
+    {
+        currentState = TextOf(status, "state");
+        string message = TextOf(status, "message"); statusLabel.Text = message == "" ? "Ready to check the latest drawings and registers." : message;
+        int percent = Math.Max(0, Math.Min(100, NumberOf(status, "progress"))); progress.Value = percent;
+        bool running = currentState == "running";
+        history.Enabled = !running;
+        runButton.Enabled = !running && !busy; foreach (Control control in pathControls) control.Enabled = !running && !busy;
+        syncCheck.Enabled = !running;
+        var summary = ObjectOf(status, "summary");
+        string runId = TextOf(status, "run_id");
+        if (summary.Count > 0 && !running && (runId != lastRenderedRun || lastRenderedRun == "")) { RenderSummary(summary); lastRenderedRun = runId; }
+        var sync = ObjectOf(status, "sync");
+        if (TextOf(sync, "message") != "") syncLabel.Text = TextOf(sync, "message");
+        else if (currentState == "complete" && syncCheck.Checked) syncLabel.Text = "Checks complete. Keep DrillOps open to finish importing the results.";
+        else if (currentState == "complete") syncLabel.Text = "Checks complete. The local report is ready.";
+        else if (currentState == "failed") syncLabel.Text = "This run has not been synced.";
+        object rawHistory;
+        if (status.TryGetValue("history", out rawHistory))
+        {
+            string marker = json.Serialize(rawHistory);
+            if (marker != lastHistory)
+            {
+                lastHistory = marker; history.Items.Clear();
+                foreach (var item in AsObjects(rawHistory)) history.Items.Add(new RunItem(item));
+                historyLabel.Text = "Recent runs (" + history.Items.Count + ")";
+            }
+        }
+    }
+
+    private void RenderSummary(Dictionary<string, object> summary)
+    {
+        collar.SetCounts(ObjectOf(summary, "collar")); gas.SetCounts(ObjectOf(summary, "gas"));
+        currentReport = TextOf(summary, "report_path"); reportButton.Enabled = currentReport != "" && File.Exists(currentReport);
+        findings.Rows.Clear(); object rows;
+        if (summary.TryGetValue("findings", out rows))
+        {
+            foreach (var row in AsObjects(rows))
+            {
+                int index = findings.Rows.Add(TextOf(row, "hole"), TextOf(row, "check"), TextOf(row, "status"), TextOf(row, "detail"));
+                string result = TextOf(row, "status").ToLowerInvariant();
+                findings.Rows[index].Cells[2].Style.ForeColor = result.Contains("pass") ? Green : result.Contains("review") ? Color.FromArgb(139, 105, 42) : Color.FromArgb(162, 69, 51);
+            }
+        }
+        countLabel.Text = "Findings (" + findings.Rows.Count + ")";
+    }
+
+    private void ShowSelectedHistory()
+    {
+        var item = history.SelectedItem as RunItem;
+        if (item == null || currentState == "running") return;
+        var summary = ObjectOf(item.Data, "summary");
+        if (summary.Count > 0) RenderSummary(summary);
+        string report = TextOf(item.Data, "report_path"); if (report != "") currentReport = report;
+        reportButton.Enabled = currentReport != "" && File.Exists(currentReport);
+        countLabel.Text = "Findings · " + item.ToString();
+    }
+
+    private void OpenReport()
+    {
+        try { if (File.Exists(currentReport)) Process.Start(new ProcessStartInfo(currentReport) { UseShellExecute = true }); else throw new IOException("The report is no longer in its saved folder."); }
+        catch (Exception error) { ShowError("Report could not open", error); }
+    }
+
+    private void OpenDrillOps(bool handoff)
+    {
+        string address = "https://www.drillops.com.au/data.html?view=data-imports";
+        if (handoff && port > 0 && sessionKey != "") address += "#cad-runner=" + port + "&cad-key=" + Uri.EscapeDataString(sessionKey);
+        try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
+        catch { syncLabel.Text = "The browser could not open. Open DrillOps, then use Open DrillOps here to connect this run."; }
+    }
+
+    private void ShowError(string title, Exception error)
+    {
+        statusLabel.Text = error.Message; progress.Value = 0;
+        MessageBox.Show(this, error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void ClosingForm(object sender, FormClosingEventArgs args)
+    {
+        if (currentState == "running" && MessageBox.Show(this, "A check is still running. Closing will stop this run. Close the checker?", "Stop current check?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { args.Cancel = true; return; }
+        closing = true; pollTimer.Stop();
+        try { SaveSettings(ConfigJson()); } catch { }
+        StopBridge();
+    }
+
+    private void StopBridge()
+    {
+        pollTimer.Stop();
+        if (client != null) { client.Dispose(); client = null; }
+        if (bridgeJob != null) { bridgeJob.Dispose(); bridgeJob = null; }
+        if (bridge != null) { try { if (!bridge.HasExited) bridge.Kill(); } catch { } bridge.Dispose(); bridge = null; }
+        sessionKey = ""; port = 0; bridgeConfig = "";
+    }
+
+    private async Task<string> ResponseError(HttpResponseMessage response)
+    {
+        try { var body = Parse(await response.Content.ReadAsStringAsync()); string error = TextOf(body, "error"); if (error != "") return error; }
+        catch { }
+        return "The local checker returned HTTP " + (int)response.StatusCode + ". Reconnect and try again.";
+    }
+
+    private Dictionary<string, object> Parse(string input) { return json.DeserializeObject(input) as Dictionary<string, object> ?? new Dictionary<string, object>(); }
+    internal static Dictionary<string, object> ObjectOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) ? value as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>(); }
+    internal static string TextOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : ""; }
+    internal static int NumberOf(Dictionary<string, object> obj, string key) { double number; return Double.TryParse(TextOf(obj, key), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out number) ? (int)number : 0; }
+    private static IEnumerable<Dictionary<string, object>> AsObjects(object raw)
+    {
+        var items = raw as IEnumerable; if (items == null || raw is string) yield break;
+        foreach (object item in items) { var obj = item as Dictionary<string, object>; if (obj != null) yield return obj; }
+    }
+    private static string Quote(string text)
+    {
+        var result = new StringBuilder("\""); int slashes = 0;
+        foreach (char c in text) { if (c == '\\') { slashes++; continue; } if (c == '"') { result.Append('\\', slashes * 2 + 1); result.Append(c); } else { result.Append('\\', slashes); result.Append(c); } slashes = 0; }
+        result.Append('\\', slashes * 2); return result.Append('"').ToString();
+    }
+}
+
+internal sealed class RunItem
+{
+    public readonly Dictionary<string, object> Data;
+    public RunItem(Dictionary<string, object> data) { Data = data; }
+    public override string ToString()
+    {
+        DateTime date; string value = CheckerForm.TextOf(Data, "generated_at");
+        return DateTime.TryParse(value, out date) ? date.ToLocalTime().ToString("dd MMM yyyy  HH:mm") : CheckerForm.TextOf(Data, "run_id");
+    }
+}
+
+internal sealed class MetricCard : Control
+{
+    private readonly string caption;
+    private int total, passed, exceptions, review;
+    public MetricCard(string title) { caption = title; DoubleBuffered = true; BackColor = Color.White; }
+    public void SetCounts(Dictionary<string, object> counts) { total = CheckerForm.NumberOf(counts, "total"); passed = CheckerForm.NumberOf(counts, "passed"); exceptions = CheckerForm.NumberOf(counts, "exceptions"); review = CheckerForm.NumberOf(counts, "review"); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e); var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var border = new Pen(CheckerForm.Line)) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+        float scale = DeviceDpiFactor(); float diameter = Math.Min(84 * scale, Height - 26 * scale); float left = 17 * scale, top = (Height - diameter) / 2;
+        var arc = new RectangleF(left, top, diameter, diameter);
+        using (var pen = new Pen(CheckerForm.Line, 9 * scale)) g.DrawEllipse(pen, arc);
+        if (total > 0)
+        {
+            float start = -90;
+            int[] numbers = { passed, exceptions, review }; Color[] colours = { CheckerForm.Green, Color.FromArgb(183, 94, 69), Color.FromArgb(191, 155, 81) };
+            for (int i = 0; i < numbers.Length; i++) { float sweep = Math.Min(360, numbers[i] * 360F / total); if (sweep > 0) using (var pen = new Pen(colours[i], 9 * scale)) g.DrawArc(pen, arc, start, sweep); start += sweep; }
+        }
+        using (var numberFont = new Font("Segoe UI", 18F, FontStyle.Bold)) using (var smallFont = new Font("Segoe UI", 8F)) using (var titleFont = new Font("Segoe UI", 11F, FontStyle.Bold)) using (var textFont = new Font("Segoe UI", 9F)) using (var ink = new SolidBrush(CheckerForm.Ink)) using (var muted = new SolidBrush(CheckerForm.Muted))
+        {
+            var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(total == 0 ? "—" : Math.Round(passed * 100.0 / total).ToString() + "%", numberFont, ink, new RectangleF(left, top + diameter * .19F, diameter, diameter * .48F), centre);
+            g.DrawString("passed", smallFont, muted, new RectangleF(left, top + diameter * .57F, diameter, diameter * .23F), centre);
+            float x = left + diameter + 24 * scale, y = 17 * scale;
+            g.DrawString(caption, titleFont, ink, x, y);
+            g.DrawString(total.ToString("N0") + " checks", textFont, muted, x, y + 26 * scale);
+            g.DrawString(passed + " passed    " + exceptions + " exceptions    " + review + " review", textFont, ink, new RectangleF(x, y + 50 * scale, Width - x - 10 * scale, Height - y - 50 * scale));
+        }
+    }
+    private float DeviceDpiFactor() { using (var graphics = CreateGraphics()) return graphics.DpiX / 96F; }
+}
+
+// A job owns only the bridge launched above and its descendants. Closing the native
+// checker also ends its worker processes, including an in-progress Core Console.
+internal sealed class OwnedProcessJob : IDisposable
+{
+    private IntPtr handle;
+    public OwnedProcessJob(Process child)
+    {
+        handle = CreateJobObject(IntPtr.Zero, null);
+        if (handle == IntPtr.Zero) { child.Kill(); throw new IOException("Could not create the local checker process group."); }
+        var limits = new JobExtendedLimits(); limits.BasicLimitInformation.LimitFlags = 0x2000;
+        int size = Marshal.SizeOf(typeof(JobExtendedLimits)); IntPtr memory = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(limits, memory, false);
+            if (!SetInformationJobObject(handle, 9, memory, (uint)size) || !AssignProcessToJobObject(handle, child.Handle)) { child.Kill(); Dispose(); throw new IOException("Could not secure the local checker process group."); }
+        }
+        finally { Marshal.FreeHGlobal(memory); }
+    }
+    public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
+    [StructLayout(LayoutKind.Sequential)] private struct JobBasicLimits { public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags; public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass, SchedulingClass; }
+    [StructLayout(LayoutKind.Sequential)] private struct IoCounters { public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount; }
+    [StructLayout(LayoutKind.Sequential)] private struct JobExtendedLimits { public JobBasicLimits BasicLimitInformation; public IoCounters IoInfo; public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr value);
+}
