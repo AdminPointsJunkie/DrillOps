@@ -1,0 +1,111 @@
+/* LMP owns its register; the drilling contractor selector does not filter it. */
+(()=>{
+ const $=id=>document.getElementById(id), e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const money=v=>v===null||v===undefined?'Unresolved':Number(v).toLocaleString('en-AU',{style:'currency',currency:'AUD'});
+ let catalog={rates:[]},report={rows:[],periods:[],page_states:[]},pages=[],tab='rows',request=0,selected=null,imageURL=null,busy=false;
+ const scope=()=>localStorage.getItem('drillops_business_scope')||'';
+ const status=(message)=>{$('lmp-status').textContent=message;};
+ async function api(path,options={}){
+  const response=await fetch(API+'/eos/lmp'+path,options);
+  if(!response.ok){let data;try{data=await response.json();}catch{}throw Error(typeof data?.detail==='string'?data.detail:'Request failed ('+response.status+')');}
+  return response.json();
+ }
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const table=(heads,rows)=>rows.length?'<div class="lmp-table-scroll"><table><thead><tr>'+heads.map(h=>'<th>'+e(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<div class="lmp-empty">No matching records. Import a PDF or adjust the filters.</div>';
+ function filtered(){const q=$('lmp-search').value.toLowerCase().trim();return report.rows.filter(r=>!q||Object.values(r).join(' ').toLowerCase().includes(q));}
+ const columns=[['date','Date'],['operator','Operator'],['start','From'],['end','To'],['task','Task'],['location_raw','Written location'],['site','Site'],['workstream','Workstream'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs'],['equipment_id','Equipment ID'],['equipment_type','Equipment type'],['smu_start_raw','SMU start'],['smu_finish_raw','SMU finish'],['labour_hours','Labour h'],['machine_hours','Machine h'],['standby_hours','Standby h'],['water_loads_raw','Written water loads'],['water_loads','Loads'],['litres_per_load','L/load'],['water_litres','Water litres'],['labour_rate_id','Labour rate'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Equipment qty'],['labour_cost','Labour $'],['equipment_cost','Equipment $'],['cost','Reviewed cost'],['notes','Notes'],['issues','Review issues'],['notices','Rate conditions'],['filename','Source'],['page','Page']];
+ function display(r,key){if(key.endsWith('_rate_id')){const rate=catalog.rates.find(x=>x.id===r[key]);return rate?rate.name+' · '+money(rate.rate)+'/'+rate.unit:'';}if(['cost','labour_cost','equipment_cost'].includes(key))return money(r[key]);return Array.isArray(r[key])?r[key].join('; '):r[key]??'';}
+ function render(){
+  const rows=filtered(),sum=rows.reduce((s,r)=>s+Math.round(Number(r.cost||0)*100),0)/100,unresolved=rows.filter(r=>r.cost===null).length;
+  $('lmp-kpis').innerHTML=[['Activity rows',rows.length],['Reviewed base cost',money(sum)],['Rows needing review',unresolved],['Source pages',pages.length]].map(([label,value])=>'<article><small>'+e(label)+'</small><strong>'+e(value)+'</strong></article>').join('');
+  $('lmp-basis').textContent=(report.basis||catalog.basis||'')+' '+(report.page_states||[]).map(s=>s.count+' '+s.state+' pages').join(' · ');
+  let html='';
+  if(tab==='rows')html=table(['Review',...columns.map(c=>c[1])],rows.map(r=>['<button class="btn-ghost" data-lmp-open="'+e(r.report_id)+'">Page '+e(r.page)+'</button>',...columns.map(([key])=>e(display(r,key)))]));
+  if(tab==='pages')html=table(['Source','Page','Date','Operator','State','Action'],pages.map(p=>[e(p.filename),e(p.page_number),e(p.date),e(p.operator),'<span class="lmp-tag '+(p.state==='ready'?'lmp-ok':'')+'">'+e(p.state)+'</span>'+e(p.error),p.state==='ready'?'<button data-lmp-open="'+e(p.id)+'">Review</button>':['pending','failed','extracting'].includes(p.state)?'<button data-lmp-retry="'+e(p.id)+'">Extract / retry</button>':'<button data-lmp-open="'+e(p.id)+'">View source</button>']));
+  if(tab==='periods'){
+   const groups=new Map();for(const row of rows){let key=row.date||'Undated';if(row.date&&$('lmp-period').value==='month')key=key.slice(0,7);if(row.date&&$('lmp-period').value==='week'){const d=new Date(row.date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);key=d.toISOString().slice(0,10);}const g=groups.get(key)||{count:0,cents:0,unresolved:0};g.count++;if(row.cost===null)g.unresolved++;else g.cents+=Math.round(Number(row.cost)*100);groups.set(key,g);}
+   html='<h2>LMP period report</h2><p>'+e($('lmp-from').value||'Earliest')+' to '+e($('lmp-to').value||'Latest')+' · '+e($('lmp-period').selectedOptions[0].text)+' · '+e(window.businessImportDestination?.()?.label||'Selected workspace scope')+'</p><p>Generated '+e(new Date().toLocaleString('en-AU',{timeZone:'Australia/Brisbane'}))+' AEST'+($('lmp-search').value?' · Search: '+e($('lmp-search').value):'')+'</p>'+table(['Period starts','Activities','Reviewed base cost','Unresolved rows'],[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([key,g])=>[e(key),e(g.count),e(money(g.cents/100)),e(g.unresolved)]));
+  }
+  if(tab==='rates')html='<p>Supplied Schedule of Rates · '+e(catalog.version)+'. Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.</p>'+table(['Code','Category','Item','Unit','Rate','Minimum','Mobilisation','Demobilisation','SOR page'],catalog.rates.map(r=>[e(r.id),e(r.group),e(r.name),e(r.unit),e(money(r.rate)),e(r.minimum?r.minimum+' h / '+r.minimum_basis:'—'),e(r.mobilisation===null?'Not listed':money(r.mobilisation)),e(r.demobilisation===null?'Not listed':money(r.demobilisation)),e(r.page)]));
+  $('lmp-content').innerHTML=html;
+  $('lmp-content').querySelectorAll('[data-lmp-open]').forEach(b=>b.onclick=()=>open(b.dataset.lmpOpen));
+  $('lmp-content').querySelectorAll('[data-lmp-retry]').forEach(b=>b.onclick=()=>extractOne(b.dataset.lmpRetry));
+  document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lmpTab===tab)));
+ }
+ async function load(){
+  const seq=++request,key=scope();status('Loading LMP reports…');
+  $('lmp-content').innerHTML='';
+  try{
+   const params=new URLSearchParams({start:$('lmp-from').value,end:$('lmp-to').value,period:$('lmp-period').value});
+   const [cat,data]=await Promise.all([api('/catalog'),api('/report?'+params)]);let all=[],after='';
+   do{const batch=await api('/pages?limit=500&after='+after);all.push(...batch.pages);after=batch.next||'';}while(after&&seq===request&&key===scope());
+   if(seq!==request||key!==scope())return;
+   catalog=cat;report=data;pages=all;$('lmp-upload').disabled=!cat.can_import||busy;
+   $('lmp-destination').textContent=window.businessImportDestination?.()?.label||'Select a campaign from the workspace before importing. Viewing combines all reports you can access within the selected scope.';
+   status('');render();
+  }catch(error){if(seq===request&&key===scope()){report={rows:[],periods:[],page_states:[]};pages=[];render();status(error.message);}}
+ }
+ function setBusy(value){busy=value;reportImportBusy=value;$('lmp-upload').disabled=value||!catalog.can_import;$('lmp-refresh').disabled=value;$('lmp-file').disabled=value;}
+ async function extractOne(id){if(busy)return;setBusy(true);status('Extracting page with OpenAI…');try{await api('/pages/'+id+'/extract',{method:'POST'});await load();}catch(error){status(error.message);}finally{setBusy(false);}}
+ async function upload(){
+  const files=[...$('lmp-file').files];if(!files.length){status('Choose one or more PDF files.');return;}if(busy)return;
+  const key=scope();setBusy(true);$('lmp-progress').textContent='';
+  try{for(const file of files){
+   if(scope()!==key)throw Error('Workspace changed. Import stopped.');
+   if(file.size>25000000)throw Error(file.name+' exceeds 25 MB');
+   const form=new FormData();form.append('file',file);
+   const result=await api('/imports',{method:'POST',body:form});$('lmp-progress').textContent+=file.name+(result.duplicate?' — resuming existing import':' — uploaded')+'\n';
+   for(const page of result.pages){
+    if(scope()!==key)throw Error('Workspace changed. Import stopped.');
+    if(['ready','blank','other'].includes(page.state))continue;
+    status(file.name+' · extracting page '+page.page_number+' of '+result.pages.length);
+    try{const item=await api('/pages/'+page.id+'/extract',{method:'POST'});$('lmp-progress').textContent+='Page '+page.page_number+': '+item.state+'\n';}
+    catch(error){$('lmp-progress').textContent+='Page '+page.page_number+': '+error.message+'\n';}
+   }
+  }tab='pages';await load();status('Import processing finished. Check page states and review extracted values.');}
+  catch(error){status(error.message);}finally{setBusy(false);}
+ }
+ const fields=[['operator','Row operator (if different / written in row)'],['time_in_raw','Written time in'],['time_out_raw','Written time out'],['start','Confirmed start (HH:MM)'],['end','Confirmed finish (HH:MM)'],['task','Task'],['location_raw','Written location'],['site','Site / place'],['workstream','Workstream (optional)'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs'],['equipment_id','Equipment call sign'],['equipment_type','Equipment type'],['smu_start_raw','Written SMU start'],['smu_finish_raw','Written SMU finish'],['machine_hours','Machine operating hours'],['standby_hours','Standby hours'],['water_loads_raw','Written water tally'],['water_loads','Water loads'],['litres_per_load','Litres per load'],['labour_rate_id','Labour rate'],['labour_hours','Billable labour hours'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Billable equipment quantity (rate unit)'],['notes','Other details'],['review_note','Review / allocation note']];
+ const numeric=new Set(['machine_hours','standby_hours','water_loads','litres_per_load','labour_hours','equipment_quantity']);
+ function input(key,label,value,index){
+  const name=index===null?key:index+':'+key;
+  let control;
+  if(key.endsWith('_rate_id'))control='<select name="'+name+'"><option value="">Unmapped — select rate</option>'+catalog.rates.filter(r=>(r.group==='Labour')===(key==='labour_rate_id')).map(r=>'<option value="'+r.id+'" '+(r.id===value?'selected':'')+'>'+e(r.name+' · '+money(r.rate)+'/'+r.unit)+'</option>').join('')+'</select>';
+  else if(['task','notes','review_note'].includes(key))control='<textarea name="'+name+'">'+e(value)+'</textarea>';
+  else control='<input name="'+name+'" value="'+e(value)+'" '+(numeric.has(key)?'type="number" step="any" min="0"':key==='date'?'type="date"':'type="text"')+'>';
+  return '<label class="'+(['task','notes','review_note'].includes(key)?'wide':'')+'">'+e(label)+control+'</label>';
+ }
+ function form(){
+  const doc=selected.document;
+  if(!doc){$('lmp-review-form').innerHTML='<p>This page was classified as '+e(selected.state)+'. No chargeable rows were created.</p>';return;}
+  $('lmp-review-form').innerHTML='<p>Confirm times, equipment mapping and billable quantities against the source. Blank classifications are allowed. A review tick confirms transcription; it is not invoice approval.</p><fieldset '+(!selected.can_edit?'disabled':'')+'><legend>Report header</legend><div class="lmp-fields">'+[['date','Report date'],['operator','Operator'],['date_raw','Written date'],['notes','Report notes']].map(([k,l])=>input(k,l,doc[k],null)).join('')+'</div></fieldset>'+doc.rows.map((r,i)=>'<fieldset data-row="'+i+'" '+(!selected.can_edit?'disabled':'')+'><legend>Activity '+(i+1)+' · '+e(money(r.cost))+'</legend><div class="lmp-issues">'+e([...r.issues,...r.notices].join(' · ')||'Reviewed base charge')+'</div><div class="lmp-fields">'+fields.map(([k,l])=>input(k,l,r[k],i)).join('')+'</div><p><label class="lmp-check"><input type="checkbox" name="'+i+':chargeable" '+(r.chargeable?'checked':'')+'>Chargeable activity</label><label class="lmp-check"><input type="checkbox" name="'+i+':reviewed" '+(r.reviewed?'checked':'')+'>I checked this row against the source</label></p></fieldset>').join('')+'<details><summary>Original OCR transcription & warnings (unchanged)</summary><pre class="lmp-raw">'+e(JSON.stringify(selected.raw_ocr,null,2))+'</pre></details><div class="lmp-save"><button class="btn-primary" type="submit" '+(!selected.can_edit?'disabled':'')+'>Save review & recalculate</button></div>';
+ }
+ async function open(id){
+  if(busy)return;const key=scope();status('Opening source report…');
+  try{
+   const item=await api('/pages/'+id);const response=await fetch(API+'/eos/lmp/pages/'+id+'/image');if(!response.ok)throw Error('Could not load source image');const blob=await response.blob();if(key!==scope())return;
+   selected=item;if(imageURL)URL.revokeObjectURL(imageURL);imageURL=URL.createObjectURL(blob);$('lmp-source').src=imageURL;$('lmp-source-link').href=imageURL;
+   $('lmp-review-title').textContent=item.filename+' · page '+item.page_number;$('lmp-review-status').textContent='';form();$('lmp-review').showModal();ocrReviewActive=true;status('');
+  }catch(error){status(error.message);}
+ }
+ $('lmp-review-form').onsubmit=async event=>{
+  event.preventDefault();if(!selected?.can_edit)return;const data=new FormData(event.target),doc=structuredClone(selected.document);
+  for(const key of ['date','operator','date_raw','notes'])doc[key]=data.get(key)||'';
+  doc.rows.forEach((r,i)=>{for(const [key]of fields){const value=data.get(i+':'+key);r[key]=numeric.has(key)?(value===''?null:value):value;}for(const key of ['chargeable','reviewed'])r[key]=data.has(i+':'+key);});
+  const button=event.target.querySelector('[type=submit]');button.disabled=true;
+  try{const result=await api('/pages/'+selected.id,json('PUT',{revision:selected.revision,document:doc}));selected={...selected,...result};form();$('lmp-review-status').textContent='Saved. '+result.document.unresolved_rows+' rows still need review.';await load();}
+  catch(error){$('lmp-review-status').textContent=error.message;button.disabled=false;}
+ };
+ $('lmp-close').onclick=()=>$('lmp-review').close();$('lmp-review').addEventListener('close',()=>{ocrReviewActive=false;selected=null;if(imageURL){URL.revokeObjectURL(imageURL);imageURL=null;}});
+ function csv(){
+  const quote=v=>'"'+(/^[\s]*[=+@-]/.test(String(v??''))?"'":'')+String(v??'').replaceAll('"','""')+'"';
+  const lines=[columns.map(c=>c[1]),...filtered().map(r=>columns.map(([k])=>display(r,k)))];
+  const blob=new Blob(['\ufeff'+lines.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='LMP-EOS-'+($('lmp-from').value||'all')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.lmpTab;render();});
+ $('lmp-refresh').onclick=load;$('lmp-upload').onclick=upload;$('lmp-csv').onclick=csv;$('lmp-search').oninput=render;
+ for(const id of ['lmp-from','lmp-to','lmp-period'])$(id).onchange=load;
+ $('lmp-print').onclick=()=>{tab='periods';render();document.body.classList.add('lmp-print');window.print();};window.addEventListener('afterprint',()=>document.body.classList.remove('lmp-print'));
+ const original=triggerPageLoad;triggerPageLoad=function(page){if(page==='lmp'){const switcher=$('contractor-switcher');if(switcher)switcher.style.display='none';return load();}request++;return original(page);};
+ window.LmpEOS={load};
+})();

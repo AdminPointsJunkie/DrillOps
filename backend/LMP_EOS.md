@@ -1,0 +1,65 @@
+# LMP Earthworks
+
+EOS → **LMP Earthworks** (`eos.html?view=lmp`) contains an independent combined
+register, PDF importer, source viewer, editable transcription and period report.
+Existing company/project/campaign access still applies. No workstream or site
+classification is required. Imports require a selected campaign and editor access;
+reads can combine all permitted campaigns in the selected scope.
+
+## Data and calculations
+
+- Original PDFs are retained privately in `eos_lmp_imports`; each page has immutable
+  OCR, editable document, revision and previous-document audit history.
+- Upload up to 25 MB / 100 pages. The browser extracts pages sequentially through
+  the existing server-side OpenAI Responses helper/model. Closing the tab stops
+  the remaining work. Re-upload the same PDF to resume; its SHA-256 prevents a
+  second import in the same campaign. Failed pages can be retried; an interrupted
+  extraction reservation expires after five minutes. Different scans remain
+  separate evidence; overlapping person/equipment intervals are withheld in the
+  combined report for duplicate review.
+- Landscape/portrait/rotated LMP forms, row-level operators, raw times, raw SMU,
+  written tasks/locations/water tallies and explicit hole/pad/site IDs are retained.
+  OCR is untrusted. Blank cells are not carried forward as facts, missing times
+  are not fabricated, and the model never calculates charges.
+- The supplied SOR is transcribed as 52 versioned rate items in `lmp_rates.py`.
+  Money uses Decimal and rounds each charge to cents. Reviewers confirm billable
+  labour hours and equipment quantities independently. Equipment call signs are
+  not automatically mapped to machine classes. SMU differences are not silently
+  charged against a row because some pairs cover a whole shift.
+- Source `operator` can be empty when each row names its own operator. Workstream,
+  site, hole, pad and site-code fields remain editable and optional.
+- Only reviewed, valid rows enter the base-cost subtotal. Missing times/rates,
+  overlapping labour/machines, unsupported standby charges and excessive daily
+  quantities remain unresolved. Zero is distinct from unresolved.
+- Monthly / four-hour minimums and mobilisation/demobilisation are visible schedule
+  conditions, **not automatically charged**. The attachment does not establish
+  each hire period, full month, applicable work order, GST treatment or standby
+  entitlement. This release does not produce an approved invoice or post costs
+  into the drilling ledger. Non-chargeable rows can retain duplicate evidence.
+- Date filters are inclusive, weekly groups start Monday, month groups use calendar
+  months. Undated rows remain visible as exceptions. Page-processing status counts
+  cover the accessible scope, even when dates are filtered. CSV contains activity
+  details and warnings; Print / save PDF produces the period summary on demand.
+  Automatic scheduled generation/email delivery is not implemented.
+
+## Endpoints
+
+`/eos/lmp/catalog`, `/imports` (POST), `/pages` (cursor pagination),
+`/pages/{id}` (GET/PUT with revision), `/pages/{id}/image`,
+`/pages/{id}/extract` (POST), `/report?start=&end=&period=day|week|month`.
+
+All routes require the existing EOS grant. RLS uses `business_private.allowed`;
+the database grants no direct `anon` or `authenticated` table access. Original
+sources and audit records never receive public URLs. No account grants are changed.
+
+## Verification
+
+Run `python -m pytest backend/test_lmp.py backend/test_earthworks.py backend/test_app_access.py -q`.
+The browser test `tests/lmp.browser.cjs` exercises the actual EOS shell with mocked
+API results. Set `NODE_PATH` to an available Playwright package and `CHROME_PATH`
+to Chrome, serve `docs` on port 8767, then run the test. Generated screenshots and
+fixtures belong in `tmp/`, not the repository.
+
+The additive migration is `supabase/migrations/20261204193553_lmp_eos_imports.sql`.
+Live database isolation checks used rollback-only fixtures (campaign grant,
+read-only denial, unshared-campaign denial, cross-workspace denial).
