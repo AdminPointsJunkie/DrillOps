@@ -63,7 +63,7 @@ def test_hours_require_review_but_not_a_resolved_billing_rate():
     assert validate(doc)['rows'][0]['activity_hours']=='3.5000'
 
 
-@pytest.mark.parametrize('placeholder',['','-','—','"','“','ditto','N/A','?'])
+@pytest.mark.parametrize('placeholder',['','-','—','"','“','″','〃','ditto','N/A','?'])
 def test_unknown_operator_is_not_a_confirmed_identity(placeholder):
     doc=priced();doc['operator']='';doc['rows'][0]['operator']=placeholder
     row=validate(doc)['rows'][0]

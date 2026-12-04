@@ -55,7 +55,7 @@ _MIXED_OR_UNCERTAIN = re.compile(
 def resource_key(value,equipment=False):
     """Match identities for duplicate checks without rewriting the source transcription."""
     value=' '.join((value or '').strip().casefold().split())
-    if not value or value in {'ditto','same','n/a','na','unknown','?'} or re.fullmatch(r'[\s\-—–.\'"“”‘’]+',value):
+    if not value or value in {'ditto','same','n/a','na','unknown','?','〃'} or not any(char.isalnum() for char in value):
         return ''
     return re.sub(r'[\s-]+','',value) if equipment else value
 

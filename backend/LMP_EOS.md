@@ -104,13 +104,33 @@ All routes require the existing EOS grant. RLS uses `business_private.allowed`;
 the database grants no direct `anon` or `authenticated` table access. Original
 sources and audit records never receive public URLs. No account grants are changed.
 
+## Activity coding and period reporting
+
+The catalog includes 17 operational activity codes covering safety, pre-start,
+travel, active work, excavation, water delivery/loading, dust suppression, vacuum
+work, rehabilitation, mobilisation, servicing, standby, delays, breaks and support.
+Rows default to Unclassified. Task-based suggestions require explicit acceptance;
+selecting a code does not set rates, quantities, review status or import status.
+Original OCR is retained and activity edits follow the existing revision history.
+
+The review grid saves activity codes before import. Imported rows carry the code,
+label and category into the register, CSV and printable Production Report. Reports
+group activity counts, confirmed hours and reviewed base costs by day, Monday-based
+week or calendar month; uncoded rows and unresolved time/costs remain visible.
+
+Confirmed activity hours require a reviewed, dated interval and a known operator.
+Missing or ditto identities and overlapping operator/equipment intervals are
+excluded pending review. These operational hours remain separate from billable
+quantities and may be confirmed while equipment rates are still unmapped. Search
+filters apply to the displayed report totals. Staged rows remain excluded.
+
 ## Verification
 
-Run `python -m pytest backend/test_lmp.py backend/test_earthworks.py backend/test_app_access.py -q`.
+Run `python -m pytest backend/test_lmp_activities.py backend/test_lmp.py backend/test_lmp_fleet.py backend/test_lmp_staging.py backend/test_earthworks.py backend/test_app_access.py -q`.
 The browser test `tests/lmp.browser.cjs` exercises the actual EOS shell with mocked
 API results. Set `NODE_PATH` to an available Playwright package and `CHROME_PATH`
-to Chrome, serve `docs` on port 8767, then run the test. Generated screenshots and
-fixtures belong in `tmp/`, not the repository.
+to Chrome, then run the test. It serves this checkout's `docs` on a temporary local
+port. Generated screenshots and fixtures belong in `tmp/`, not the repository.
 
 The additive migration is `supabase/migrations/20261204193553_lmp_eos_imports.sql`.
 Live database isolation checks used rollback-only fixtures (campaign grant,
