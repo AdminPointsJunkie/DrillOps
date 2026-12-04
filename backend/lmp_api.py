@@ -16,6 +16,8 @@ from earthworks_api import scope_for, identifier, body
 from security import current_auth_user
 from lmp_model import SCHEMA, PROMPT, draft, validate, summary
 from lmp_rates import RATES, VERSION
+from lmp_fleet import create_fleet_router, fleet_rows, suggest_fleet
+from lmp_staging import create_staging_router
 
 MAX_PDF=25_000_000
 
@@ -72,7 +74,8 @@ def create_lmp_router(get_conn,generate_json):
     @router.get('/catalog')
     def catalog():
         scope=read_scope()
-        return {'rates':RATES,'version':VERSION,'can_import':bool(scope.campaign_id and (scope.admin or scope.project_id in scope.write_projects or scope.campaign_id in scope.write_campaigns)),
+        with get_conn() as conn,conn.cursor() as cur: fleet=fleet_rows(cur,scope.workspace_id)
+        return {'rates':RATES,'version':VERSION,'fleet':fleet,'can_manage_fleet':scope.admin,'can_import':bool(scope.campaign_id and (scope.admin or scope.project_id in scope.write_projects or scope.campaign_id in scope.write_campaigns)),
                 'basis':'Supplied SOR. Confirm applicability and GST treatment. Base charges only; minimums and supplementary charges require reconciliation.'}
 
     @router.post('/imports')
@@ -153,6 +156,8 @@ def create_lmp_router(get_conn,generate_json):
             png=await run_in_threadpool(page_png,content,row['page_number'])
             raw,_=await generate_json(PROMPT,schema=SCHEMA,image_data_url='data:image/png;base64,'+base64.b64encode(png).decode(),max_output_tokens=14000,timeout=180)
             document=draft(raw)
+            with get_conn() as conn,conn.cursor() as cur:
+                document,_=suggest_fleet(document,fleet_rows(cur,scope.workspace_id))
             state='ready' if raw['document_type']=='lmp_daily' else raw['document_type']
             if state=='ready' and not document['rows']: raise ValueError('LMP page contains no readable activity rows')
             with get_conn() as conn,conn.cursor() as cur:
@@ -172,6 +177,9 @@ def create_lmp_router(get_conn,generate_json):
             row=load(cur,scope,pid,True); writer(scope,row)
             if row['state']!='ready': raise HTTPException(409,'Extract this LMP page before editing')
             if type(payload.get('revision')) is not int or payload['revision']!=row['revision']: raise HTTPException(409,'Report changed. Reopen it before saving; your changes have not been applied.')
+            if len(doc['rows'])!=len(row['document']['rows']): raise HTTPException(400,'Keep source row count unchanged')
+            for i,item in enumerate(doc['rows']): item['imported']=row['document']['rows'][i].get('imported',False)
+            doc=validate(doc)
             history=row['history']+[{'revision':row['revision'],'document':row['document'],'actor':auth.canonical_id or auth.user_id}]
             cur.execute('UPDATE eos_lmp_pages SET document=%s,revision=revision+1,history=%s,updated_at=now() WHERE id=%s',(json.dumps(doc),json.dumps(history),row['id'])); conn.commit()
         return {'document':doc,'revision':row['revision']+1}
@@ -190,5 +198,8 @@ def create_lmp_router(get_conn,generate_json):
             if len(records)>10000: raise HTTPException(413,'Narrow the date range to fewer than 10,000 pages')
             cur.execute("SELECT state,count(*) AS count FROM eos_lmp_pages WHERE workspace_id=%s AND state<>'ready' GROUP BY state",(scope.workspace_id,))
             incomplete=[dict(r) for r in cur.fetchall()]
-        return {**summary(records,period),'page_states':incomplete,'start':start,'end':end,'period':period}
+        # Extraction is staging only; preserve original row numbers when filtering.
+        return {**summary(records,period,imported_only=True),'page_states':incomplete,'start':start,'end':end,'period':period}
+    router.include_router(create_fleet_router(get_conn))
+    router.include_router(create_staging_router(get_conn))
     return router

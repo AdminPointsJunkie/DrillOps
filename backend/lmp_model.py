@@ -10,7 +10,7 @@ TEXT_FIELDS = ['operator','time_in_raw','time_out_raw','task','location_raw','si
                'smu_finish_raw','water_loads_raw','notes']
 EDIT_FIELDS = TEXT_FIELDS + ['start','end','labour_rate_id','labour_hours','equipment_rate_id',
                             'equipment_quantity','machine_hours','standby_hours','water_loads','litres_per_load',
-                            'chargeable','reviewed','review_note']
+                            'chargeable','reviewed','review_note','imported']
 
 def obj(props):
     return {'type':'object','properties':props,'required':list(props),'additionalProperties':False}
@@ -60,7 +60,7 @@ def draft(raw):
                               'labour_rate_id':'','labour_hours':None,
                               'equipment_rate_id':'','equipment_quantity':None,'machine_hours':None,
                               'standby_hours':None,'water_loads':None,'litres_per_load':None,
-                              'chargeable':True,'reviewed':False,'review_note':''})
+                              'chargeable':True,'reviewed':False,'review_note':'','imported':False})
     return validate(output)
 
 def clock(value):
@@ -82,11 +82,12 @@ def validate(source):
     for i,original in enumerate(source['rows']):
         if not isinstance(original,dict): raise ValueError('Invalid row')
         row={k:copy.deepcopy(original.get(k)) for k in EDIT_FIELDS}
+        row['imported']=original.get('imported',False)
         for key in TEXT_FIELDS+['start','end','labour_rate_id','equipment_rate_id','review_note']:
             value=row.get(key) or ''
             if not isinstance(value,str) or len(value)>4000: raise ValueError(f'Invalid {key}')
             row[key]=value
-        for key in ['chargeable','reviewed']:
+        for key in ['chargeable','reviewed','imported']:
             if type(row[key]) is not bool: raise ValueError(f'{key} must be true/false')
         issues=[]; notices=[]
         if not (row['operator'] or report['operator']).strip(): issues.append('Operator needs review')
@@ -150,12 +151,14 @@ def validate(source):
     report['cost']=str(total.quantize(Decimal('.01')))
     return report
 
-def summary(records,period='day'):
+def summary(records,period='day',imported_only=False):
     rows=[]
     for record in records:
-        doc=validate(record['document'])
+        source=record['document']
+        indices=[i for i,r in enumerate(source['rows']) if not imported_only or r.get('imported') is True]
+        doc=validate({**source,'rows':[source['rows'][i] for i in indices]})
         for i,row in enumerate(doc['rows']):
-            rows.append({**row,'report_id':str(record['id']),'row_number':i+1,
+            rows.append({**row,'report_id':str(record['id']),'row_number':indices[i]+1,
                          'date':doc['date'],'operator':row['operator'] or doc['operator'],
                          'filename':record.get('filename',''),'page':record.get('page_number'),
                          'revision':record.get('revision')})

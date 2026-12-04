@@ -63,6 +63,38 @@ reads can combine all permitted campaigns in the selected scope.
 
 ## Endpoints
 
+## Fleet mappings and staging
+
+Rate library fleet mappings are workspace configuration. Existing workspace admins
+may save a normalized call sign (case/spaces/hyphens only), equipment description,
+equipment rate, optional labour rate and notes. No rates are seeded from OCR.
+Read access follows the selected EOS workspace; discovered unmapped call signs
+come only from accessible source pages. Ditto marks are excluded. Mapping revisions
+reject stale saves and retain prior settings in audit history. No identity/access
+grants change, and the table is inaccessible to public/anon/authenticated clients.
+
+New extraction uses mappings only to suggest empty rate/description fields.
+Explicit `POST /eos/lmp/fleet/apply` fills the same empty fields on unreviewed rows
+in the current selected scope, including imported rows that remain unreviewed.
+It preserves existing values, quantities, imported/reviewed flags and source OCR;
+each changed page gets a revision and prior-document audit entry. Costs remain
+unresolved until quantities and transcription are reviewed.
+
+Extracted rows are staged (`imported=false`, also the default for older documents).
+Only the explicit staging import endpoint may set imported=true. Production
+`/report` excludes staged rows, preserving original source row numbers, and staged
+overlaps cannot affect imported costs. Ordinary page saves preserve existing import
+status and source row count. Importing a row does not approve its costs.
+
+Fleet routes: `GET /eos/lmp/fleet`, `GET/PUT /eos/lmp/fleet/{call_sign}`,
+`POST /eos/lmp/fleet/apply`. PUT requires revision0 for a new mapping and the
+current revision for an existing mapping. The additive fleet migration is
+`20261204215313_lmp_fleet_mappings.sql`.
+
+Staging routes: `GET /eos/lmp/staging`, `POST /eos/lmp/staging/save`,
+`POST /eos/lmp/staging/import`. The staging module enforces atomic optimistic saves
+and scope-checked selected-row imports.
+
 `/eos/lmp/catalog`, `/imports` (POST), `/pages` (cursor pagination),
 `/pages/{id}` (GET/PUT with revision), `/pages/{id}/image`,
 `/pages/{id}/pdf` (add `?original=true` for the complete original),
