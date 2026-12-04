@@ -11,7 +11,6 @@ APPS={
  'project':{'name':'Project','tag':'Plan the program. Keep it moving.','copy':'Projects, borehole planning, maps and budget allocations.','panels':['project-dashboard','project-budgets','budget','boreholes','drilling-schedule','reports','admin'],'nav':[('project-dashboard','Dashboard'),('project-budgets','Campaign register'),('boreholes','Borehole planning & map'),('drilling-schedule','Rig scheduler'),('budget','Budget planning'),('reports','Hole-by-hole report'),('admin','Users & change log')]}}
 
 APPS['data']={'name':'Data','tag':'Keep your borehole data together.','copy':'Borehole libraries, QA/QC, source registers, samples and laboratory results.','panels':['borehole-library','data-imports','qaqc-dashboard','borehole-qaqc','project-registers','labs'],'nav':[('borehole-library','Borehole database'),('data-imports','Data imports'),('qaqc-dashboard','QA/QC dashboard'),('borehole-qaqc','Data quality findings'),('project-registers','Boreholes & samples'),('labs','Labs')]}
-APPS['eos']['nav'].insert(1, ('lmp', 'LMP Earthworks'))
 parser=argparse.ArgumentParser();parser.add_argument('--apps',nargs='+',choices=list(APPS));args=parser.parse_args()
 shell=(SRC/'shell.html').read_text()
 shell=re.sub(r'<nav class="site-nav".*?</nav>',navigation(),shell,flags=re.S)
@@ -133,8 +132,8 @@ for area,cfg in APPS.items():
  s=s.replace('</head>','<link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/business-platform.js?v=20261204-company1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('<script src="./workspace/start.js','<script src="./workspace/geophysical-model.js?v=20261120-reconciliation1"></script>\n<script src="./workspace/geophysical.js?v=20261120-reconciliation1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"></head>')
- if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/lmp.css?v=20261205-1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/lmp.js?v=20261205-2"></script>\n<script src="./workspace/start.js')
- s=s.replace('navigation.js?v=20261204-imports1','navigation.js?v=20261205-lmp1')
+ if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/lmp.css?v=20261205-contractor1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/lmp.js?v=20261205-contractor1"></script>\n<script src="./workspace/start.js')
+ s=s.replace('navigation.js?v=20261204-imports1','navigation.js?v=20261205-lmp-contractor1').replace('runtime.js?v=20261204-data1','runtime.js?v=20261205-lmp-contractor1')
  s=re.sub(r'<title>.*?</title>',f'<title>{title} · DrillOps</title>',s,count=1)
  if area!='account':s=s.replace('<script src="./invoice-ledger.js?v=20261108"></script>','').replace('<link rel="stylesheet" href="./invoice-ledger.css?v=20261108">','')
  if area in ('project','data'):

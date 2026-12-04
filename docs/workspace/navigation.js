@@ -17,7 +17,7 @@ function contractorsForApp(rows, field='name',listing='any'){
  }):list;
 }
 const WORKSPACE_PAGES = {
- eos:['lmp','workspace-settings','reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],
+ eos:['workspace-settings','reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],
  account:['workspace-settings','accounts-overview','invoices','accruals','reconciliation','claim-reconciliation','purchase-orders','contractors','importer'],
  project:['workspace-settings','project-dashboard','project-budgets','budget','boreholes','drilling-schedule','reports','admin'],
  data:['workspace-settings','borehole-library','data-imports','qaqc-dashboard','borehole-qaqc','project-registers','labs']
@@ -43,6 +43,11 @@ function showAppHome(){
 }
 function openInitialAppPage(){
  let requested=new URLSearchParams(location.search).get('view');
+ if(WORKSPACE_APP==='eos'&&requested==='lmp'){
+  const contractor=CONTRACTORS.find(c=>window.isLmpContractor?.(c)&&c.active!==false&&c.eos_reports_enabled!==false);
+  if(contractor){activeContractor=contractor.name;sessionStorage.setItem('drillops_contractor',activeContractor);}
+  requested='reports';syncEosRoute('reports',true);
+ }
  if(WORKSPACE_APP==='eos'&&requested==='production'){requested='reports';syncEosRoute('reports',true);}
  const page=WORKSPACE_PAGES[WORKSPACE_APP].includes(requested)?requested:({account:'accounts-overview',project:'project-dashboard',data:'borehole-library'}[WORKSPACE_APP]||'');
  if(page&&WORKSPACE_PAGES[WORKSPACE_APP].includes(page)){

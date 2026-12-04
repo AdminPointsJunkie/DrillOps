@@ -1469,6 +1469,7 @@ function triggerPageLoad(page){
     ensureActiveContractorInProgram();
     if(previous!==activeContractor)eosScopeVersion++;
     buildContractorSwitcher();renderEosScopeControls();
+    if(window.loadLmpContractorPage?.(page)){updateContractorSwitcherVisibility(page);syncContractorReportLabels();return;}
   }
   if(page==='app-home'&&WORKSPACE_APP==='eos'){loadEosOverview();return;}
   if(routeWorkspacePage(page))return;
@@ -1522,9 +1523,9 @@ const importBtn=document.getElementById('import-btn');
 let reportImportBusy=false;
 
 function syncContractorReportLabels(){
- const category=activeContractorCategory(),drilling=category==='Drilling',logging=category==='Geophysical Logging';
- document.querySelectorAll('.drawer-nav-item[data-page="reports"] span,.app-local-nav a[href$="view=reports"]').forEach(el=>el.textContent=logging?'Logging Report':drilling?'Production Report':'Service Report');
- document.querySelectorAll('.drawer-nav-item[data-page="activities"] span,.app-local-nav a[href$="view=activities"]').forEach(el=>el.textContent=drilling?'Drilling Activity Reports':logging?'Logging Activity Reports':'Service Activity Reports');
+ const category=activeContractorCategory(),drilling=category==='Drilling',logging=category==='Geophysical Logging',earthworks=category==='Earthworks';
+ document.querySelectorAll('.drawer-nav-item[data-page="reports"] span,.app-local-nav a[href$="view=reports"]').forEach(el=>el.textContent=logging?'Logging Report':drilling||earthworks?'Production Report':'Service Report');
+ document.querySelectorAll('.drawer-nav-item[data-page="activities"] span,.app-local-nav a[href$="view=activities"]').forEach(el=>el.textContent=drilling?'Drilling Activity Reports':logging?'Logging Activity Reports':earthworks?'Earthworks Activity Reports':'Service Activity Reports');
 }
 
 function syncReportImporter(){

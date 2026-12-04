@@ -21,7 +21,7 @@ await context.route('http://localhost:8000/**',async route=>{
  let data=[];
  if(path==='/mobile/me')data={name:'Example reviewer',role:'System Administrator',management_portal_access:true,apps:['eos'],owner:true};
  if(path==='/platform/context')data={platform_admin:true,workspaces:[{id:'w',name:'Example company',role:'owner'}],projects:[{id:'p',workspace_id:'w',name:'Earthworks'}],campaigns:[{id:'c',workspace_id:'w',project_id:'p',name:'LMP 2026',legacy_name:'LMP 2026',legacy_program:'Earthworks',client_id:1}],shares:[]};
- if(path==='/contractors')data=[{name:'LMP Project Services',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true}];
+ if(path==='/contractors')data=[{name:'LMP',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true},{name:'DEPCO Drilling',category:'Drilling',eos_imports_enabled:true,eos_reports_enabled:true},{name:'Other earthworks',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true}];
  if(path==='/eos/lmp/catalog')data=fixture.catalog;
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record],next:null};
@@ -33,6 +33,12 @@ await context.route('http://localhost:8000/**',async route=>{
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
  await page.goto((process.env.LMP_TEST_URL||'http://127.0.0.1:8767')+'/eos.html?view=lmp');
+ await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-content tbody tr');
+ assert.match(page.url(),/view=reports/,'legacy bookmark opens regular Production Report');
+ assert.equal(await page.locator('.drawer-nav-item[data-page=lmp]').count(),0);
+ assert.equal(await page.locator('#eos-contractor-filter').inputValue(),'LMP');
+ assert.equal(await page.locator('#lmp-upload-panel').isVisible(),false);
+ await page.locator('.drawer-nav-item[data-page=activities]').click();
  await page.waitForSelector('#lmp-content [data-lmp-open]');
  assert.equal(await page.locator('#page-lmp').isVisible(),true);
  assert.match(await page.locator('#lmp-kpis').innerText(),/595\.50/);
@@ -40,7 +46,10 @@ try{
  await page.locator('#lmp-search').fill('ABI09');assert.equal(await page.locator('#lmp-content tbody tr').count(),1);
  await page.locator('[data-lmp-tab=periods]').click();assert.match(await page.locator('#lmp-content').innerText(),/2026-12-03/);
  await page.locator('#lmp-period').selectOption('week');await page.waitForFunction(()=>document.querySelector('#lmp-content').textContent.includes('2026-11-30'));
- await page.locator('[data-lmp-tab=rates]').click();assert.equal(await page.locator('#lmp-content tbody tr').count(),52);
+ await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#page-rates.lmp-contractor-mode #lmp-content tbody tr');assert.equal(await page.locator('#lmp-content tbody tr').count(),52);
+ await page.locator('.drawer-nav-item[data-page=importer]').click();await page.waitForSelector('#page-importer.lmp-contractor-mode #lmp-content [data-lmp-open]');
+ assert.equal(await page.locator('#lmp-upload-panel').isVisible(),true);
+ assert.equal(await page.locator('#operational-import-title').isVisible(),false);
  await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').click();
  await page.waitForSelector('#lmp-review[open]');
  for(const [id,name]of [['lmp-page-pdf','Example LMP-page-2.pdf'],['lmp-original-pdf','Example LMP.pdf']]){const downloading=page.waitForEvent('download');await page.locator('#'+id).click();const file=await downloading;assert.equal(file.suggestedFilename(),name);assert.deepEqual(fs.readFileSync(await file.path()),Buffer.from(fixture.pdf,'base64'));}
@@ -50,12 +59,24 @@ try{
  assert.equal(saved.document.rows[0].hole_ids,'IB-26-054A');assert.equal(saved.revision,1);
  await page.locator('#lmp-close').click();await page.locator('[data-lmp-tab=rows]').click();
  const download=page.waitForEvent('download');await page.locator('#lmp-csv').click();assert.match((await download).suggestedFilename(),/LMP-EOS/);
+ await page.locator('#eos-scope-switcher summary').click();
+ await page.locator('#eos-contractor-filter').selectOption('DEPCO Drilling');
+ await page.waitForSelector('#operational-import-title',{state:'visible'});
+ assert.equal(await page.locator('#page-lmp').isVisible(),false,'other contractor never sees LMP records');
+ assert.match(await page.locator('#operational-import-title').innerText(),/Depco/i);
+ await page.locator('#eos-contractor-filter').selectOption('Other earthworks');
+ assert.equal(await page.locator('#page-lmp').isVisible(),false,'Earthworks category alone does not select LMP data');
+ await page.locator('#eos-contractor-filter').selectOption('LMP');
+ await page.waitForSelector('#page-importer.lmp-contractor-mode #lmp-content [data-lmp-open]');
+ await page.locator('.drawer-nav-item[data-page=reports]').click();
+ await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-content tbody tr');
+ assert.match(await page.locator('#lmp-page-title').innerText(),/Earthworks production/);
  await page.screenshot({path:'tmp/lmp-desktop.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>closeDrawer());await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:'tmp/lmp-mobile.png',fullPage:true});
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
  assert.equal(await page.locator('#lmp-content tbody tr').count(),0,'failed load clears stale amounts');
- assert.deepEqual(errors,[]);console.log('PASS: actual EOS shell, LMP route, register, search, period, 52 rates, source review, page/original PDF downloads, optimistic save, CSV, mobile, failure state');
+ assert.deepEqual(errors,[]);console.log('PASS: contractor routing, normal importer, Production Report, source PDFs, register, search, 52 rates, review/save, CSV, contractor isolation, mobile, failure state');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

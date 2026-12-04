@@ -1,7 +1,12 @@
 # LMP Earthworks
 
-EOS → **LMP Earthworks** (`eos.html?view=lmp`) contains an independent combined
-register, PDF importer, source viewer, editable transcription and period report.
+Select the **LMP** Earthworks contractor in the normal EOS contractor selector.
+**Import reports** contains its PDF importer and saved sources, **Earthworks Activity
+Reports** contains the combined register and viewer, and **Production Report**
+contains its Earthworks period report. **Associated charges** opens reviewed row
+costs; **Rate library** shows the supplied SOR. There is no separate LMP navigation
+section. Old `eos.html?view=lmp` bookmarks open LMP under Production Report.
+Other Earthworks contractors do not receive LMP data merely by sharing its category.
 Existing company/project/campaign access still applies. No workstream or site
 classification is required. Imports require a selected campaign and editor access;
 reads can combine all permitted campaigns in the selected scope.
