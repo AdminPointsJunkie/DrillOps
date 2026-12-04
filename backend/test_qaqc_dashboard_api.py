@@ -61,6 +61,8 @@ def test_site_core_population_uses_saved_drilling_corrections():
             if 'FROM borehole_library_cells WHERE import_id' in self.sql:
                 return [dict(sheet='Drilling',source_row=1,column_name='RecovLength',value=1,revision=1)]
             if 'FROM borehole_library_headers' in self.sql:return [row('IB458',1),row('IB459',2)]
+            if 'FROM borehole_collar_cells' in self.sql:
+                return [dict(borehole='IB458',column_name='Basemap updated',value='Yes')]
             if 'FROM borehole_library_records r' in self.sql:
                 return [row('IB458',1,sheet='Drilling'),row('IB459',2,sheet='Drilling')]
             return []
@@ -74,6 +76,9 @@ def test_site_core_population_uses_saved_drilling_corrections():
         data=response.json()
         assert next(m for m in data['metrics'] if m['id']=='pointload')['total']==1
         assert data['holes'][1]['statuses']['pointload']=='not_applicable'
+        assert next(m for m in data['metrics'] if m['id']=='closeout-basemap-updated')['percent']==100
+        cell_sql,cell_args=next((sql,args) for sql,args in conn.calls if 'FROM borehole_collar_cells' in sql)
+        assert 'workspace_id=%s AND site_name=%s' in cell_sql and cell_args==(wid,'Ironbark No.1')
         sql,args=next((sql,args) for sql,args in conn.calls if 'FROM borehole_library_records r' in sql)
         assert "'CoreSize',r.fields->'CoreSize'" in sql and "'RecovLength',r.fields->'RecovLength'" in sql
         assert "'RMU & Defects','Drilling'" in sql  # Include rows whose core evidence exists only in edits.

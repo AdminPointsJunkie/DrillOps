@@ -53,8 +53,10 @@ def create_qaqc_dashboard_router(get_conn):
                     edits = load_edits(cur, iid)
                     cur.execute('SELECT source_project,borehole,version,source_row,fields FROM borehole_library_headers WHERE import_id=%s AND workspace_id=%s', (iid, s.workspace_id))
                     headers = list(overlay_edits(cur.fetchall(), edits, 'Borehole Header'))
+                    cur.execute('SELECT borehole,column_name,value FROM borehole_collar_cells WHERE workspace_id=%s AND site_name=%s',(s.workspace_id,job['site_name']))
+                    collar_cells=cur.fetchall()
                     # Registers remain linked to their borehole, irrespective of campaign labels.
-                    cur.execute("""SELECT r.kind,r.hole_id,r.year,r.record_date,r.status,r.fields,r.metrics,r.sheet,r.source_row,r.identifier,r.site_id,i.filename
+                    cur.execute("""SELECT r.kind,r.hole_id,r.year,r.record_date,r.status,r.fields,r.metrics,r.sheet,r.source_row,r.source_key,r.identifier,r.site_id,i.filename
                         FROM project_register_records r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
                         JOIN project_register_imports i ON i.id=r.import_id
                         WHERE r.workspace_id=%s AND r.active AND
@@ -87,7 +89,7 @@ def create_qaqc_dashboard_router(get_conn):
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id
                                    AND c.sheet=r.sheet AND c.source_row=r.source_row AND c.column_name='SampleNo'))))""", (iid, s.workspace_id))
                         record_rows=list(overlay_edits(stream, edits))
-                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical,site=job['site_name'])
+                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical,site=job['site_name'],collar_cells=collar_cells)
                         result['eos_check']=eos_audit(headers,record_rows+drilling_rows,activities,mode,start,end,exclude_historical,site=job['site_name'])
                         allowed={hole_key(h['hole']) for h in result.get('holes',[])} if mode=='period' else None
                         result['alignment']=alignment(registers,exclude_historical,allowed,site=job['site_name'])

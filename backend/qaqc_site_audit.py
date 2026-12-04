@@ -3,6 +3,7 @@ from collections import defaultdict
 import re
 from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report, cored_hole, CORE_METRICS, CORE_POPULATION
 from project_sites import normalise_site_id, is_ironbark_site_id, source_site
+from qaqc_trackers import build_trackers
 
 
 def hole_key(value):
@@ -25,10 +26,12 @@ def rehab_evidence(value, when=None):
     return (None,None)
 
 
-def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False, site=''):
+def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False, site='', collar_cells=()):
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
     headers, records, registers = list(headers), list(records), list(registers)
+    removed={hole_key(e['borehole']) for e in collar_cells if e['column_name']=='__removed__' and e['value'] is True}
+    headers=[h for h in headers if hole_key(h['borehole']) not in removed]
     def token(value):
         if source_site(site)=='Ironbark No.1' and is_ironbark_site_id(value,site):
             return normalise_site_id(value,site)
@@ -207,6 +210,9 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
                'Point loads, geotechnical logging and core photos use cored holes only. Sample rings use recorded samples or batches; other holes are not counted as missing samples.',
                'Campaign labels do not partition the underlying borehole evidence.']
     result=out.finish(source)
+    trackers=build_trackers(headers,records,registers,collar_cells)
+    result['metrics']+=trackers.pop('metrics')
+    result['trackers']=trackers
     result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,
                   exclude_historical=exclude_historical,historical_removed=historical_removed,historical_note=historical_note,
                   labels={'complete':'Recorded','incomplete':'Not recorded','unknown':'Check value','earlier':'Earlier'})

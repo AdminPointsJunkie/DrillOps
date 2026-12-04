@@ -21,11 +21,12 @@ from pydantic import BaseModel, Field
 from psycopg2.extras import Json
 from borehole_grid import CellEdit, save_cell, converted
 from audit import record_audit_event
+from qaqc_trackers import TRACKER_FIELDS, STATUS_FIELDS, tracker_value
 
 COLUMNS = ['Borehole', 'Hole category', 'Site', 'Campaign', 'Status', 'Easting', 'Northing',
            'Elevation (m)', 'Datum', 'Zone', 'Height datum', 'Depth (m)',
            'Planned depth (m)', 'Start date', 'Completion date', 'Site ID',
-           'Type', 'Purpose', '1Point versions', 'Sources', 'Checks']
+           'Type', 'Purpose', *TRACKER_FIELDS, '1Point versions', 'Sources', 'Checks']
 NUMERIC = {'Easting', 'Northing', 'Elevation (m)', 'Depth (m)', 'Planned depth (m)', 'Zone'}
 DATES = {'Start date', 'Completion date'}
 HEADER_FIELDS = {'Easting':'Easting', 'Northing':'Northing', 'Elevation (m)':'Elevation',
@@ -62,6 +63,7 @@ def present(value):
 
 def clean(column, value):
     if not present(value): return None
+    if column in STATUS_FIELDS: return tracker_value(value)
     if column in NUMERIC: return number(value)
     if column in DATES or 'date' in column.lower(): return day(value)
     return str(value).strip()
@@ -135,6 +137,7 @@ def assemble_collars(headers, plans, registers, activities):
                   'Completion date':first(f,'Completion'), 'Site ID':r.get('site_id'),
                   'Type':first(f,'Hole Type'), 'Purpose':first(f,'Purpose'),
                   'Status':first(f,'Borehole Status')}
+        values.update({column:f.get(source_field) for column,source_field in TRACKER_FIELDS.items()})
         # Register campaign_id is the workbook's upload destination. It does not
         # assign every historical hole in that workbook to the current campaign.
         add('Master register', {**r,'campaign_id':'','campaign_name':''}, r.get('hole_id'), source_site(r.get('project')), values, 20,
@@ -327,7 +330,7 @@ def apply_collar_cells(rows, cells):
         removed=changes.get('__removed__',{})
         row['removed']=removed.get('value') is True
         row['row_token']=sha256(json.dumps([f['Site'],f['Borehole'],projects,removed.get('revision',0)]).encode()).hexdigest()
-        candidates=(set(HEADER_FIELDS)|{'Planned depth (m)'}|set(f))-READONLY
+        candidates=(set(HEADER_FIELDS)|set(TRACKER_FIELDS)|{'Planned depth (m)'}|set(f))-READONLY
         row['editable_columns']=sorted(candidates) if writable else []
         row['cell_tokens']={}
         for column in candidates:
@@ -351,7 +354,9 @@ def save_collar(cur, request, body, workspace_id):
     if row['cell_tokens'].get(body.column)!=body.expected_token: raise HTTPException(409,'This cell or its source values changed. Refresh and review them before saving again.')
     raw_column=HEADER_FIELDS.get(body.column,body.column)
     if body.column=='Hole category' and body.value not in CATEGORIES: raise HTTPException(400,'Choose a listed hole category.')
-    value=converted(body.value,row['fields'].get(body.column),raw_column)
+    if body.column in STATUS_FIELDS and body.value not in (None,'','Yes','No','Not applicable'):
+        raise HTTPException(400,'Choose Yes, No, Not applicable, or leave the cell blank.')
+    value=converted(body.value,None,'') if body.column in TRACKER_FIELDS else converted(body.value,row['fields'].get(body.column),raw_column)
     if body.column in NUMERIC and value is not None:
         value=converted(value,0,'TotalDepth')
         if body.column in ('Depth (m)','Planned depth (m)') and value<0: raise HTTPException(400,'Depth cannot be negative.')
@@ -460,7 +465,7 @@ def create_borehole_collars_router(get_conn):
             write_workbook(output,{'Collars':columns},[dict(sheet='Collars',fields=r['fields']) for r in rows],['Collars'])
             return download(output,'DrillOps - Borehole collars.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',len(rows))
         campaigns={c['id']:c['name'] for r in all_rows for c in r['campaigns']}
-        return dict(columns=columns,default_columns=COLUMNS,categories=CATEGORIES, rows=[public_collar(r) for r in rows[offset:offset+limit]], total=len(rows),
+        return dict(columns=columns,default_columns=COLUMNS,categories=CATEGORIES,field_options={c:['','Yes','No','Not applicable'] for c in STATUS_FIELDS}, rows=[public_collar(r) for r in rows[offset:offset+limit]], total=len(rows),
             summary=dict(holes=sum(not r.get('removed') for r in all_rows),removed=sum(bool(r.get('removed')) for r in all_rows),source_rows=sum(r['source_count'] for r in all_rows),
                          historical=sum(r['historical'] for r in all_rows),
                          differences=sum(bool(r['conflicts']) for r in rows),

@@ -6,7 +6,9 @@
  const display=value=>value===null||value===undefined||value===''?'—':/^\d{4}-\d{2}-\d{2}$/.test(String(value))?String(value).split('-').reverse().join('/'):String(value);
  let rows=[],columns=[],allColumns=[],offset=0,sort='Borehole',direction='asc',request=0,timer,controller,detailRow=null;
  let editor=null,saving=false,undoRow=null,totalCount=0,categories=['Exploration','Gas Riser','SIS','Service Hole','Other'];
+ let fieldOptions={};
  el('site').innerHTML=window.ProjectSites?.options(null,true)||'<option value="">All sites</option>';
+ const linkParams=new URLSearchParams(location.search);if(linkParams.has('hole')){el('search').value=linkParams.get('hole');el('category').value='';}if(linkParams.has('site'))el('site').value=linkParams.get('site');
  function params(){return {site:el('site').value,search:el('search').value,
   start:el('start').value,end:el('end').value,exclude_historical:el('historical').checked,
   differences:el('differences').checked,removed:el('removed').checked,category:el('category').value,offset,limit:100,sort,direction};}
@@ -26,6 +28,7 @@
    const data=await response.json();if(!response.ok)throw Error(data.detail||'Collars could not be loaded.');if(req!==request)return;
    rows=data.rows;totalCount=data.total;allColumns=data.columns;columns=el('all-columns').checked?allColumns:(data.default_columns||data.columns);
    categories=data.categories||categories;
+   fieldOptions=data.field_options||{};
    if(offset&&offset>=data.total){offset=Math.max(0,Math.floor((data.total-1)/100)*100);return await window.loadMasterCollars(false,afterSave);}
    const summary=data.summary;
    el('summary').innerHTML=[[data.total,el('removed').checked?'Removed rows':'Boreholes'],[summary.differences,'With differences'],[summary.without_header,'Expected headers missing']].map(([n,label])=>'<div><strong>'+Number(n).toLocaleString()+'</strong><span>'+esc(label)+'</span></div>').join('');
@@ -85,8 +88,9 @@
   if(saving||editor)return;
   const r=Number(td.dataset.cell),c=Number(td.dataset.column),row=rows[r],column=columns[c];
   if(!row||row.removed||!row.editable_columns?.includes(column))return;
-  const input=document.createElement(column==='Hole category'?'select':'input'),original=row.fields[column]==null?'':display(row.fields[column]);
-  if(column==='Hole category')input.innerHTML=categories.map(c=>'<option>'+esc(c)+'</option>').join('');
+  const choices=column==='Hole category'?categories:fieldOptions[column];
+  const input=document.createElement(choices?'select':'input'),original=row.fields[column]==null?'':display(row.fields[column]);
+  if(choices)input.innerHTML=[...new Set([...choices,original])].map(c=>'<option>'+esc(c)+'</option>').join('');
   input.value=initial===undefined?original:initial;input.setAttribute('aria-label','Edit '+column+' for '+row.fields.Borehole);input.autocomplete='off';
   editor={td,input,row,column,r,c,original};td.classList.add('mc-editing');td.replaceChildren(input);input.focus();if(initial===undefined&&input.select)input.select();
   input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelEdit();}else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();e.stopPropagation();commitEdit(e.key,e.shiftKey);}};

@@ -159,6 +159,18 @@ def test_purposes_do_not_leave_old_secondary_codes_in_export(api):
     assert patches[(2,'BoreholePurpose4')]['value'] is None
 
 
+def test_closeout_columns_save_without_adding_columns_to_onepoint_export(api):
+    client,stored,patches,calls,audit=api
+    options=client.get('/borehole-library/collars').json()['field_options']
+    assert options['Basemap updated']==['','Yes','No','Not applicable']
+    assert edit(client,getrow(client),'Basemap updated','Yes').status_code==200
+    assert getrow(client)['fields']['Basemap updated']=='Yes'
+    assert edit(client,getrow(client),'Basemap updated','arbitrary').status_code==400
+    assert edit(client,getrow(client),'Borehole folder','H:/Example/IB458').status_code==200
+    assert stored['Borehole folder']['value']=='H:/Example/IB458'
+    assert not patches
+
+
 def test_remove_restore_updates_filtered_count_without_deleting_source(api):
     client,stored,patches,calls,audit=api;row=getrow(client)
     body=dict(site=SITE,borehole='IB458',removed=True,expected_token=row['row_token'])

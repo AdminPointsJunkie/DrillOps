@@ -9,7 +9,7 @@
 
 .qd-history-filter span{display:flex;align-items:center;gap:7px}.qd-history-filter input{margin:0;width:16px;height:16px}.qd-history-filter small{color:#63736a}
 
-/* Compact report cards retain the same three printable sections. */
+/* Compact report cards use the shared EOS print format. */
 #page-qaqc-dashboard .tracking-heading{margin-bottom:8px}
 .qd-filters{gap:8px;margin:10px 0}.qd-filters label{gap:3px}.qd-filters select,.qd-filters input{padding:6px 8px}
 #qd-message{font-size:12px;margin:8px 0}
@@ -25,5 +25,17 @@ body .qd-document .do-report-header{padding-bottom:8px!important;margin-bottom:1
 @media(max-width:900px){.qd-grid,.qd-page-1 .qd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:550px){.qd-document{padding:12px}.qd-grid,.qd-page-1 .qd-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}.qd-ring,.qd-page-1 .qd-ring{width:105px;height:105px}.qd-center strong{font-size:19px}}
 @media print{.qd-printing .qd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.qd-printing .qd-page-1 .qd-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.qd-printing .qd-page-1 .qd-ring{width:145px;height:145px}}
+
+.qd-open-tracker{padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#b1c5b8;text-underline-offset:3px}
+.qd-chart{padding:12px 0;border-bottom:1px solid #dfe5e0;break-inside:avoid}.qd-chart:last-of-type{border-bottom:0}
+.qd-chart h3{font-size:14px;margin:0 0 10px}.qd-chart h3 small{font-size:11px;font-weight:400;color:#63736a;margin-left:8px}
+.qd-stage-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:10px;margin-bottom:12px}.qd-stage-legend span{display:flex;align-items:center;gap:5px}.qd-stage-legend i{width:10px;height:10px;border-radius:2px}
+.qd-workflow-row{display:grid;grid-template-columns:145px 1fr 35px;gap:12px;align-items:center;margin:8px 0;font-size:12px}.qd-workflow-row>strong{font-weight:500}.qd-workflow-row>span{text-align:right}
+.qd-stage-bar{display:flex;height:28px;gap:2px}.qd-stage-bar>div{min-width:24px}.qd-chart-button{display:block;width:100%;height:100%;border:0;background:transparent;padding:3px;font:600 11px Arial,sans-serif;color:inherit;cursor:pointer}.qd-stage-bar>div:last-child .qd-chart-button{color:white}
+.qd-age-row{display:grid;grid-template-columns:160px 1fr;gap:12px;align-items:center;margin:7px 0;font-size:12px}.qd-age-track{background:#f2f5f2;height:25px}.qd-age-track>span{display:block;height:100%;background:#b78338;min-width:26px;color:white}
+.qd-reconciliation{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.qd-reconciliation button{border:1px solid #dce5de;padding:12px 8px;text-align:left}.qd-reconciliation strong{display:block;font-size:23px;color:#315d49;margin-bottom:4px}.qd-reconciliation span{font-size:11px;font-weight:400;line-height:1.4}.qd-reconcile-1,.qd-reconcile-2{background:#faf6ee}
+#qd-detail-filter{display:flex;gap:6px;align-items:center;font-size:12px;margin:12px 0}#qd-detail-filter[hidden]{display:none}#qd-detail-filter input{width:auto}#qd-detail .tracking-table-wrap{max-height:60vh;overflow:auto}#qd-detail td{font-size:12px}
+@media(max-width:550px){.qd-workflow-row{grid-template-columns:92px 1fr 25px;gap:6px;font-size:10px}.qd-age-row{grid-template-columns:115px 1fr;gap:6px;font-size:10px}.qd-reconciliation{gap:5px}.qd-reconciliation button{padding:8px 5px}.qd-chart h3 small{display:block;margin:4px 0}.qd-stage-bar>div{min-width:18px}}
+@media print{.qd-printing .qd-page-1 .qd-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.qd-printing .qd-page-1 .qd-ring,.qd-printing .qd-page-2 .qd-ring{width:96px;height:96px}.qd-printing .qd-page-1 .qd-center strong{font-size:18px}.qd-printing .qd-open-tracker{text-decoration:none}.qd-printing .qd-chart{padding:10px 0}.qd-printing .qd-chart h3{font-size:12px}.qd-printing .qd-workflow-row,.qd-printing .qd-age-row{font-size:10px}.qd-printing .qd-chart-button{font-size:9px}.qd-printing .qd-reconciliation strong{font-size:20px}}
 
 .qd-audit-summary{font-size:11px;line-height:1.4;margin-top:14px}#qd-checks td{vertical-align:top;overflow-wrap:anywhere}#qd-checks .tracking-table-wrap{max-height:540px;overflow:auto}#ib-source-panel{margin:16px 0}#ib-destination{max-width:100%;margin:8px 0;padding:8px}@media print{.qd-printing .qd-audit-summary{font-size:8px;margin-top:8px}}
