@@ -7,6 +7,10 @@ contains its Earthworks period report. **Associated charges** opens reviewed row
 costs; **Rate library** shows the supplied SOR. There is no separate LMP navigation
 section. Old `eos.html?view=lmp` bookmarks open LMP under Production Report.
 Other Earthworks contractors do not receive LMP data merely by sharing its category.
+The LMP **Rate library** includes fleet mapping. Imported call signs appear as
+unmapped until a workspace administrator selects an equipment rate (and optional
+labour default). Mappings can be applied explicitly to empty fields on unreviewed
+rows; they never establish billable quantities or approve charges.
 Existing company/project/campaign access still applies. No workstream or site
 classification is required. Imports require a selected campaign and editor access;
 reads can combine all permitted campaigns in the selected scope.

@@ -2,7 +2,7 @@
 (()=>{
  const $=id=>document.getElementById(id), e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const money=v=>v===null||v===undefined?'Unresolved':Number(v).toLocaleString('en-AU',{style:'currency',currency:'AUD'});
- let catalog={rates:[]},report={rows:[],periods:[],page_states:[]},pages=[],tab='rows',request=0,selected=null,imageURL=null,busy=false;
+ let catalog={rates:[]},report={rows:[],periods:[],page_states:[]},pages=[],tab='rows',request=0,selected=null,imageURL=null,busy=false,fleet={fleet:[],can_manage:false},mapping=null;
  const scope=()=>(localStorage.getItem('drillops_business_scope')||'')+'|'+activeContractor;
  window.isLmpContractor=c=>c&&contractorCategory(c)==='Earthworks'&&/^lmp(?: project services)?$/i.test(String(c.name||'').trim());
  const status=(message)=>{$('lmp-status').textContent=message;};
@@ -34,7 +34,11 @@
   }
   if(tab==='periods')html+=equipmentSummary(rows);
   if(tab==='rates')html='<p>Supplied Schedule of Rates · '+e(catalog.version)+'. Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.</p>'+table(['Code','Category','Item','Unit','Rate','Minimum','Mobilisation','Demobilisation','SOR page'],catalog.rates.map(r=>[e(r.id),e(r.group),e(r.name),e(r.unit),e(money(r.rate)),e(r.minimum?r.minimum+' h / '+r.minimum_basis:'—'),e(r.mobilisation===null?'Not listed':money(r.mobilisation)),e(r.demobilisation===null?'Not listed':money(r.demobilisation)),e(r.page)]));
+  if(tab==='rates')html=fleetHtml()+'<section id="lmp-sor"><h2>Schedule of rates</h2>'+html+'</section>';
   $('lmp-content').innerHTML=html;
+  $('lmp-content').querySelectorAll('[data-lmp-fleet]').forEach(b=>b.onclick=()=>editFleet(b.dataset.lmpFleet));
+  $('lmp-add-fleet')?.addEventListener('click',()=>editFleet(''));
+  $('lmp-apply-fleet')?.addEventListener('click',applyFleet);
   $('lmp-content').querySelectorAll('[data-lmp-open]').forEach(b=>b.onclick=()=>open(b.dataset.lmpOpen));
   $('lmp-content').querySelectorAll('[data-lmp-retry]').forEach(b=>b.onclick=()=>extractOne(b.dataset.lmpRetry));
   document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lmpTab===tab)));
@@ -44,13 +48,13 @@
   $('lmp-content').innerHTML='';
   try{
    const params=new URLSearchParams({start:$('lmp-from').value,end:$('lmp-to').value,period:$('lmp-period').value});
-   const [cat,data]=await Promise.all([api('/catalog'),api('/report?'+params)]);let all=[],after='';
+   const [cat,data,mappings]=await Promise.all([api('/catalog'),api('/report?'+params),tab==='rates'?api('/fleet'):Promise.resolve(null)]);let all=[],after='';
    do{const batch=await api('/pages?limit=500&after='+after);all.push(...batch.pages);after=batch.next||'';}while(after&&seq===request&&key===scope());
    if(seq!==request||key!==scope())return;
-   catalog=cat;report=data;pages=all;$('lmp-upload').disabled=!cat.can_import||busy;
+   catalog=cat;report=data;pages=all;if(mappings)fleet=mappings;$('lmp-upload').disabled=!cat.can_import||busy;
    $('lmp-destination').textContent=window.businessImportDestination?.()?.label||'Select a campaign from the workspace before importing. Viewing combines all reports you can access within the selected scope.';
    status('');render();
-  }catch(error){if(seq===request&&key===scope()){report={rows:[],periods:[],page_states:[]};pages=[];render();status(error.message);}}
+  }catch(error){if(seq===request&&key===scope()){report={rows:[],periods:[],page_states:[]};pages=[];fleet={fleet:[],can_manage:false};render();status(error.message);}}
  }
  function setBusy(value){busy=value;reportImportBusy=value;$('lmp-upload').disabled=value||!catalog.can_import;$('lmp-refresh').disabled=value;$('lmp-file').disabled=value;}
  async function extractOne(id){if(busy)return;setBusy(true);status('Extracting page with OpenAI…');try{await api('/pages/'+id+'/extract',{method:'POST'});await load();}catch(error){status(error.message);}finally{setBusy(false);}}
@@ -74,6 +78,34 @@
  }
  const fields=[['operator','Row operator (if different / written in row)'],['time_in_raw','Written time in'],['time_out_raw','Written time out'],['start','Confirmed start (HH:MM)'],['end','Confirmed finish (HH:MM)'],['task','Task'],['location_raw','Written location'],['site','Site / place'],['workstream','Workstream (optional)'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs'],['equipment_id','Equipment call sign'],['equipment_type','Equipment type'],['smu_start_raw','Written SMU start'],['smu_finish_raw','Written SMU finish'],['machine_hours','Machine operating hours'],['standby_hours','Standby hours'],['water_loads_raw','Written water tally'],['water_loads','Water loads'],['litres_per_load','Litres per load'],['labour_rate_id','Labour rate'],['labour_hours','Billable labour hours'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Billable equipment quantity (rate unit)'],['notes','Other details'],['review_note','Review / allocation note']];
  const numeric=new Set(['machine_hours','standby_hours','water_loads','litres_per_load','labour_hours','equipment_quantity']);
+ function fleetHtml(){
+  const name=id=>{const rate=catalog.rates.find(r=>r.id===id);return rate?rate.name+' · '+money(rate.rate)+'/'+rate.unit:'Unmapped';};
+  return '<section class="lmp-fleet"><h2>Fleet mapping</h2><p>Link each equipment call sign to its SOR item once. Call signs found in imported reports appear here, including those still unmapped. Labour defaults are optional; confirm the operator rate for each report.</p>'+(fleet.can_manage?'<div class="lmp-fleet-actions"><button id="lmp-add-fleet" class="btn-primary">Add equipment</button><button id="lmp-apply-fleet" class="btn-ghost">Apply mappings to unreviewed rows</button></div><p>Applying fills empty rate and equipment-description fields in unreviewed reports within the selected scope. Billable quantities still need review.</p>':'<p>A workspace administrator can manage fleet mappings.</p>')+table(['Call sign','Equipment description','Equipment rate','Labour default','Status','Notes','Action'],(fleet.fleet||[]).map(item=>[e(item.call_sign),e(item.description),e(name(item.equipment_rate_id)),e(item.labour_rate_id?name(item.labour_rate_id):'No default'),e(item.mapped?'Saved':'Unmapped'),e(item.notes),fleet.can_manage?'<button class="btn-ghost" data-lmp-fleet="'+e(item.call_sign)+'">'+(item.mapped?'Edit mapping':'Map equipment')+'</button>':'']))+'</section>';
+ }
+ function editFleet(callSign){
+  if(!fleet.can_manage||busy)return;
+  mapping=(fleet.fleet||[]).find(item=>item.call_sign===callSign)||{call_sign:'',description:'',equipment_rate_id:'',labour_rate_id:'',notes:'',revision:0};
+  $('lmp-fleet-fields').innerHTML='<label>Equipment call sign<input name="call_sign" value="'+e(mapping.call_sign)+'" required maxlength="120" '+(mapping.call_sign?'readonly':'')+'></label>'+[['description','Equipment description'],['equipment_rate_id','Equipment SOR rate'],['labour_rate_id','Optional labour default'],['notes','Mapping notes']].map(([key,label])=>input(key,label,mapping[key]||'',null)).join('');
+  $('lmp-fleet-status').textContent='';$('lmp-fleet-save').disabled=false;$('lmp-fleet-dialog').showModal();ocrReviewActive=true;
+ }
+ $('lmp-fleet-close').onclick=()=>{if(!busy)$('lmp-fleet-dialog').close();};
+ $('lmp-fleet-dialog').addEventListener('close',()=>{ocrReviewActive=false;mapping=null;});
+ $('lmp-fleet-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+ $('lmp-fleet-form').onsubmit=async event=>{
+  event.preventDefault();if(!mapping||busy)return;
+  const data=new FormData(event.target),callSign=String(data.get('call_sign')||'').trim(),payload={revision:mapping.revision};
+  for(const key of ['description','equipment_rate_id','labour_rate_id','notes'])payload[key]=String(data.get(key)||'').trim();
+  setBusy(true);$('lmp-fleet-save').disabled=true;$('lmp-fleet-status').textContent='Saving fleet mapping…';
+  try{await api('/fleet/'+encodeURIComponent(callSign),json('PUT',payload));$('lmp-fleet-dialog').close();await load();status('Fleet mapping saved. Use Apply mappings to fill empty fields in existing unreviewed reports.');}
+  catch(error){$('lmp-fleet-status').textContent=error.message;$('lmp-fleet-save').disabled=false;}
+  finally{setBusy(false);}
+ };
+ async function applyFleet(){
+  if(!fleet.can_manage||busy)return;setBusy(true);$('lmp-apply-fleet').disabled=true;status('Applying fleet mappings…');
+  try{const result=await api('/fleet/apply',json('POST',{}));await load();status('Applied mappings to '+result.rows_updated+' rows across '+result.pages_updated+' pages. Quantities and review status were preserved.');}
+  catch(error){status(error.message);const button=$('lmp-apply-fleet');if(button)button.disabled=false;}
+  finally{setBusy(false);}
+ }
  function input(key,label,value,index){
   const name=index===null?key:index+':'+key;
   let control;
@@ -132,7 +164,7 @@
   activities:['rows','Earthworks activity reports','One combined register of tasks, operators, equipment, locations and source pages.'],
   reports:['periods','Earthworks production report','Activities and reviewed costs by day, week or month.'],
   costing:['rows','Earthworks charges','Review billable labour, equipment quantities and the source evidence for each charge.'],
-  rates:['rates','LMP schedule of rates','The supplied LMP rates and the conditions that need separate reconciliation.']
+  rates:['rates','LMP rate library','Map fleet call signs to the supplied rates, then review the billable quantities on each report.']
  };
  window.loadLmpContractorPage=page=>{
   const panel=$('page-lmp'),mode=modes[page];

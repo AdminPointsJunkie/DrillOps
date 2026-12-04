@@ -15,7 +15,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
-let saved=null,fail=false,pdfRequests=[];
+let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false;
+let fleet={fleet:[{call_sign:'ABI09',description:'',equipment_rate_id:'',labour_rate_id:'',notes:'',revision:0,mapped:false}],can_manage:true};
 await context.route('http://localhost:8000/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname;
  let data=[];
@@ -23,6 +24,9 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/platform/context')data={platform_admin:true,workspaces:[{id:'w',name:'Example company',role:'owner'}],projects:[{id:'p',workspace_id:'w',name:'Earthworks'}],campaigns:[{id:'c',workspace_id:'w',project_id:'p',name:'LMP 2026',legacy_name:'LMP 2026',legacy_program:'Earthworks',client_id:1}],shares:[]};
  if(path==='/contractors')data=[{name:'LMP',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true},{name:'DEPCO Drilling',category:'Drilling',eos_imports_enabled:true,eos_reports_enabled:true},{name:'Other earthworks',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true}];
  if(path==='/eos/lmp/catalog')data=fixture.catalog;
+ if(path==='/eos/lmp/fleet')data=fleet;
+ if(path==='/eos/lmp/fleet/ABI09'&&request.method()==='PUT'){savedMapping=JSON.parse(request.postData());fleet.fleet[0]={...fleet.fleet[0],...savedMapping,revision:1,mapped:true};data={item:fleet.fleet[0]};}
+ if(path==='/eos/lmp/fleet/apply'&&request.method()==='POST'){applied=true;data={pages_updated:1,rows_updated:1};}
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record],next:null};
  if(path==='/eos/lmp/pages/'+fixture.record.id){data=fixture.record;if(request.method()==='PUT'){saved=JSON.parse(request.postData());data={document:saved.document,revision:2};}}
@@ -46,7 +50,20 @@ try{
  await page.locator('#lmp-search').fill('ABI09');assert.equal(await page.locator('#lmp-content tbody tr').count(),1);
  await page.locator('[data-lmp-tab=periods]').click();assert.match(await page.locator('#lmp-content').innerText(),/2026-12-03/);
  await page.locator('#lmp-period').selectOption('week');await page.waitForFunction(()=>document.querySelector('#lmp-content').textContent.includes('2026-11-30'));
- await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#page-rates.lmp-contractor-mode #lmp-content tbody tr');assert.equal(await page.locator('#lmp-content tbody tr').count(),52);
+ await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#page-rates.lmp-contractor-mode #lmp-content tbody tr');assert.equal(await page.locator('#lmp-sor tbody tr').count(),52);
+ await page.locator('[data-lmp-fleet="ABI09"]').click();await page.waitForSelector('#lmp-fleet-dialog[open]');
+ await page.locator('#lmp-fleet-form [name=description]').fill('25 tonne excavator');
+ const equipmentRate=fixture.catalog.rates.find(r=>r.name==='Excavator 25T').id;
+ await page.locator('#lmp-fleet-form [name=equipment_rate_id]').selectOption(equipmentRate);
+ await page.locator('#lmp-fleet-save').click();await page.waitForSelector('#lmp-fleet-dialog[open]',{state:'hidden'});
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Fleet mapping saved'));
+ assert.equal(savedMapping.revision,0);assert.equal(savedMapping.equipment_rate_id,equipmentRate);assert.equal(savedMapping.labour_rate_id,'');
+ assert.match(await page.locator('.lmp-fleet').innerText(),/25 tonne excavator/);
+ await page.locator('#lmp-apply-fleet').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Applied mappings'));
+ assert.equal(applied,true);
+ await page.screenshot({path:'tmp/lmp-fleet.png',fullPage:true});
+ fleet.can_manage=false;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('.lmp-fleet')?.textContent.includes('A workspace administrator'));
+ assert.equal(await page.locator('[data-lmp-fleet]').count(),0,'read-only users cannot edit fleet mappings');
  await page.locator('.drawer-nav-item[data-page=importer]').click();await page.waitForSelector('#page-importer.lmp-contractor-mode #lmp-content [data-lmp-open]');
  assert.equal(await page.locator('#lmp-upload-panel').isVisible(),true);
  assert.equal(await page.locator('#operational-import-title').isVisible(),false);
@@ -77,6 +94,6 @@ try{
  await page.screenshot({path:'tmp/lmp-mobile.png',fullPage:true});
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
  assert.equal(await page.locator('#lmp-content tbody tr').count(),0,'failed load clears stale amounts');
- assert.deepEqual(errors,[]);console.log('PASS: contractor routing, normal importer, Production Report, source PDFs, register, search, 52 rates, review/save, CSV, contractor isolation, mobile, failure state');
+ assert.deepEqual(errors,[]);console.log('PASS: contractor routing, importer, Production Report, source PDFs, register, 52 rates, fleet save/apply/read-only, review/save, CSV, contractor isolation, mobile, failure state');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
