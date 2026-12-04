@@ -24,7 +24,8 @@
  }
  function render(){
   const rows=filtered(),sum=rows.reduce((s,r)=>s+Math.round(Number(r.cost||0)*100),0)/100,unresolved=rows.filter(r=>r.cost===null).length;
-  const kpis=currentPage==='importer'?[['Staged activity rows',staging.rows().filter(x=>!x.row.imported).length],['Imported activity rows',report.rows.length],['Rows needing cost review',unresolved],['Saved source pages',pages.length]]:[['Activity rows',rows.length],['Reviewed base cost',money(sum)],['Rows needing review',unresolved],['Source pages',pages.length]];
+  const stagedVisible=staging.rows($('lmp-search').value).filter(x=>!x.row.imported),stagedUnresolved=stagedVisible.filter(x=>x.row.cost==null||(x.row.issues||[]).length>0).length;
+  const kpis=currentPage==='importer'?[['Staged activity rows',stagedVisible.length],['Imported activity rows',report.rows.length],['Rows needing cost review',stagedUnresolved],['Saved source pages',pages.length]]:[['Activity rows',rows.length],['Reviewed base cost',money(sum)],['Rows needing review',unresolved],['Source pages',pages.length]];
   $('lmp-kpis').innerHTML=kpis.map(([label,value])=>'<article><small>'+e(label)+'</small><strong>'+e(value)+'</strong></article>').join('');
   $('lmp-basis').textContent=(report.basis||catalog.basis||'')+' '+(report.page_states||[]).map(s=>s.count+' '+s.state+' pages').join(' · ');
   let html='';

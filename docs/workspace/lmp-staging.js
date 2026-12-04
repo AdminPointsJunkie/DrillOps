@@ -15,7 +15,7 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
  function lockGrid(){document.querySelectorAll('.lmp-staging input,.lmp-staging select,.lmp-staging button').forEach(control=>control.disabled=true);}
  function ingest(next,nextKey){
   if(key!==nextKey){pages=[];drafts.clear();chosen.clear();key=nextKey;}
-  pages=next.filter(p=>p.document&&Array.isArray(p.document.rows));
+  pages=next.filter(p=>p.document&&Array.isArray(p.document.rows)).sort((a,b)=>String(a.filename||'').localeCompare(String(b.filename||''))||String(a.import_id||'').localeCompare(String(b.import_id||''))||Number(a.page_number)-Number(b.page_number)||String(a.id).localeCompare(String(b.id)));
   const available=new Set(pages.flatMap(p=>docFor(p).rows.map((r,i)=>!r.imported&&p.can_edit?rowKey(p,i):'').filter(Boolean)));
   chosen=new Set([...chosen].filter(id=>available.has(id)));
  }

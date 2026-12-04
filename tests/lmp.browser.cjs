@@ -19,7 +19,7 @@ await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_sess
 let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null;
 fixture.record.document.rows[0].imported=true;
 const staged=structuredClone(fixture.record);staged.id='22222222-2222-4222-8222-222222222222';staged.page_number=3;
-staged.document.rows=[0,1].map(()=>({...structuredClone(fixture.record.document.rows[0]),imported:false,reviewed:false}));
+staged.document.rows=[0,1].map(()=>({...structuredClone(fixture.record.document.rows[0]),imported:false,reviewed:false,cost:null,issues:['OCR / allocation review required']}));
 let fleet={fleet:[{call_sign:'ABI09',description:'',equipment_rate_id:'',labour_rate_id:'',notes:'',revision:0,mapped:false}],can_manage:true};
 await context.route('http://localhost:8000/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -32,7 +32,7 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/eos/lmp/fleet/ABI09'&&request.method()==='PUT'){savedMapping=JSON.parse(request.postData());fleet.fleet[0]={...fleet.fleet[0],...savedMapping,revision:1,mapped:true};data={item:fleet.fleet[0]};}
  if(path==='/eos/lmp/fleet/apply'&&request.method()==='POST'){applied=true;data={pages_updated:1,rows_updated:1};}
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
- if(path==='/eos/lmp/staging')data={pages:[fixture.record,staged],next:null};
+ if(path==='/eos/lmp/staging')data={pages:[staged,fixture.record],next:null};
  if(path==='/eos/lmp/staging/save'){saved=JSON.parse(request.postData());await new Promise(resolve=>{releaseSave=resolve;});assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
  if(path==='/eos/lmp/staging/import'){importPayload=JSON.parse(request.postData());assert.equal(importPayload.pages[0].revision,staged.revision);for(const index of importPayload.pages[0].row_indices)staged.document.rows[index].imported=true;staged.revision++;data={pages:[staged],imported_rows:importPayload.pages[0].row_indices.length};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record,staged],next:null};
@@ -76,6 +76,7 @@ try{
  assert.equal(await page.locator('#lmp-upload-panel').isVisible(),true);
  assert.equal(await page.locator('#operational-import-title').isVisible(),false);
  assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),2,'only staged rows shown initially');
+ assert.equal(await page.locator('#lmp-kpis article').filter({hasText:'Rows needing cost review'}).locator('strong').innerText(),'2','cost-review KPI counts staged unresolved rows even when production rows are priced');
  await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).fill('IB-26-054A');
  await page.locator('[data-lmp-group=equipment]').click();await page.locator('[data-lmp-group=essentials]').click();
  assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).inputValue(),'IB-26-054A','column changes preserve draft edits');
@@ -96,6 +97,7 @@ try{
  await page.locator('#lmp-import-selection').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('1 rows imported'));
  assert.deepEqual(importPayload.pages[0].row_indices,[0]);assert.equal(importPayload.pages[0].revision,2);assert.equal(staged.document.rows[1].imported,false);assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),1);
  await page.locator('#lmp-include-imported').check();assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),3);
+ assert.deepEqual(await page.locator('[data-lmp-source]').allTextContents(),['Page 2 · row 1','Page 3 · row 1','Page 3 · row 2'],'staging pages follow PDF source order despite unordered API results');
  await page.screenshot({path:'tmp/lmp-staging-grid.png',fullPage:true});
  await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').first().click();
  await page.waitForSelector('#lmp-review[open]');
