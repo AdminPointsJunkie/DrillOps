@@ -8,11 +8,11 @@ sys.path.insert(0,'backend')
 from test_lmp import priced,source_pdf_fixture
 from lmp_model import validate,summary
 from lmp_rates import RATES,VERSION
+from lmp_activities import ACTIVITY_CODES
 document=priced();document['rows'][0]['imported']=True
 record={'id':'11111111-1111-4111-8111-111111111111','document':validate(document),'page_number':2,'filename':'Example LMP.pdf','revision':1,'can_edit':True,'state':'ready','raw_ocr':{'warnings':['Check shift-level SMU']}}
-print(json.dumps({'record':record,'report':summary([record]),'catalog':{'rates':RATES,'version':VERSION,'can_import':True},'pdf':base64.b64encode(source_pdf_fixture()).decode()}))
+print(json.dumps({'record':record,'report':summary([record]),'catalog':{'rates':RATES,'version':VERSION,'can_import':True,'activity_codes':ACTIVITY_CODES},'pdf':base64.b64encode(source_pdf_fixture()).decode()}))
 `],{encoding:'utf8'}));
-fixture.catalog.activity_codes=[{code:'EXCAVATE',label:'Excavation / sump construction',category:'productive'},{code:'SAFE',label:'Safety / meetings',category:'safety'},{code:'TRAVEL',label:'Travel between sites',category:'travel'}];
 Object.assign(fixture.report.rows[0],{activity_code:'EXCAVATE',activity_hours:'3.5',activity_hours_issue:''});
 fixture.report.rows.push(
  {...fixture.report.rows[0],date:'2026-12-04',task:'Toolbox meeting',equipment_id:'',activity_code:'SAFE',activity_hours:'0.5',cost:'0.00'},
@@ -32,6 +32,7 @@ const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
 let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null;
+let weatherFail=false,holdWeather=true,releaseWeather=null,weatherRequests=[];
 fixture.record.document.rows[0].imported=true;
 const staged=structuredClone(fixture.record);staged.id='22222222-2222-4222-8222-222222222222';staged.page_number=3;
 staged.document.rows=[0,1].map(()=>({...structuredClone(fixture.record.document.rows[0]),imported:false,reviewed:false,activity_code:'',suggested_activity_code:'EXCAVATE',activity_suggestion_reason:'Task mentions excavating a sump',cost:null,issues:['OCR / allocation review required']}));
@@ -42,6 +43,13 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/mobile/me')data={name:'Example reviewer',role:'System Administrator',management_portal_access:true,apps:['eos'],owner:true};
  if(path==='/platform/context')data={platform_admin:true,workspaces:[{id:'w',name:'Example company',role:'owner'}],projects:[{id:'p',workspace_id:'w',name:'Earthworks'}],campaigns:[{id:'c',workspace_id:'w',project_id:'p',name:'LMP 2026',legacy_name:'LMP 2026',legacy_program:'Earthworks',client_id:1}],shares:[]};
  if(path==='/contractors')data=[{name:'LMP',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true},{name:'DEPCO Drilling',category:'Drilling',eos_imports_enabled:true,eos_reports_enabled:true},{name:'Other earthworks',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true}];
+ if(path==='/eos/weather'){
+  const start=url.searchParams.get('start'),end=url.searchParams.get('end');weatherRequests.push({start,end});
+  if(holdWeather)await new Promise(resolve=>{releaseWeather=resolve;});
+  if(weatherFail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Weather unavailable'})});
+  const days=[];for(let day=new Date(start+'T00:00:00Z'),last=new Date(end+'T00:00:00Z'),index=0;day<=last;day.setUTCDate(day.getUTCDate()+1),index++)days.push({date:day.toISOString().slice(0,10),max_c:index===1?null:31+index%5,humidity_at_max:index===1?null:55+index%12,rain_mm:index===2?8:0,condition_code:index===2?25:2});
+  data={available:true,days};
+ }
  if(path==='/eos/lmp/catalog')data=fixture.catalog;
  if(path==='/eos/lmp/fleet')data=fleet;
  if(path==='/eos/lmp/fleet/ABI09'&&request.method()==='PUT'){savedMapping=JSON.parse(request.postData());fleet.fleet[0]={...fleet.fleet[0],...savedMapping,revision:1,mapped:true};data={item:fleet.fleet[0]};}
@@ -60,19 +68,47 @@ await context.route('http://localhost:8000/**',async route=>{
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
  await page.goto(testURL+'/eos.html?view=lmp');
- await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-content tbody tr');
+ await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-report-document');
  assert.match(page.url(),/view=reports/,'legacy bookmark opens regular Production Report');
  assert.equal(await page.locator('.drawer-nav-item[data-page=lmp]').count(),0);
  assert.equal(await page.locator('#eos-contractor-filter').inputValue(),'LMP');
  assert.equal(await page.locator('#lmp-upload-panel').isVisible(),false);
- assert.equal(await page.locator('#lmp-activity-summary tbody tr').count(),4,'all classified and unclassified activity groups appear');
- assert.deepEqual(await page.locator('#lmp-activity-summary tbody tr').filter({hasText:'EXCAVATE'}).locator('td').allTextContents(),['EXCAVATE','Excavation / sump construction','Productive','1','3.5','0','$595.50','0']);
- assert.deepEqual(await page.locator('#lmp-activity-summary tbody tr').filter({hasText:'TRAVEL'}).locator('td').allTextContents(),['TRAVEL','Travel between sites','Travel','1','0 (partial)','1','$0.00','1']);
- assert.match(await page.locator('#lmp-activity-summary').innerText(),/Unclassified/);
- assert.equal(await page.locator('#lmp-period-activity-summary tbody tr').count(),4,'activity report includes separate dated and undated periods');
- await page.evaluate(()=>{window.print=()=>{};});await page.locator('#lmp-print').click();await page.emulateMedia({media:'print'});
- assert.equal(await page.locator('#lmp-activity-summary').isVisible(),true,'print includes the activity summary');assert.equal(await page.locator('#lmp-period-activity-summary').isVisible(),true,'print includes period activities');
- await page.pdf({path:'tmp/lmp-activities.pdf',printBackground:true});await page.emulateMedia({media:'screen'});await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ const chartRows=kind=>page.locator('[data-lmp-chart="'+kind+'"] .lmp-chart-row');
+ assert.equal(await chartRows('activity-hours').count(),4,'all classified and unclassified activity groups appear');
+ assert.equal(await chartRows('activity-hours').filter({hasText:'Active work'}).getAttribute('data-value'),'3.5');
+ assert.equal(await chartRows('activity-cost').filter({hasText:'EXCAVATE'}).getAttribute('data-value'),'595.5');
+ assert.equal(await chartRows('activity-cost').filter({hasText:'SAFE'}).getAttribute('data-value'),'0','reviewed zero is a known amount');
+ assert.equal(await chartRows('activity-cost').filter({hasText:'TRAVEL'}).getAttribute('data-value'),'','unresolved costs are not plotted as zero');
+ assert.equal(await chartRows('activity-hours').filter({hasText:'Travel / mobilisation'}).getAttribute('data-missing'),'1');
+ assert.match(await page.locator('#lmp-report-activity').innerText(),/Unclassified/);
+ assert.equal(await chartRows('period-cost').count(),4,'cost trend includes separate dated and undated periods');
+ assert.equal(await chartRows('daily-work').count(),8,'main daily plot includes calendar gaps between reports');
+ assert.equal(await page.locator('.lmp-daily-work-point[data-label="2026-12-03"] rect[data-category=active]').getAttribute('data-hours'),'3.5');
+ assert.equal(await page.locator('.lmp-daily-work-point[data-label="2026-12-04"] rect[data-category=other]').getAttribute('data-hours'),'0.5');
+ assert.equal(await page.locator('.lmp-daily-work-point[data-label="2026-12-05"]').getAttribute('data-count'),'0','no entries is distinct from unresolved time');
+ assert.equal(await page.locator('.lmp-daily-work-point[data-label="2026-12-10"]').getAttribute('data-missing'),'1');
+ assert.deepEqual(await page.locator('[data-chart-type]').evaluateAll(figures=>[...new Set(figures.map(figure=>figure.dataset.chartType))].sort()),['donut','line','stacked-columns'],'report uses the drilling-style chart variety');
+ assert.equal(await page.locator('#lmp-report-document table:not([role="presentation"])').count(),0,'production report is diagram-led, not a data table');
+ assert.match(await page.locator('#lmp-report-allocation').innerText(),/Unallocated/);
+ assert.match(await page.locator('.lmp-weather-status').first().innerText(),/Loading historical/,'weather never blocks activity figures');
+ await page.evaluate(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;};});await page.locator('#lmp-print').click();
+ assert.equal(await page.evaluate(()=>window.__printCalls),0,'Print waits for pending weather');
+ while(!releaseWeather)await new Promise(resolve=>setTimeout(resolve,10));holdWeather=false;releaseWeather();
+ await page.waitForFunction(()=>window.__printCalls===1);
+ await page.waitForSelector('[data-weather-date]');
+ const weatherAligned=await page.locator('[data-lmp-chart=daily-work]').evaluateAll(figures=>figures.every(figure=>{
+  const strip=figure.querySelector('.lmp-weather-strip'),work=figure.querySelector('.lmp-daily-work-svg');
+  return !!(strip.compareDocumentPosition(work)&Node.DOCUMENT_POSITION_FOLLOWING)&&[...strip.querySelectorAll('circle[data-weather-date]')].every(point=>{
+   const bar=figure.querySelector('.lmp-daily-work-point[data-label="'+point.dataset.weatherDate+'"] rect');
+   return bar&&Math.abs(Number(point.getAttribute('cx'))-(Number(bar.getAttribute('x'))+Number(bar.getAttribute('width'))/2))<0.001;
+  });
+ }));assert.equal(weatherAligned,true,'regional weather is above and horizontally aligned to the same daily dates');
+ assert.equal(await page.locator('circle[data-weather-date="2026-12-04"]').count(),0,'missing weather observations stay gaps');
+ assert.equal(await page.locator('[data-weather-series=high]').first().getAttribute('d').then(value=>(value.match(/M/g)||[]).length),2,'weather line breaks at missing observations');
+ await page.emulateMedia({media:'print'});
+ assert.equal(await page.locator('#lmp-report-activity').isVisible(),true,'print includes the activity diagrams');assert.equal(await page.locator('#lmp-report-period').isVisible(),true,'print includes period diagrams');
+ assert.equal(await page.locator('#lmp-controls').isVisible(),false);assert.equal(await page.locator('.drawer').isVisible(),false);
+ await page.pdf({path:'tmp/lmp-activities.pdf',printBackground:true,preferCSSPageSize:true});await page.emulateMedia({media:'screen'});await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
  await page.locator('.drawer-nav-item[data-page=activities]').click();
  await page.waitForSelector('#lmp-content [data-lmp-open]');
  assert.equal(await page.locator('#page-lmp').isVisible(),true);
@@ -80,9 +116,13 @@ try{
  await page.locator('#lmp-search').fill('not-present');assert.match(await page.locator('#lmp-content').innerText(),/No matching/);
  await page.locator('#lmp-search').fill('Safety');assert.equal(await page.locator('#lmp-content tbody tr').count(),1,'search matches activity labels');
  await page.locator('#lmp-search').fill('ABI09');assert.equal(await page.locator('#lmp-content tbody tr').count(),1);
- await page.locator('[data-lmp-tab=periods]').click();assert.match(await page.locator('#lmp-content').innerText(),/2026-12-03/);
- assert.equal(await page.locator('#lmp-activity-summary tbody tr').count(),1,'activity totals follow the search filter');assert.equal(await page.locator('#lmp-period-activity-summary').count(),0);
+ weatherFail=true;await page.locator('[data-lmp-tab=periods]').click();assert.match(await page.locator('#lmp-content').innerText(),/2026-12-03/);
+ assert.equal(await chartRows('activity-hours').count(),1,'activity diagrams follow the search filter');assert.equal(await chartRows('daily-work').count(),1);
+ await page.waitForSelector('[data-lmp-weather-retry]');assert.equal(await chartRows('activity-cost').first().getAttribute('data-value'),'595.5','weather failure leaves report figures intact');
+ weatherFail=false;await page.locator('[data-lmp-weather-retry]').first().click();await page.waitForSelector('circle[data-weather-date="2026-12-03"]');
+ const requestsBeforeGrouping=weatherRequests.length;
  await page.locator('#lmp-period').selectOption('week');await page.waitForFunction(()=>document.querySelector('#lmp-content').textContent.includes('2026-11-30'));
+ assert.equal(weatherRequests.length,requestsBeforeGrouping,'changing summary grouping reuses the same daily weather window');
  await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#page-rates.lmp-contractor-mode #lmp-content tbody tr');assert.equal(await page.locator('#lmp-sor tbody tr').count(),52);
  await page.locator('[data-lmp-fleet="ABI09"]').click();await page.waitForSelector('#lmp-fleet-dialog[open]');
  await page.locator('#lmp-fleet-form [name=description]').fill('25 tonne excavator');
@@ -149,14 +189,84 @@ try{
  await page.locator('#eos-contractor-filter').selectOption('LMP');
  await page.waitForSelector('#page-importer.lmp-contractor-mode .lmp-edit-grid tbody tr');
  await page.locator('.drawer-nav-item[data-page=reports]').click();
- await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-content tbody tr');
+ await page.waitForSelector('#page-reports.lmp-contractor-mode #lmp-report-document');
  assert.match(await page.locator('#lmp-page-title').innerText(),/Earthworks production/);
  await page.screenshot({path:'tmp/lmp-desktop.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>closeDrawer());await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:'tmp/lmp-mobile.png',fullPage:true});
+ // Exercise the actual print document with every activity class and enough groups to
+ // require continuation pages. Distinct quantities prevent day rates posing as hours.
+ await page.setViewportSize({width:1500,height:1000});
+ fixture.report.rows=Array.from({length:24},(_,index)=>{
+  const activity=fixture.catalog.activity_codes[index%fixture.catalog.activity_codes.length];
+  return {...fixture.report.rows[0],date:index===22?'':new Date(Date.UTC(2026,10,8+index)).toISOString().slice(0,10),
+   report_id:'report-'+index,operator:'Operator '+index,task:'Reviewed activity '+index,
+   activity_code:index===23?'':activity.code,activity_label:index===23?'Unclassified':activity.label,
+   activity_category:index===23?'unclassified':activity.category,activity_hours:index===2?null:'3.5',
+   cost:index===2?null:index===1?'0.00':String(100+index),reviewed:index!==4,
+   equipment_id:'LMP '+(100+index)+' - fleet unit with a long descriptive call sign',
+   machine_hours:'2.25',equipment_quantity:'1',equipment_rate_id:fixture.catalog.rates.find(r=>r.unit==='day')?.id||'',
+   site:index===23?'':'Site '+String(index+1).padStart(2,'0')+' - North rehabilitation and exploration access road at Carborough Downs',
+   workstream:['Exploration','SIS','Gas Riser',''][index%4]};
+ });
+ await page.locator('#lmp-search').fill('');await page.locator('#lmp-period').selectOption('day');
+ await page.waitForFunction(()=>document.querySelectorAll('[data-lmp-chart="site-cost"] .lmp-chart-row').length===24);
+ assert.equal(await chartRows('activity-cost').count(),18,'all seventeen codes and unclassified are retained');
+ assert.equal(await chartRows('activity-hours').count(),8,'activity share diagram includes every category and Unclassified');
+ assert.equal(await chartRows('site-cost').count(),24,'large charts do not silently omit sites');
+ assert.equal(await chartRows('period-cost').count(),24,'all selected dated and undated periods are retained');
+ assert.equal(await chartRows('daily-work').count(),24,'main timeline preserves the complete calendar span');
+ assert.equal(await page.locator('.lmp-daily-work-point[data-label="2026-11-30"]').getAttribute('data-count'),'0','undated activities are not assigned to a calendar day');
+ assert.equal(await chartRows('equipment-hours').count(),24,'all equipment identifiers are retained');
+ assert.equal(await chartRows('equipment-hours').first().getAttribute('data-value'),'2.25','day-rate quantity is not treated as machine hours');
+ assert.equal(await chartRows('equipment-hours').filter({hasText:'LMP 104'}).getAttribute('data-value'),'','unreviewed machine hours remain unresolved');
+ assert.equal(await page.locator('#lmp-report-document svg').count()>5,true,'report contains vector diagrams');
+ assert.equal(await page.locator('[data-lmp-chart]').evaluateAll(figures=>figures.every(figure=>figure.querySelectorAll('.lmp-chart-row').length<=({donut:8,line:12,'stacked-columns':14}[figure.dataset.chartType]||6))),true,'long charts have printable continuation groups');
+ await page.waitForSelector('circle[data-weather-date="2026-11-08"]');
+ assert.equal(await page.locator('[data-lmp-chart=daily-work] .lmp-weather-strip').count(),2,'each daily continuation repeats aligned regional weather');
+ await page.screenshot({path:'tmp/lmp-visual-report.png',fullPage:true});
+ await page.evaluate(()=>{eosPeriodSummary={};window.dispatchEvent(new Event('beforeprint'));});
+ assert.equal(await page.evaluate(()=>document.body.classList.contains('lmp-print')),true,'Ctrl+P prepares the same document');
+ assert.equal(await page.evaluate(()=>document.body.classList.contains('eos-period-print')),false,'stale drilling summary cannot change LMP print state');
+ await page.emulateMedia({media:'print'});
+ assert.equal(await page.locator('#lmp-report-document .do-report-header').isVisible(),true,'standard report branding is printable');
+ assert.equal(await page.locator('#lmp-controls').isVisible(),false);assert.equal(await page.locator('.drawer').isVisible(),false);
+ assert.equal(await page.locator('#lmp-report-document').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'print document has no horizontal overflow');
+ await page.pdf({path:'tmp/lmp-visual-report.pdf',printBackground:true,preferCSSPageSize:true});
+ const pdfCheck=JSON.parse(require('node:child_process').execFileSync('python',['-X','utf8','-c',`
+import json,re
+from pypdf import PdfReader
+report=PdfReader('tmp/lmp-visual-report.pdf')
+texts=[page.extract_text() for page in report.pages]
+assert len(report.pages)>1, 'Large report should paginate'
+assert all(abs(float(page.mediabox.width)-595.28)<1 and abs(float(page.mediabox.height)-841.89)<1 for page in report.pages), 'Report must use A4 portrait'
+assert all('DrillOps' in re.sub(r'\\s+','',text) and 'LMP' in re.sub(r'\\s+','',text) for text in texts), 'Branded heading must repeat on every page'
+assert not any('Import reports' in text or 'Workspace settings' in text for text in texts), 'Application chrome leaked into PDF'
+joined='\\n'.join(texts)
+assert 'Unclassified' in joined and 'Unallocated' in joined, 'Unclassified allocations must remain visible'
+assert 'Prepared' in joined and 'AEST' in joined, 'Report needs preparation footer'
+assert 'Weather' in texts[0] and 'Daily active earthworks' in texts[0], 'Main weather and daily work chart must be on page one'
+print(json.dumps({'pages':len(report.pages),'a4':True,'repeated_header':True}))
+`],{encoding:'utf8'}));console.log('PDF checks:',pdfCheck);
+ await page.emulateMedia({media:'screen'});await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ assert.equal(await page.evaluate(()=>document.body.classList.contains('lmp-print')),false,'afterprint restores normal screen mode');
+ const printedBeforeNavigation=await page.evaluate(()=>window.__printCalls);
+ holdWeather=true;releaseWeather=null;await page.locator('#lmp-from').fill('2026-11-09');await page.locator('#lmp-from').press('Tab');
+ while(!releaseWeather)await new Promise(resolve=>setTimeout(resolve,10));
+ await page.locator('#lmp-print').click();
+ await page.locator('#eos-scope-switcher summary').click();await page.locator('#eos-contractor-filter').selectOption('DEPCO Drilling');
+ await page.waitForFunction(()=>!document.body.classList.contains('lmp-contractor-active'));
+ const weatherResponse=page.waitForResponse(response=>response.url().includes('/eos/weather?')&&response.url().includes('2026-11-09'));holdWeather=false;releaseWeather();await weatherResponse;
+ await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+ assert.equal(await page.evaluate(()=>document.body.classList.contains('lmp-print')),false,'other contractors never receive LMP print styling');
+ await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ await page.locator('#eos-contractor-filter').selectOption('LMP');await page.waitForSelector('#lmp-report-document');
+ await page.waitForSelector('circle[data-weather-date="2026-11-09"]');
+ assert.equal(await page.evaluate(()=>window.__printCalls),printedBeforeNavigation,'navigating during pending weather aborts the old print request');
+ assert.equal(await page.locator('.lmp-weather-status').filter({hasText:'Loading historical'}).count(),0,'returning to the same contractor does not leave stale loading state');
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
- assert.equal(await page.locator('#lmp-content tbody tr').count(),0,'failed load clears stale amounts');
+ assert.equal(await chartRows('activity-cost').count(),0,'failed load clears stale amounts');
  assert.deepEqual(errors,[]);console.log('PASS: activity grid/save/import, explicit suggestions, filtered activity reports and CSV, contractor routing, importer, Production Report, source PDFs, register, 52 rates, fleet save/apply/read-only, review/save, CSV, contractor isolation, mobile, failure state');
 }catch(error){console.error('Page errors:',errors);console.error('UI status:',await page.locator('body').innerText());await page.screenshot({path:'tmp/lmp-test-failure.png',fullPage:true});throw error;}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exit(1)});

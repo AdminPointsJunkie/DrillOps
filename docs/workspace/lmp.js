@@ -21,18 +21,22 @@
  function filtered(){const q=$('lmp-search').value.toLowerCase().trim();return report.rows.filter(r=>!q||[...Object.values(r),activity(r).label,activity(r).category].join(' ').toLowerCase().includes(q));}
  const columns=[['date','Date'],['operator','Operator'],['start','From'],['end','To'],['task','Task'],['activity_code','Activity code'],['activity_label','Activity'],['activity_category','Activity category'],['activity_hours','Confirmed activity h'],['activity_hours_issue','Activity hours review'],['location_raw','Written location'],['site','Site'],['workstream','Workstream'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs'],['equipment_id','Equipment ID'],['equipment_type','Equipment type'],['smu_start_raw','SMU start'],['smu_finish_raw','SMU finish'],['labour_hours','Labour h'],['machine_hours','Machine h'],['standby_hours','Standby h'],['water_loads_raw','Written water loads'],['water_loads','Loads'],['litres_per_load','L/load'],['water_litres','Water litres'],['labour_rate_id','Labour rate'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Equipment qty'],['labour_cost','Labour $'],['equipment_cost','Equipment $'],['cost','Reviewed cost'],['notes','Notes'],['issues','Review issues'],['notices','Rate conditions'],['filename','Source'],['page','Page']];
  function display(r,key){if(key==='activity_code')return activity(r).code||'Unclassified';if(key==='activity_label')return activity(r).label;if(key==='activity_category')return categoryLabel(activity(r).category);if(key==='activity_hours')return hasActivityHours(r)?hours(r.activity_hours):'Needs review';if(key.endsWith('_rate_id')){const rate=catalog.rates.find(x=>x.id===r[key]);return rate?rate.name+' · '+money(rate.rate)+'/'+rate.unit:'';}if(['cost','labour_cost','equipment_cost'].includes(key))return money(r[key]);return Array.isArray(r[key])?r[key].join('; '):r[key]??'';}
- function periodKey(row){let key=row.date||'Undated';if(row.date&&$('lmp-period').value==='month')key=key.slice(0,7);if(row.date&&$('lmp-period').value==='week'){const date=new Date(row.date+'T00:00:00Z');date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);key=date.toISOString().slice(0,10);}return key;}
- function activitySummary(rows){
-  const summarize=byPeriod=>{
-   const groups=new Map();for(const row of rows){const item=activity(row),period=byPeriod?periodKey(row):'',key=period+'|'+item.code;const group=groups.get(key)||{...item,period,count:0,hours:0,unknown:0,cents:0,unresolved:0};group.count++;if(hasActivityHours(row))group.hours+=Number(row.activity_hours);else group.unknown++;if(row.cost==null)group.unresolved++;else group.cents+=Math.round(Number(row.cost)*100);groups.set(key,group);}
-   return table([...(byPeriod?['Period starts']:[]),'Activity code','Activity','Category','Activities','Confirmed activity h','Hours needing review (rows)','Reviewed base cost','Unresolved cost rows'],[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)||a.category.localeCompare(b.category)||a.code.localeCompare(b.code)).map(group=>[...(byPeriod?[e(group.period)]:[]),e(group.code||'—'),e(group.label),e(categoryLabel(group.category)),e(group.count),e(hours(group.hours)+(group.unknown?' (partial)':'')),e(group.unknown),e(money(group.cents/100)),e(group.unresolved)]));
-  };
-  return '<section class="lmp-activity-report"><h3>Activity breakdown</h3><p>Hours use reviewed, dated intervals with an operator. Missing, unreviewed or overlapping times for the same operator or equipment need review and are excluded. Unclassified activities remain visible. Activity codes do not set billable quantities or rates.</p><div id="lmp-activity-summary">'+summarize(false)+'</div>'+(new Set(rows.map(periodKey)).size>1?'<h3>Activities by period</h3><div id="lmp-period-activity-summary">'+summarize(true)+'</div>':'')+'</section>';
- }
- function equipmentSummary(rows){
-  const groups=new Map();for(const row of rows){const key=row.equipment_id||'Equipment not recorded';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
-  const quantity=(entries,key)=>{const values=entries.map(r=>r[key]).filter(v=>v!==null&&v!==undefined&&v!=='');return values.length?values.reduce((n,v)=>n+Number(v),0).toLocaleString('en-AU',{maximumFractionDigits:2})+(values.length<entries.length?' (partial)':''):'Not entered';};
-  return '<h3>Equipment & quantities</h3><p>Entered quantities only. Blank quantities are not estimated from shift meter readings. Costs include reviewed rows only.</p>'+table(['Equipment','Activities','Labour hours','Machine hours','Water litres','Reviewed base cost','Unresolved rows'],[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([name,entries])=>[e(name),e(entries.length),e(quantity(entries,'labour_hours')),e(quantity(entries,'machine_hours')),e(quantity(entries,'water_litres')),e(money(entries.reduce((n,r)=>n+Math.round(Number(r.cost||0)*100),0)/100)),e(entries.filter(r=>r.cost===null).length)]));
+ let weather={loading:false,data:null,error:''},weatherKey='',weatherRequest=0,weatherPending=Promise.resolve();
+ function prepareWeather(rows,retry=false){
+  const dates=rows.map(row=>row.date).filter(value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')).sort();
+  const start=$('lmp-from').value||dates[0],end=$('lmp-to').value||dates.at(-1),scopeKey=scope();
+  const key=dates.length?scopeKey+'|'+start+'|'+end:'';
+  if(!retry&&key===weatherKey)return;
+  const seq=++weatherRequest;weatherKey=key;
+  weather={loading:!!key,data:null,error:''};
+  if(!key){weatherPending=Promise.resolve();return;}
+  weatherPending=window.LmpWeather.load(start,end,retry).then(data=>{
+   if(seq!==weatherRequest||scopeKey!==scope())return;
+   weather={loading:false,data,error:''};
+  }).catch(()=>{
+   if(seq!==weatherRequest||scopeKey!==scope())return;
+   weather={loading:false,data:null,error:'Weather unavailable for this period.'};
+  }).then(()=>{if(seq===weatherRequest&&scopeKey===scope()&&tab==='periods'&&document.body.classList.contains('lmp-contractor-active')&&!document.body.classList.contains('lmp-print'))render();});
  }
  function render(){
   const rows=filtered(),sum=rows.reduce((s,r)=>s+Math.round(Number(r.cost||0)*100),0)/100,unresolved=rows.filter(r=>r.cost===null).length;
@@ -44,14 +48,13 @@
   if(tab==='staging')html=staging.html($('lmp-search').value);
   if(tab==='rows')html=table(['Review',...columns.map(c=>c[1])],rows.map(r=>['<button class="btn-ghost" data-lmp-open="'+e(r.report_id)+'">Page '+e(r.page)+'</button>',...columns.map(([key])=>e(display(r,key)))]));
   if(tab==='pages')html=table(['Source','Page','Date','Operator','State','Action'],pages.map(p=>[e(p.filename),e(p.page_number),e(p.date),e(p.operator),'<span class="lmp-tag '+(p.state==='ready'?'lmp-ok':'')+'">'+e(p.state)+'</span>'+e(p.error),p.state==='ready'?'<button data-lmp-open="'+e(p.id)+'">Review</button>':['pending','failed','extracting'].includes(p.state)?'<button data-lmp-retry="'+e(p.id)+'">Extract / retry</button>':'<button data-lmp-open="'+e(p.id)+'">View source</button>']));
-  if(tab==='periods'){
-   const groups=new Map();for(const row of rows){const key=periodKey(row),g=groups.get(key)||{count:0,cents:0,unresolved:0};g.count++;if(row.cost===null)g.unresolved++;else g.cents+=Math.round(Number(row.cost)*100);groups.set(key,g);}
-   html='<h2>Earthworks production · LMP</h2><p>'+e($('lmp-from').value||'Earliest')+' to '+e($('lmp-to').value||'Latest')+' · '+e($('lmp-period').selectedOptions[0].text)+' · '+e(window.businessImportDestination?.()?.label||'Selected workspace scope')+'</p><p>Generated '+e(new Date().toLocaleString('en-AU',{timeZone:'Australia/Brisbane'}))+' AEST'+($('lmp-search').value?' · Search: '+e($('lmp-search').value):'')+'</p>'+table(['Period starts','Activities','Reviewed base cost','Unresolved rows'],[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([key,g])=>[e(key),e(g.count),e(money(g.cents/100)),e(g.unresolved)]));
-  }
-  if(tab==='periods')html+=activitySummary(rows)+equipmentSummary(rows);
+  if(tab==='periods')prepareWeather(rows);
+  if(tab==='periods')html=window.LmpReport.render({rows,weather,activityCodes:catalog.activity_codes||[],from:$('lmp-from').value,to:$('lmp-to').value,period:$('lmp-period').value,context:window.businessImportDestination?.()?.label||'Selected workspace scope',search:$('lmp-search').value,basis:report.basis||catalog.basis||''});
   if(tab==='rates')html='<p>Supplied Schedule of Rates · '+e(catalog.version)+'. Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.</p>'+table(['Code','Category','Item','Unit','Rate','Minimum','Mobilisation','Demobilisation','SOR page'],catalog.rates.map(r=>[e(r.id),e(r.group),e(r.name),e(r.unit),e(money(r.rate)),e(r.minimum?r.minimum+' h / '+r.minimum_basis:'—'),e(r.mobilisation===null?'Not listed':money(r.mobilisation)),e(r.demobilisation===null?'Not listed':money(r.demobilisation)),e(r.page)]));
   if(tab==='rates')html=fleetHtml()+'<section id="lmp-sor"><h2>Schedule of rates</h2>'+html+'</section>';
+  document.body.classList.toggle('lmp-report-mode',tab==='periods');
   $('lmp-content').innerHTML=html;
+  $('lmp-content').querySelectorAll('[data-lmp-weather-retry]').forEach(button=>button.onclick=()=>{prepareWeather(filtered(),true);render();});
   if(tab==='staging')staging.bind($('lmp-content'),$('lmp-search').value);
   $('lmp-content').querySelectorAll('[data-lmp-fleet]').forEach(b=>b.onclick=()=>editFleet(b.dataset.lmpFleet));
   $('lmp-add-fleet')?.addEventListener('click',()=>editFleet(''));
@@ -174,7 +177,28 @@
  document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.lmpTab;render();});
  $('lmp-refresh').onclick=load;$('lmp-upload').onclick=upload;$('lmp-csv').onclick=csv;$('lmp-search').oninput=render;
  for(const id of ['lmp-from','lmp-to','lmp-period'])$(id).onchange=load;
- $('lmp-print').onclick=()=>{tab='periods';render();document.body.classList.add('lmp-print');window.print();};window.addEventListener('afterprint',()=>document.body.classList.remove('lmp-print'));
+ let printState=null;
+ function preparePrint(){
+  if(!document.body.classList.contains('lmp-contractor-active')||['importer','rates'].includes(currentPage))return;
+  const main=document.querySelector('main');
+  if(!printState)printState={tab,x:window.scrollX,y:window.scrollY,mainX:main?.scrollLeft||0,mainY:main?.scrollTop||0};
+  if(tab!=='periods'||!$('lmp-report-document')){tab='periods';render();}
+  document.body.classList.remove('eos-period-print','eos-production-print','geo-print');
+  const old=$('eos-print-page-style');if(old)old.media='not all';
+  document.body.classList.add('lmp-print');main?.scrollTo(0,0);window.scrollTo(0,0);
+ }
+ $('lmp-print').onclick=async()=>{
+  const key=scope(),page=currentPage,seq=request;preparePrint();await weatherPending;
+  if(key!==scope()||page!==currentPage||seq!==request||!document.body.classList.contains('lmp-contractor-active')){document.body.classList.remove('lmp-print');printState=null;return;}
+  render();window.print();
+ };
+ window.addEventListener('beforeprint',preparePrint);
+ window.addEventListener('afterprint',()=>{
+  document.body.classList.remove('lmp-print');
+  if(!printState)return;const previous=printState;printState=null;
+  if(document.body.classList.contains('lmp-contractor-active')){tab=previous.tab;render();}
+  document.querySelector('main')?.scrollTo(previous.mainX,previous.mainY);window.scrollTo(previous.x,previous.y);
+ });
  const modes={
   'app-home':['periods','Earthworks overview','LMP activities, source reports and reviewed base costs.'],
   importer:['staging','Import LMP reports','Upload, review the extracted rows in the grid, then import your selection. Source PDFs are saved automatically.'],
@@ -191,7 +215,7 @@
   document.body.classList.toggle('lmp-contractor-active',enabled);
   document.body.classList.toggle('lmp-staging-mode',enabled&&page==='importer');
   panel.hidden=!enabled;
-  if(!enabled){request++;return false;}
+  if(!enabled){request++;weatherRequest++;weatherKey='';weather={loading:false,data:null,error:''};weatherPending=Promise.resolve();document.body.classList.remove('lmp-report-mode','lmp-print');return false;}
   const host=$('page-'+page);host.append(panel);host.classList.add('lmp-contractor-mode');
   $('eos-scope-selection-label').textContent='Earthworks reports';
   tab=mode[0];$('lmp-page-title').textContent=mode[1];$('lmp-page-description').textContent=mode[2];

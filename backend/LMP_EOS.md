@@ -118,6 +118,17 @@ label and category into the register, CSV and printable Production Report. Repor
 group activity counts, confirmed hours and reviewed base costs by day, Monday-based
 week or calendar month; uncoded rows and unresolved time/costs remain visible.
 
+Production Reports use the shared white A4 document and repeating DrillOps header.
+The main diagram aligns the drilling reports' regional weather strip above daily
+stacked columns for active earthworks, other work and unclassified time. Productive
+activity codes count as active earthworks; no duration is inferred for unresolved
+rows. Donuts show activity share and workstream allocations, a line chart shows
+period costs, and bars compare activity costs, sites and equipment hours. Weather
+loads independently through the existing weather endpoint; unavailable observations
+remain gaps. Long breakdowns continue across chart panels without dropping groups.
+Both Print / save PDF and browser printing use this
+layout; the activity register and CSV retain the detailed source rows.
+
 Confirmed activity hours require a reviewed, dated interval and a known operator.
 Missing or ditto identities and overlapping operator/equipment intervals are
 excluded pending review. These operational hours remain separate from billable

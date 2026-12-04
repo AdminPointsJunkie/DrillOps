@@ -102,7 +102,7 @@ function renderEosPeriodReport(){
 }
 printPeriodReport=function(){if(!eosPeriodSummary)return;prepareEosPrint();window.print();};
 let eosPrintScroll=null;
-function prepareEosPrint(){if(isPageActive('reports')&&eosPeriodSummary){
+function prepareEosPrint(){if(!document.body.classList.contains('lmp-contractor-active')&&isPageActive('reports')&&eosPeriodSummary){
  const main=document.querySelector('main');
  if(!eosPrintScroll)eosPrintScroll={x:window.scrollX,y:window.scrollY,mainX:main.scrollLeft,mainY:main.scrollTop};
  main.scrollTo(0,0);window.scrollTo(0,0);
