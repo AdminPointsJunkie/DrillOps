@@ -12,6 +12,7 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
  const rowKey=(page,index)=>page.id+':'+index;
  const docFor=page=>drafts.get(page.id)?.document||page.document;
  const dirty=()=>drafts.size>0;
+ function lockGrid(){document.querySelectorAll('.lmp-staging input,.lmp-staging select,.lmp-staging button').forEach(control=>control.disabled=true);}
  function ingest(next,nextKey){
   if(key!==nextKey){pages=[];drafts.clear();chosen.clear();key=nextKey;}
   pages=next.filter(p=>p.document&&Array.isArray(p.document.rows));
@@ -45,6 +46,7 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
   host.querySelectorAll('[data-lmp-select]').forEach(input=>input.onchange=()=>{input.checked?chosen.add(input.dataset.lmpSelect):chosen.delete(input.dataset.lmpSelect);counters();});
   host.querySelectorAll('[data-lmp-source]').forEach(button=>button.onclick=()=>source(button.dataset.lmpSource));
   host.querySelectorAll('[data-field]').forEach(input=>input.oninput=()=>{
+   if(saving)return;
    const page=pages.find(p=>p.id===input.dataset.page);if(!page?.can_edit)return;
    if(!drafts.has(page.id))drafts.set(page.id,{id:page.id,revision:page.revision,document:structuredClone(page.document)});
    const doc=drafts.get(page.id).document,field=input.dataset.field,value=input.type==='checkbox'?input.checked:numeric.has(field)?(input.value===''?null:input.value):input.value;
@@ -55,9 +57,10 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
   host.querySelector('#lmp-discard-drafts').onclick=async()=>{if(saving)return;drafts.clear();reportImportBusy=false;await reload();status('Discarded unsaved grid edits. Saved records are unchanged.');};
   host.querySelector('#lmp-save-drafts').onclick=()=>save(false);
   host.querySelector('#lmp-import-selection').onclick=()=>save(true);
+  if(saving)lockGrid();
  }
  async function save(importSelected){
-  if(saving||(!dirty()&&!importSelected))return;saving=true;setBusy(true);status(importSelected?'Saving edits and importing selected rows…':'Saving draft edits…');
+  if(saving||(!dirty()&&!importSelected))return;saving=true;setBusy(true);lockGrid();status(importSelected?'Saving edits and importing selected rows…':'Saving draft edits…');
   try{
    if(dirty()){
     const saved=await api('/staging/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages:[...drafts.values()]})});

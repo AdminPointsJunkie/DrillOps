@@ -16,7 +16,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
-let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null;
+let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null;
 fixture.record.document.rows[0].imported=true;
 const staged=structuredClone(fixture.record);staged.id='22222222-2222-4222-8222-222222222222';staged.page_number=3;
 staged.document.rows=[0,1].map(()=>({...structuredClone(fixture.record.document.rows[0]),imported:false,reviewed:false}));
@@ -33,7 +33,7 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/eos/lmp/fleet/apply'&&request.method()==='POST'){applied=true;data={pages_updated:1,rows_updated:1};}
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
  if(path==='/eos/lmp/staging')data={pages:[fixture.record,staged],next:null};
- if(path==='/eos/lmp/staging/save'){saved=JSON.parse(request.postData());assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
+ if(path==='/eos/lmp/staging/save'){saved=JSON.parse(request.postData());await new Promise(resolve=>{releaseSave=resolve;});assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
  if(path==='/eos/lmp/staging/import'){importPayload=JSON.parse(request.postData());assert.equal(importPayload.pages[0].revision,staged.revision);for(const index of importPayload.pages[0].row_indices)staged.document.rows[index].imported=true;staged.revision++;data={pages:[staged],imported_rows:importPayload.pages[0].row_indices.length};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record,staged],next:null};
  if(path==='/eos/lmp/pages/'+staged.id)data=staged;
@@ -83,7 +83,14 @@ try{
  assert.equal(await page.locator('#lmp-review-form input').count(),0,'source preview does not show the old tall edit form');
  await page.locator('#lmp-close').click();
  assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).inputValue(),'IB-26-054A','source preview preserves draft edits');
- await page.locator('#lmp-save-drafts').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Draft edits saved'));
+ await page.locator('#lmp-save-drafts').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Saving draft edits…');
+ assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).isDisabled(),true,'pending save locks cells before the response');
+ assert.equal(await page.locator('[data-lmp-group=equipment]').isDisabled(),true);
+ assert.equal(await page.locator('[data-lmp-source]').first().isDisabled(),true);
+ assert.equal(await page.locator('#lmp-import-selection').isDisabled(),true);
+ while(!releaseSave)await new Promise(resolve=>setTimeout(resolve,10));releaseSave();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Draft edits saved'));
+ assert.equal(await page.getByRole('textbox',{name:'Page 3 row 1 Hole IDs',exact:true}).isDisabled(),false,'saved grid unlocks after refresh');
  assert.equal(saved.pages[0].document.rows[0].hole_ids,'IB-26-054A');assert.equal(saved.pages[0].revision,1);assert.equal(staged.document.rows[0].imported,false,'save does not import');
  await page.getByRole('checkbox',{name:'Select page 3 row 1',exact:true}).check();
  await page.locator('#lmp-import-selection').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('1 rows imported'));
