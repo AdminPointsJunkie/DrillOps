@@ -249,5 +249,3 @@ def test_read_only_overlay_obeys_site_company_and_group_and_keeps_other_rows():
     assert result[-1] is master
     cur=ReadOnlySources([])
     assert refresh_visible_cad(cur,[master],'company-a')==[master] and cur.calls==[]
-
-
