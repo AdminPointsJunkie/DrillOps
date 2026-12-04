@@ -1,10 +1,10 @@
 /* Editable source rows remain staged until the user imports a selection. */
-window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refreshView,rates}){
+window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refreshView,rates,activityCodes}){
  const e=encode;
  let pages=[],drafts=new Map(),chosen=new Set(),group='essentials',includeImported=false,key='',saving=false;
  const groups={
-  essentials:[['date','Date'],['operator','Operator'],['start','Start'],['end','Finish'],['task','Task'],['location_raw','Written location'],['site','Site'],['workstream','Workstream'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs']],
-  equipment:[['equipment_id','Call sign'],['equipment_type','Equipment'],['smu_start_raw','SMU start'],['smu_finish_raw','SMU finish'],['machine_hours','Machine h'],['labour_rate_id','Labour rate'],['labour_hours','Labour h'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Equipment qty'],['chargeable','Chargeable'],['reviewed','Costing reviewed']],
+  essentials:[['date','Date'],['operator','Operator'],['start','Start'],['end','Finish'],['task','Task'],['activity_code','Activity code'],['location_raw','Written location'],['site','Site'],['workstream','Workstream'],['hole_ids','Hole IDs'],['pad_ids','Pad IDs'],['site_ids','Site IDs']],
+  equipment:[['equipment_id','Call sign'],['equipment_type','Equipment'],['smu_start_raw','SMU start'],['smu_finish_raw','SMU finish'],['machine_hours','Machine h'],['labour_rate_id','Labour rate'],['labour_hours','Labour h'],['equipment_rate_id','Equipment rate'],['equipment_quantity','Equipment qty'],['chargeable','Chargeable'],['reviewed','Source / allocation reviewed']],
   raw:[['time_in_raw','Written start'],['time_out_raw','Written finish'],['water_loads_raw','Water tally'],['water_loads','Loads'],['litres_per_load','L/load'],['standby_hours','Standby h'],['notes','Notes'],['review_note','Review note'],['date_raw','Written date'],['report_notes','Report notes']]
  };
  const numeric=new Set(['machine_hours','labour_hours','equipment_quantity','water_loads','litres_per_load','standby_hours']);
@@ -27,7 +27,12 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
   const value=field==='report_notes'?x.doc.notes:headers.has(field)?x.doc[field]:field==='operator'?x.row.operator||x.doc.operator:x.row[field];
   const attrs=' data-page="'+e(x.page.id)+'" data-row="'+x.index+'" data-field="'+field+'" aria-label="Page '+x.page.page_number+' row '+(x.index+1)+' '+e(label)+'" '+(!x.page.can_edit?'disabled':'');
   let control;
-  if(['chargeable','reviewed'].includes(field))control='<input type="checkbox"'+attrs+(value?' checked':'')+'>';
+  if(['chargeable','reviewed'].includes(field))control='<input type="checkbox"'+attrs+(value?' checked':'')+'>'+(field==='reviewed'?'<small>Confirms source details and activity times; rates may still need mapping.</small>':'');
+  else if(field==='activity_code'){
+   const codes=activityCodes(),activity=codes.find(item=>item.code===value),suggestion=codes.find(item=>item.code===x.row.suggested_activity_code);
+   control='<select'+attrs+'><option value="">Unclassified</option>'+codes.map(item=>'<option value="'+e(item.code)+'"'+(item.code===value?' selected':'')+'>'+e(item.code+' · '+item.label)+'</option>').join('')+'</select><small data-activity-category>'+e(activity?activity.category.charAt(0).toUpperCase()+activity.category.slice(1):'Unclassified')+'</small>';
+   if(!value&&suggestion)control+='<button type="button" class="lmp-activity-suggestion" data-lmp-suggest="'+e(suggestion.code)+'" data-page="'+e(x.page.id)+'" data-row="'+x.index+'" title="'+e(x.row.activity_suggestion_reason||'Check the task before accepting')+'" '+(!x.page.can_edit?'disabled':'')+'>Use suggestion: '+e(suggestion.label)+'</button>';
+  }
   else if(field.endsWith('_rate_id'))control='<select'+attrs+'><option value="">Unmapped</option>'+rates().filter(r=>(r.group==='Labour')===(field==='labour_rate_id')).map(r=>'<option value="'+e(r.id)+'"'+(r.id===value?' selected':'')+'>'+e(r.name+' · $'+r.rate+'/'+r.unit)+'</option>').join('')+'</select>';
   else control='<input'+attrs+' type="'+(field==='date'?'date':numeric.has(field)?'number':'text')+'"'+(numeric.has(field)?' min="0" step="any"':'')+' value="'+e(value??'')+'" title="'+e(value??'')+'">';
   const raw=field==='start'?x.row.time_in_raw:field==='end'?x.row.time_out_raw:field==='date'?x.doc.date_raw:'';
@@ -52,8 +57,18 @@ window.createLmpStaging=function({api,encode,status,source,setBusy,reload,refres
    const doc=drafts.get(page.id).document,field=input.dataset.field,value=input.type==='checkbox'?input.checked:numeric.has(field)?(input.value===''?null:input.value):input.value;
    if(headers.has(field)){doc[field==='report_notes'?'notes':field]=value;host.querySelectorAll('[data-page="'+page.id+'"][data-field="'+field+'"]').forEach(el=>{if(el!==input)el.value=value;});}
    else doc.rows[Number(input.dataset.row)][field]=value;
+   if(field==='task'){
+    doc.rows[Number(input.dataset.row)].suggested_activity_code='';doc.rows[Number(input.dataset.row)].activity_suggestion_reason='';
+    input.closest('tr').querySelector('[data-lmp-suggest]')?.remove();
+   }
+   if(field==='activity_code'){
+    const activity=activityCodes().find(item=>item.code===value);
+    input.parentElement.querySelector('[data-activity-category]').textContent=activity?activity.category.charAt(0).toUpperCase()+activity.category.slice(1):'Unclassified';
+    input.parentElement.querySelector('[data-lmp-suggest]')?.remove();
+   }
    counters();
   });
+  host.querySelectorAll('[data-lmp-suggest]').forEach(button=>button.onclick=()=>{if(saving)return;const input=button.parentElement.querySelector('[data-field=activity_code]');if(input.disabled)return;input.value=button.dataset.lmpSuggest;input.dispatchEvent(new Event('input',{bubbles:true}));});
   host.querySelector('#lmp-discard-drafts').onclick=async()=>{if(saving)return;drafts.clear();reportImportBusy=false;await reload();status('Discarded unsaved grid edits. Saved records are unchanged.');};
   host.querySelector('#lmp-save-drafts').onclick=()=>save(false);
   host.querySelector('#lmp-import-selection').onclick=()=>save(true);

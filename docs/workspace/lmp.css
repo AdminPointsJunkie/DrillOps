@@ -11,3 +11,5 @@ body.lmp-contractor-active #eos-scope-switcher label:has(#eos-project-filter),bo
 .lmp-edit-grid th:first-child,.lmp-edit-grid td:first-child{box-sizing:border-box;width:45px;min-width:45px;padding:5px}
 
 #page-lmp .lmp-stage-groups button[aria-pressed=true]{background:#183d32!important;color:#fff!important}body.lmp-staging-mode .lmp-kpis{display:flex;gap:10px;flex-wrap:wrap}body.lmp-staging-mode .lmp-kpis article{padding:10px 14px;display:flex;align-items:center;gap:16px;flex:1;min-width:160px}body.lmp-staging-mode .lmp-kpis strong{font-size:20px;margin:0}body.lmp-staging-mode #lmp-basis{display:none}.lmp-edit-grid tr:has([data-lmp-select]:checked) td{background:#edf8f1}
+
+.lmp-edit-grid .lmp-cell-activity_code select{width:245px}.lmp-activity-suggestion{display:block;max-width:245px;margin:3px 5px;padding:4px 6px;border:1px solid #cbd7cf;border-radius:3px;background:#f4f8f5;color:#315647;font:inherit;font-size:10px;text-align:left;cursor:pointer}.lmp-activity-report p{max-width:1000px;font-size:12px;line-height:1.6}
