@@ -49,7 +49,7 @@
 
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-trackers1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-trackers1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-trackers2"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-trackers2"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="data">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Data…</div>
@@ -480,6 +480,7 @@
  <header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / QA/QC</div><h1>QA/QC dashboard</h1><p>Site preparation, drill hole data, samples and results.</p></div><div class="qd-actions"><button class="btn-secondary" id="qd-refresh">Refresh</button><button class="btn-primary" id="qd-print" disabled>Print report / PDF</button><a class="btn-secondary" href="./data.html?view=borehole-qaqc">Data quality findings</a></div></header>
  <form id="qd-form" class="tracking-toolbar qd-filters">
   <label>Site<select id="qd-source" required aria-label="Site"></select></label>
+  <label>Hole category<select id="qd-category"><option value="without-sis">All except SIS</option><option value="">All categories</option><option>Exploration</option><option>Gas Riser</option><option>SIS</option><option>Service Hole</option><option>Other</option></select></label>
   <label>View<select id="qd-mode"><option value="latest">All drilling dates</option><option value="period">Drilling date range</option></select></label>
   <label>From<input id="qd-from" type="date" disabled></label><label>To<input id="qd-to" type="date" disabled></label>
   <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Exclude all EF, IB below 458 and CD below 1700</small></label>
@@ -533,9 +534,9 @@
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 
 
-<script src="./workspace/borehole-collars.js?v=20261204-trackers1"></script>
+<script src="./workspace/borehole-collars.js?v=20261204-trackers2"></script>
 <script src="./workspace/borehole-library.js?v=20261204-imports1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261204-trackers1"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261204-trackers2"></script>
 <script src="./workspace/ironbark-refresh.js?v=20261204-imports1"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
 <script src="./workspace/project-registers.js?v=20261204-company1"></script>

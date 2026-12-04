@@ -89,3 +89,15 @@ def test_all_source_closeout_columns_are_available_and_na_is_not_missing():
     data=metrics(build_trackers([header()],[],[dict(kind='boreholes',hole_id='IB458',fields=fields)]))
     closeout=[m for m in data.values() if m['id'].startswith('closeout')]
     assert len(closeout)==6 and all(m['total']==0 and m['percent'] is None for m in closeout)
+
+
+def test_hole_categories_filter_every_tracker_and_honour_saved_choices():
+    hs=[header(h) for h in ('IB458','SIS11V','IB-SV01','IB-GR18','IB459')]
+    regs=[dict(kind='boreholes',hole_id='IB459',fields={'Purpose':'SIS production'})]
+    cells=[dict(borehole='SIS11V',column_name='Hole category',value='Exploration')]
+    data=site_report(hs,[],regs,{},collar_cells=cells,category='without-sis')
+    assert {r['hole'] for r in data['holes']}=={'IB458','SIS11V','IB-SV01','IB-GR18'}
+    assert metrics(data)['quality-location']['total']==4
+    assert data['category']=='without-sis'
+    service=site_report(hs,[],regs,{},category='Service Hole')
+    assert [r['hole'] for r in service['holes']]==['IB-SV01']

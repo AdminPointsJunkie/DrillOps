@@ -22,6 +22,7 @@ from psycopg2.extras import Json
 from borehole_grid import CellEdit, save_cell, converted
 from audit import record_audit_event
 from qaqc_trackers import TRACKER_FIELDS, STATUS_FIELDS, tracker_value
+from borehole_categories import CATEGORIES, hole_category
 
 COLUMNS = ['Borehole', 'Hole category', 'Site', 'Campaign', 'Status', 'Easting', 'Northing',
            'Elevation (m)', 'Datum', 'Zone', 'Height datum', 'Depth (m)',
@@ -34,7 +35,6 @@ HEADER_FIELDS = {'Easting':'Easting', 'Northing':'Northing', 'Elevation (m)':'El
                  'Depth (m)':'TotalDepth', 'Start date':'StartDate', 'Completion date':'CompleteDate',
                  'Site ID':'SiteId', 'Type':'BoreholeType', 'Purpose':'BoreholePurpose1'}
 READONLY = {'Borehole','Site','Campaign','Status','1Point versions','Sources','Checks','Project','Borehole Version','__removed__'}
-CATEGORIES = ('Exploration','Gas Riser','SIS','Service Hole','Other')
 
 
 class CollarEdit(BaseModel):
@@ -78,16 +78,6 @@ def same_value(column, left, right):
         return abs(left-right) <= 0.01 + 1e-8
     if isinstance(left,str) and isinstance(right,str): return left.casefold()==right.casefold()
     return left==right
-
-
-def hole_category(hole, items):
-    text=' '.join(str(s['fields'].get(c) or '') for s in items for c in ('Type','Purpose'))
-    if re.search(r'\bSIS(?:\d|\b)|surface[ -]*to[ -]*in[ -]*seam',hole+' '+text,re.I): return 'SIS'
-    if re.match(r'^(?:(?:IB|CD)[ -]?)?GR[ -]?\d',hole) or re.search(r'\briser\b',text,re.I): return 'Gas Riser'
-    if re.match(r'^(?:IB|CD)?-?SV\d',hole) or re.search(r'tube bundle|compressed air|emulsion|rocsil|inertisation|raw water|fibre optic|consolidation|high voltage',text,re.I):
-        return 'Service Hole'
-    if re.match(r'^(IB|CD|EF)[ -]?\d',hole) or re.search(r'\b(core|cored|chip|PC|FC|OC|exploration)\b',text,re.I): return 'Exploration'
-    return 'Other'
 
 
 def assemble_collars(headers, plans, registers, activities):

@@ -39,7 +39,7 @@ class ApiTests(unittest.TestCase):
         for sql,args in self.conn.calls:self.assertIn('workspace_id=%s',sql)
     def test_bad_dates_and_injection_identifiers_rejected(self):
         self.authorised()
-        for params in ({'source':'campaign:1;select 1'}, {'source':'library:wrong'}, {'source':'campaign:1','mode':'period','start':'2026-12-03','end':'2026-11-01'}):
+        for params in ({'source':'campaign:1;select 1'}, {'source':'library:wrong'}, {'source':'library:wrong','category':'invalid'}, {'source':'campaign:1','mode':'period','start':'2026-12-03','end':'2026-11-01'}):
             self.assertEqual(self.client.get('/borehole-library/qaqc/dashboard',params=params).status_code,400)
         self.assertEqual(self.conn.calls,[])
 

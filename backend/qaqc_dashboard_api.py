@@ -9,6 +9,7 @@ from qaqc_site_audit import site_report, hole_key
 from qaqc_eos_audit import eos_audit
 from register_alignment import alignment
 from project_sites import SITE_ALIASES
+from borehole_categories import CATEGORIES
 
 
 def create_qaqc_dashboard_router(get_conn):
@@ -30,10 +31,11 @@ def create_qaqc_dashboard_router(get_conn):
         return libs
 
     @router.get('/dashboard')
-    def dashboard(request: Request, response: Response, source: str, mode: str = 'latest', start: str = '', end: str = '', exclude_historical: bool = False):
+    def dashboard(request: Request, response: Response, source: str, mode: str = 'latest', start: str = '', end: str = '', exclude_historical: bool = False, category: str = ''):
         response.headers['Cache-Control'] = 'no-store'
         s = scope()
         if mode not in ('latest','period'): raise HTTPException(400,'Choose all dates or a drilling date range.')
+        if category not in ('','without-sis',*CATEGORIES): raise HTTPException(400,'Choose a listed hole category.')
         try: Report(mode, start, end)
         except ValueError as exc: raise HTTPException(400, str(exc))
         kind, _, identifier = source.partition(':')
@@ -89,12 +91,13 @@ def create_qaqc_dashboard_router(get_conn):
                                   (SELECT 1 FROM borehole_library_cells c WHERE c.import_id=r.import_id
                                    AND c.sheet=r.sheet AND c.source_row=r.source_row AND c.column_name='SampleNo'))))""", (iid, s.workspace_id))
                         record_rows=list(overlay_edits(stream, edits))
-                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical,site=job['site_name'],collar_cells=collar_cells)
+                        result=site_report(headers, record_rows, registers, meta, mode, start, end, exclude_historical=exclude_historical,site=job['site_name'],collar_cells=collar_cells,category=category)
                         result['eos_check']=eos_audit(headers,record_rows+drilling_rows,activities,mode,start,end,exclude_historical,site=job['site_name'])
                         allowed={hole_key(h['hole']) for h in result.get('holes',[])} if mode=='period' else None
                         result['alignment']=alignment(registers,exclude_historical,allowed,site=job['site_name'])
                         return result
                 if kind == 'campaign':
+                    if category: raise HTTPException(400,'Choose a site report to filter by hole category.')
                     try: pid = int(identifier)
                     except ValueError: raise HTTPException(400, 'Invalid campaign.')
                     cur.execute('SELECT id,name,program,year,business_project_id,campaign_id FROM projects WHERE id=%s AND workspace_id=%s', (pid, s.workspace_id))

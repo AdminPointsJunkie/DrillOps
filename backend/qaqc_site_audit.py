@@ -4,6 +4,7 @@ import re
 from qaqc_dashboard import Report, day, flag, evidence, key, library_report, campaign_report, cored_hole, CORE_METRICS, CORE_POPULATION
 from project_sites import normalise_site_id, is_ironbark_site_id, source_site
 from qaqc_trackers import build_trackers
+from borehole_categories import hole_category
 
 
 def hole_key(value):
@@ -26,7 +27,7 @@ def rehab_evidence(value, when=None):
     return (None,None)
 
 
-def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False, site='', collar_cells=()):
+def site_report(headers, records, registers, source, mode='latest', start='', end='', exclude_historical=False, site='', collar_cells=(), category=''):
     # Dates select the borehole population, not which of its known flags to erase.
     check = Report('period' if mode == 'period' else 'latest', start, end)
     headers, records, registers = list(headers), list(records), list(registers)
@@ -59,6 +60,19 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         by_id[hole].append(r)
     # Calculations use resolved identities; uploaded records remain unchanged.
     registers=[{**r,'hole_id':hole} for hole,group in by_id.items() for r in group]
+    if category:
+        categories=defaultdict(list)
+        for h in headers:
+            f=h['fields']
+            categories[token(h['borehole'])].append({'fields':{'Type':f.get('BoreholeType'),
+                'Purpose':' '.join(str(f.get('BoreholePurpose'+str(i)) or '') for i in range(1,5))}})
+        for r in registers:
+            if r['kind']=='boreholes':
+                f=r.get('fields') or {}
+                categories[token(r['hole_id'])].append({'fields':{'Type':f.get('Hole Type'),'Purpose':f.get('Purpose')}})
+        resolved={hole:hole_category(hole,items) for hole,items in categories.items()}
+        resolved.update({token(e['borehole']):e['value'] for e in collar_cells if e['column_name']=='Hole category'})
+        headers=[h for h in headers if (resolved[token(h['borehole'])]!='SIS' if category=='without-sis' else resolved[token(h['borehole'])]==category)]
     total = len(headers)
     historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
     if exclude_historical:
@@ -213,6 +227,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     trackers=build_trackers(headers,records,registers,collar_cells)
     result['metrics']+=trackers.pop('metrics')
     result['trackers']=trackers
+    result['category']=category
     result.update(mode=mode,start=start or None,end=end or None,audit=True,holes=details,
                   exclude_historical=exclude_historical,historical_removed=historical_removed,historical_note=historical_note,
                   labels={'complete':'Recorded','incomplete':'Not recorded','unknown':'Check value','earlier':'Earlier'})

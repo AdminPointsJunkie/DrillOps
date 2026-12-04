@@ -10,7 +10,7 @@
  function clear(){report=null;el('report').hidden=true;el('print').disabled=true;el('detail').close();document.getElementById('qd-print-document')?.remove();}
  function dates(){el('from').disabled=el('mode').value!=='period';el('from').required=el('mode').value==='period';el('to').disabled=el('mode').value==='latest';el('to').required=el('mode').value!=='latest';}
  async function get(path,signal){const response=await fetch(API+'/borehole-library/qaqc/'+path,{cache:'no-store',signal});let data;try{data=await response.json();}catch(_){throw Error('The server returned an unreadable report. Please retry.');}if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Could not load QA/QC data ('+response.status+').');return data;}
- function period(data){return data.mode==='latest'?'All drilling dates':date(data.start)+' – '+date(data.end);}
+ function period(data){return (data.mode==='latest'?'All drilling dates':date(data.start)+' – '+date(data.end))+(data.category?' · '+(data.category==='without-sis'?'All except SIS':data.category):'');}
  function ring(m,mode){
   if(m.unavailable)return '<section class="qd-metric"><h3>'+esc(m.title)+'</h3><p class="qd-unavailable">'+esc(m.unavailable)+'</p></section>';
   const metricLabels=m.labels||labels;
@@ -65,7 +65,7 @@
   if(mode==='period'&&(!el('from').value||el('from').value>el('to').value)){el('message').textContent='Choose From on or before To.';return;}
   el('message').textContent='Preparing the report…';el('message').setAttribute('aria-busy','true');
   const timer=setTimeout(()=>controller?.abort(),120000);
-  try{const params=new URLSearchParams({source,mode,exclude_historical:String(el('exclude-historical').checked),...(mode!=='latest'?{end:el('to').value}:{}),...(mode==='period'?{start:el('from').value}:{})});const data=await get('dashboard?'+params,controller.signal);if(token!==generation)return;report=data;render(data);el('message').textContent='Report ready · '+data.source.name+'. No source records were changed.';}
+  try{const params=new URLSearchParams({source,mode,category:el('category').value,exclude_historical:String(el('exclude-historical').checked),...(mode!=='latest'?{end:el('to').value}:{}),...(mode==='period'?{start:el('from').value}:{})});const data=await get('dashboard?'+params,controller.signal);if(token!==generation)return;report=data;render(data);el('message').textContent='Report ready · '+data.source.name+'. No source records were changed.';}
   catch(e){if(token===generation)el('message').textContent=e.name==='AbortError'?'Report timed out. Press Refresh to retry.':e.message;}
   finally{clearTimeout(timer);if(token===generation)el('message').setAttribute('aria-busy','false');}
  }
@@ -76,6 +76,7 @@
  };
  el('form').onsubmit=e=>{e.preventDefault();load();};el('source').onchange=load;el('mode').onchange=()=>{dates();clear();el('message').textContent='Apply the selected view to refresh all pages.';};for(const id of ['from','to'])el(id).onchange=()=>{clear();el('message').textContent='Apply the selected dates to refresh all pages.';};
  el('exclude-historical').onchange=load;
+ el('category').onchange=load;
  el('refresh').onclick=window.loadQaqcDashboard;
  el('print').onclick=()=>{if(!report)return;document.getElementById('qd-print-document')?.remove();const print=document.createElement('div');print.id='qd-print-document';print.innerHTML=el('report').innerHTML;document.body.append(print);document.body.classList.add('qd-printing');window.print();};
  window.addEventListener('afterprint',()=>document.body.classList.remove('qd-printing'));
