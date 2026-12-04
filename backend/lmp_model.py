@@ -4,13 +4,14 @@ import re
 from datetime import date
 from decimal import Decimal
 from lmp_rates import BY_ID, VERSION, charge, decimal
+from lmp_activities import activity_fields, activity_summary, resource_key, TIME_BASIS
 
 TEXT_FIELDS = ['operator','time_in_raw','time_out_raw','task','location_raw','site','workstream',
                'hole_ids','pad_ids','site_ids','equipment_id','equipment_type','smu_start_raw',
                'smu_finish_raw','water_loads_raw','notes']
 EDIT_FIELDS = TEXT_FIELDS + ['start','end','labour_rate_id','labour_hours','equipment_rate_id',
                             'equipment_quantity','machine_hours','standby_hours','water_loads','litres_per_load',
-                            'chargeable','reviewed','review_note','imported']
+                            'chargeable','reviewed','review_note','imported','activity_code']
 
 def obj(props):
     return {'type':'object','properties':props,'required':list(props),'additionalProperties':False}
@@ -60,7 +61,7 @@ def draft(raw):
                               'labour_rate_id':'','labour_hours':None,
                               'equipment_rate_id':'','equipment_quantity':None,'machine_hours':None,
                               'standby_hours':None,'water_loads':None,'litres_per_load':None,
-                              'chargeable':True,'reviewed':False,'review_note':'','imported':False})
+                              'chargeable':True,'reviewed':False,'review_note':'','imported':False,'activity_code':''})
     return validate(output)
 
 def clock(value):
@@ -89,8 +90,9 @@ def validate(source):
             row[key]=value
         for key in ['chargeable','reviewed','imported']:
             if type(row[key]) is not bool: raise ValueError(f'{key} must be true/false')
+        row.update(activity_fields(original.get('activity_code',''),row['task']))
         issues=[]; notices=[]
-        if not (row['operator'] or report['operator']).strip(): issues.append('Operator needs review')
+        if not resource_key(row['operator'] or report['operator']): issues.append('Operator needs review')
         if not row['task'].strip(): issues.append('Task missing')
         start,end=clock(row['start']),clock(row['end'])
         duration=None
@@ -120,7 +122,7 @@ def validate(source):
                     if row[quantity] is None: issues.append(f'Confirm {prefix} quantity')
                     else:
                         if prefix=='equipment':
-                            if not row['equipment_id'].strip(): issues.append('Confirm equipment call sign')
+                            if not resource_key(row['equipment_id'],True): issues.append('Confirm equipment call sign')
                             if rate['unit']=='hr' and duration is not None and Decimal(row[quantity])>duration:
                                 issues.append('Equipment quantity exceeds row interval')
                             if rate['unit']=='day' and Decimal(row[quantity])>1: issues.append('Daily quantity exceeds one day')
@@ -140,16 +142,53 @@ def validate(source):
         for other_start,other_end,j in intervals[ix+1:]:
             if other_start>=end: break
             a,b=report['rows'][i],report['rows'][j]
-            if (a['operator'] or report['operator']).strip().casefold() != (b['operator'] or report['operator']).strip().casefold(): continue
             if not a['chargeable'] or not b['chargeable']: continue
-            report['rows'][i]['issues'].append('Overlapping labour intervals')
-            report['rows'][j]['issues'].append('Overlapping labour intervals')
+            for kind,key_a,key_b in [
+                ('labour',resource_key(a['operator'] or report['operator']),resource_key(b['operator'] or report['operator'])),
+                ('equipment',resource_key(a['equipment_id'],True),resource_key(b['equipment_id'],True))]:
+                if key_a and key_a==key_b:
+                    for row in [a,b]: row['issues'].append(f'Overlapping {kind} intervals')
     for row in report['rows']:
         row['cost']=None if row['issues'] else str(sum(Decimal(row[k] or 0) for k in ['labour_cost','equipment_cost']))
         if row['cost'] is None: report['unresolved_rows']+=1
         else: total+=Decimal(row['cost'])
     report['cost']=str(total.quantize(Decimal('.01')))
+    activity_times(report['rows'],report['date'],report['operator'])
     return report
+
+
+def activity_times(rows,report_date='',report_operator=''):
+    """Time allocation is independent of rate eligibility, including non-chargeable work.
+
+    Overlaps are excluded rather than allocated between codes or counted twice. Rebuild
+    this metadata after report filtering, so staged rows never affect production totals.
+    """
+    resources={}
+    for row in rows:
+        when=row.get('date',report_date)
+        operator=resource_key(row.get('operator') or report_operator)
+        start,end=clock(row['start']),clock(row['end'])
+        reason=''
+        if not when: reason='Report date needs review'
+        elif not operator: reason='Operator needs review'
+        elif start is None or end is None or end<=start: reason='Confirm the activity start and finish'
+        elif not row['reviewed']: reason='Activity interval needs review'
+        row['activity_hours']=None if reason else row['interval_hours']
+        row['activity_hours_issue']=reason
+        if not when or start is None or end is None or end<=start: continue
+        for kind,key in [('operator',operator),('equipment',resource_key(row['equipment_id'],True))]:
+            if key: resources.setdefault((when,kind,key),[]).append((start,end,row))
+    for (_,kind,_),entries in resources.items():
+        entries.sort(key=lambda value:(value[0],value[1]))
+        for i,(_,end,row) in enumerate(entries):
+            for other_start,_,other in entries[i+1:]:
+                if other_start>=end: break
+                for item in [row,other]:
+                    item['activity_hours']=None
+                    issue=f'Overlapping {kind} intervals; resolve before allocating activity hours'
+                    if issue not in item['activity_hours_issue']:
+                        item['activity_hours_issue']='; '.join(filter(None,[item['activity_hours_issue'],issue]))
+
 
 def summary(records,period='day',imported_only=False):
     rows=[]
@@ -168,11 +207,12 @@ def summary(records,period='day',imported_only=False):
         if not row['chargeable'] or not row['date']: continue
         start,end=clock(row['start']),clock(row['end'])
         if start is not None and end is not None and end>start:
-            for kind,key in [('operator',row['operator']),('equipment',row['equipment_id'])]:
-                if key.strip(): resources.setdefault((row['date'],kind,key.strip().casefold()),[]).append((start,end,row))
+            for kind,key in [('operator',resource_key(row['operator'])),('equipment',resource_key(row['equipment_id'],True))]:
+                if key: resources.setdefault((row['date'],kind,key),[]).append((start,end,row))
         rate=BY_ID.get(row['equipment_rate_id'])
-        if rate and rate['unit']=='day' and row['equipment_id'] and row['equipment_quantity'] is not None:
-            daily.setdefault((row['date'],row['equipment_id'].strip().casefold(),rate['id']),[]).append(row)
+        equipment_key=resource_key(row['equipment_id'],True)
+        if rate and rate['unit']=='day' and equipment_key and row['equipment_quantity'] is not None:
+            daily.setdefault((row['date'],equipment_key,rate['id']),[]).append(row)
     for (_,kind,_),entries in resources.items():
         entries.sort(key=lambda v:(v[0],v[1]))
         for i,(start,end,row) in enumerate(entries):
@@ -190,8 +230,9 @@ def summary(records,period='day',imported_only=False):
             for row in entries:
                 row['issues'].append('Daily equipment quantity exceeds one across reports')
                 row['cost']=None
-    groups={}; total=Decimal(0); unresolved=0
-    for row in rows:
+    activity_times(rows)
+
+    def period_key(row):
         when=row['date'] or 'Undated'
         if when!='Undated':
             d=date.fromisoformat(when)
@@ -199,10 +240,18 @@ def summary(records,period='day',imported_only=False):
                 from datetime import timedelta
                 when=(d-timedelta(days=d.weekday())).isoformat()
             elif period=='month': when=when[:7]
+        return when
+
+    groups={}; total=Decimal(0); unresolved=0
+    for row in rows:
+        when=period_key(row)
         item=groups.setdefault(when,{'period':when,'cost':Decimal(0),'rows':0,'unresolved':0})
         item['rows']+=1
         if row['cost'] is None: unresolved+=1; item['unresolved']+=1
         else: total+=Decimal(row['cost']); item['cost']+=Decimal(row['cost'])
     return {'rows':rows,'periods':[{**v,'cost':str(v['cost'])} for _,v in sorted(groups.items())],
             'cost':str(total),'unresolved_rows':unresolved,'schedule_version':VERSION,
+            'activity_summary':activity_summary(rows),
+            'period_activity_summary':activity_summary(rows,period_key),
+            'activity_time_basis':TIME_BASIS,
             'basis':'Reviewed base charges only. GST treatment unconfirmed. Minimums, standby and mobilisation not included.'}

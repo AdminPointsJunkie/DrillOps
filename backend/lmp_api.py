@@ -18,6 +18,7 @@ from lmp_model import SCHEMA, PROMPT, draft, validate, summary
 from lmp_rates import RATES, VERSION
 from lmp_fleet import create_fleet_router, fleet_rows, suggest_fleet
 from lmp_staging import create_staging_router
+from lmp_activities import ACTIVITY_CODES
 
 MAX_PDF=25_000_000
 
@@ -75,7 +76,7 @@ def create_lmp_router(get_conn,generate_json):
     def catalog():
         scope=read_scope()
         with get_conn() as conn,conn.cursor() as cur: fleet=fleet_rows(cur,scope.workspace_id)
-        return {'rates':RATES,'version':VERSION,'fleet':fleet,'can_manage_fleet':scope.admin,'can_import':bool(scope.campaign_id and (scope.admin or scope.project_id in scope.write_projects or scope.campaign_id in scope.write_campaigns)),
+        return {'rates':RATES,'version':VERSION,'fleet':fleet,'activity_codes':ACTIVITY_CODES,'can_manage_fleet':scope.admin,'can_import':bool(scope.campaign_id and (scope.admin or scope.project_id in scope.write_projects or scope.campaign_id in scope.write_campaigns)),
                 'basis':'Supplied SOR. Confirm applicability and GST treatment. Base charges only; minimums and supplementary charges require reconciliation.'}
 
     @router.post('/imports')
