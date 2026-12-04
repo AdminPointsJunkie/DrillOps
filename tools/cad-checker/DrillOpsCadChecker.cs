@@ -9,25 +9,33 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("DrillOps CAD QAQC")]
-[assembly: System.Reflection.AssemblyDescription("Ironbark collar and gas CAD checks")]
+[assembly: System.Reflection.AssemblyDescription("Ironbark and Carborough Downs collar and gas CAD checks")]
 [assembly: System.Reflection.AssemblyCompany("DrillOps")]
 [assembly: System.Reflection.AssemblyProduct("DrillOps CAD QAQC")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
+        if (args.Length > 0)
+        {
+            if (args.Length == 3 && args[0] == "--convert-xls") return ExcelConverter.Convert(args[1], args[2]);
+            Console.Error.WriteLine("Usage: DrillOps CAD QAQC.exe [--convert-xls INPUT.xls OUTPUT.xlsx]");
+            return 2;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new CheckerForm());
+        return 0;
     }
 }
 
@@ -42,6 +50,11 @@ internal sealed class CheckerForm : Form
     private readonly string settingsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DrillOps", "CAD QAQC");
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
     private readonly TextBox sourceBox = new TextBox(), outputBox = new TextBox(), cadBox = new TextBox();
+    private readonly ComboBox siteBox = new ComboBox();
+    private readonly Dictionary<string, string> sourceRoots = new Dictionary<string, string>();
+    private readonly Dictionary<string, string> outputRoots = new Dictionary<string, string>();
+    private string currentProfile = "ironbark";
+    private bool loadingSettings;
     private readonly Button runButton = new Button(), reportButton = new Button(), browserButton = new Button();
     private readonly CheckBox syncCheck = new CheckBox();
     private readonly Label statusLabel = new Label(), syncLabel = new Label(), countLabel = new Label(), historyLabel = new Label();
@@ -63,14 +76,15 @@ internal sealed class CheckerForm : Form
     {
         Text = "DrillOps | CAD QAQC";
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1180, 860);
-        MinimumSize = new Size(1000, 740);
+        Size = new Size(1180, 897);
+        MinimumSize = new Size(1000, 777);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9F);
         BackColor = Paper;
         ForeColor = Ink;
         BuildLayout();
         LoadSettings();
+        siteBox.SelectedIndexChanged += async delegate { await ChangeSiteAsync(); };
         pollTimer.Interval = 1000;
         pollTimer.Tick += async delegate { await PollAsync(); };
         runButton.Click += async delegate { await RunAsync(); };
@@ -99,7 +113,7 @@ internal sealed class CheckerForm : Form
     {
         var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(22, 16, 22, 10) };
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (float height in new float[] { 72, 127, 47, 57, 130 }) outer.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        foreach (float height in new float[] { 72, 164, 47, 57, 130 }) outer.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
@@ -109,16 +123,19 @@ internal sealed class CheckerForm : Form
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
         header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36)); header.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         header.Controls.Add(LabelFor("DrillOps  /  CAD QAQC", 21F, true), 0, 0);
-        var subtitle = LabelFor("Ironbark collar and gas CAD checks", 10F, false); subtitle.ForeColor = Muted;
+        var subtitle = LabelFor("Ironbark and Carborough Downs · collar and gas CAD checks", 10F, false); subtitle.ForeColor = Muted;
         header.Controls.Add(subtitle, 0, 1);
         var badge = LabelFor("DATA  •  LOCAL CHECKER", 9F, true); badge.ForeColor = Green; badge.Anchor = AnchorStyles.Right; header.Controls.Add(badge, 1, 0);
         outer.Controls.Add(header, 0, 0);
 
-        var paths = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, Margin = new Padding(0, 0, 0, 12) };
+        var paths = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4, Margin = new Padding(0, 0, 0, 12) };
         paths.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116)); paths.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); paths.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
-        AddPathRow(paths, 0, "Source folder", sourceBox, false);
-        AddPathRow(paths, 1, "Save reports to", outputBox, false);
-        AddPathRow(paths, 2, "AutoCAD console", cadBox, true);
+        paths.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
+        var siteCaption = LabelFor("Audit site", 9F, false); siteCaption.Anchor = AnchorStyles.Left; paths.Controls.Add(siteCaption, 0, 0);
+        siteBox.DropDownStyle = ComboBoxStyle.DropDownList; siteBox.Items.AddRange(new object[] { "Ironbark", "Carborough Downs" }); siteBox.Width = 265; siteBox.Margin = new Padding(0, 4, 9, 4); paths.Controls.Add(siteBox, 1, 0); pathControls.Add(siteBox);
+        AddPathRow(paths, 1, "Source folder", sourceBox, false);
+        AddPathRow(paths, 2, "Save reports to", outputBox, false);
+        AddPathRow(paths, 3, "AutoCAD console", cadBox, true);
         outer.Controls.Add(paths, 0, 1);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = false };
@@ -157,7 +174,17 @@ internal sealed class CheckerForm : Form
         findings.Columns[3].DefaultCellStyle.WrapMode = DataGridViewTriState.False;
         findings.CellToolTipTextNeeded += delegate(object sender, DataGridViewCellToolTipTextNeededEventArgs e) { if (e.RowIndex >= 0 && e.ColumnIndex >= 0) e.ToolTipText = Convert.ToString(findings.Rows[e.RowIndex].Cells[e.ColumnIndex].Value); };
         findings.Margin = new Padding(0); body.Controls.Add(findings, 0, 1);
-        history.Dock = DockStyle.Fill; history.BorderStyle = BorderStyle.FixedSingle; history.BackColor = Color.White; history.ForeColor = Ink; history.ItemHeight = 25; history.IntegralHeight = false;
+        history.Dock = DockStyle.Fill; history.BorderStyle = BorderStyle.FixedSingle; history.BackColor = Color.White; history.ForeColor = Ink; history.DrawMode = DrawMode.OwnerDrawFixed; history.ItemHeight = 44; history.IntegralHeight = false;
+        history.DrawItem += delegate(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= history.Items.Count) return;
+            var item = history.Items[e.Index] as RunItem; if (item == null) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var background = new SolidBrush(selected ? Color.FromArgb(225, 236, 228) : Color.White)) e.Graphics.FillRectangle(background, e.Bounds);
+            using (var titleFont = new Font(Font, FontStyle.Bold)) TextRenderer.DrawText(e.Graphics, item.SiteName, titleFont, new Rectangle(e.Bounds.X + 8, e.Bounds.Y + 4, e.Bounds.Width - 16, 18), Ink, TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, item.DateLabel, Font, new Rectangle(e.Bounds.X + 8, e.Bounds.Y + 23, e.Bounds.Width - 16, 18), Muted, TextFormatFlags.EndEllipsis);
+            e.DrawFocusRectangle();
+        };
         history.Margin = new Padding(14, 0, 0, 0); body.Controls.Add(history, 1, 1); outer.Controls.Add(body, 0, 5);
         syncLabel.Text = "Sync uses your signed-in DrillOps browser."; syncLabel.ForeColor = Muted; syncLabel.Dock = DockStyle.Fill; syncLabel.Padding = new Padding(0, 8, 0, 0); syncLabel.AutoEllipsis = true; outer.Controls.Add(syncLabel, 0, 6);
         var footer = LabelFor("Source files remain unchanged  ·  Borehole-tail checks are not included", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 7);
@@ -172,26 +199,54 @@ internal sealed class CheckerForm : Form
         browse.Click += delegate
         {
             if (file) { using (var dialog = new OpenFileDialog { Title = "Select AutoCAD Core Console", Filter = "AutoCAD Core Console (accoreconsole.exe)|accoreconsole.exe", FileName = field.Text, CheckFileExists = true }) { if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.FileName; } }
-            else { using (var dialog = new FolderBrowserDialog { Description = label, SelectedPath = Directory.Exists(field.Text) ? field.Text : "", ShowNewFolderButton = row == 1 }) { if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath; } }
+            else { using (var dialog = new FolderBrowserDialog { Description = label, SelectedPath = Directory.Exists(field.Text) ? field.Text : "", ShowNewFolderButton = label == "Save reports to" }) { if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath; } }
         };
         panel.Controls.Add(browse, 2, row); pathControls.Add(field); pathControls.Add(browse);
     }
 
     private void LoadSettings()
     {
-        sourceBox.Text = Directory.Exists(@"H:\7. Tech Services") ? @"H:\7. Tech Services" : @"\\IB-FILE-01\Ironbark_No1\7. Tech Services";
-        outputBox.Text = Path.Combine(settingsRoot, "exports");
+        loadingSettings = true;
+        sourceRoots["ironbark"] = DefaultSource("ironbark"); sourceRoots["carborough"] = DefaultSource("carborough");
+        outputRoots["ironbark"] = Path.Combine(settingsRoot, "exports", "Ironbark"); outputRoots["carborough"] = Path.Combine(settingsRoot, "exports", "Carborough Downs");
+        sourceBox.Text = sourceRoots["ironbark"];
+        outputBox.Text = outputRoots["ironbark"];
         cadBox.Text = FindAutoCad();
         try
         {
+            string sourceFile = Path.Combine(settingsRoot, "site-sources.json");
+            if (File.Exists(sourceFile)) { var savedSources = Parse(File.ReadAllText(sourceFile)); foreach (string profile in new string[] { "ironbark", "carborough" }) if (TextOf(savedSources, profile) != "") sourceRoots[profile] = TextOf(savedSources, profile); }
+            string outputFile = Path.Combine(settingsRoot, "site-outputs.json");
+            if (File.Exists(outputFile)) { var savedOutputs = Parse(File.ReadAllText(outputFile)); foreach (string profile in new string[] { "ironbark", "carborough" }) if (TextOf(savedOutputs, profile) != "") outputRoots[profile] = TextOf(savedOutputs, profile); }
             string file = Path.Combine(settingsRoot, "settings.json");
-            if (!File.Exists(file)) return;
-            var saved = Parse(File.ReadAllText(file));
-            if (TextOf(saved, "sourceRoot") != "") sourceBox.Text = TextOf(saved, "sourceRoot");
-            if (TextOf(saved, "outputRoot") != "") outputBox.Text = TextOf(saved, "outputRoot");
-            if (TextOf(saved, "autoCadPath") != "") cadBox.Text = TextOf(saved, "autoCadPath");
+            if (File.Exists(file))
+            {
+                var saved = Parse(File.ReadAllText(file));
+                currentProfile = TextOf(saved, "profile") == "carborough" ? "carborough" : "ironbark";
+                if (TextOf(saved, "sourceRoot") != "") sourceRoots[currentProfile] = TextOf(saved, "sourceRoot");
+                if (TextOf(saved, "outputRoot") != "") outputRoots[currentProfile] = TextOf(saved, "outputRoot");
+                if (TextOf(saved, "autoCadPath") != "") cadBox.Text = TextOf(saved, "autoCadPath");
+            }
         }
         catch { statusLabel.Text = "Saved paths could not be read. Select the folders for this computer."; }
+        finally { sourceBox.Text = sourceRoots[currentProfile]; outputBox.Text = outputRoots[currentProfile]; siteBox.SelectedIndex = currentProfile == "carborough" ? 1 : 0; loadingSettings = false; }
+    }
+
+    private static string DefaultSource(string profile) { return profile == "carborough" ? @"G:\16. Technical Services" : @"H:\7. Tech Services"; }
+    private static string SharedSource(string profile) { return profile == "carborough" ? @"\\fitzroyoz.com\global\Carborough Downs (G)\16. Technical Services" : @"\\IB-FILE-01\Ironbark_No1\7. Tech Services"; }
+
+    private async Task ChangeSiteAsync()
+    {
+        if (loadingSettings || busy || currentState == "running") return;
+        sourceRoots[currentProfile] = sourceBox.Text.Trim();
+        outputRoots[currentProfile] = outputBox.Text.Trim();
+        currentProfile = siteBox.SelectedIndex == 1 ? "carborough" : "ironbark";
+        sourceBox.Text = sourceRoots[currentProfile];
+        outputBox.Text = outputRoots[currentProfile];
+        StopBridge(); currentState = "idle"; currentReport = ""; lastRenderedRun = ""; lastHistory = "";
+        reportButton.Enabled = false; findings.Rows.Clear(); countLabel.Text = "Findings"; history.Items.Clear();
+        collar.SetCounts(new Dictionary<string, object>()); gas.SetCounts(new Dictionary<string, object>());
+        await ConnectAsync();
     }
 
     private static string FindAutoCad()
@@ -210,12 +265,16 @@ internal sealed class CheckerForm : Form
 
     private string ConfigJson()
     {
-        return json.Serialize(new Dictionary<string, object> { { "sourceRoot", sourceBox.Text.Trim() }, { "outputRoot", outputBox.Text.Trim() }, { "autoCadPath", cadBox.Text.Trim() } });
+        return json.Serialize(new Dictionary<string, object> { { "profile", currentProfile }, { "sourceRoot", sourceBox.Text.Trim() }, { "outputRoot", outputBox.Text.Trim() }, { "autoCadPath", cadBox.Text.Trim() } });
     }
 
     private void SaveSettings(string config)
     {
         Directory.CreateDirectory(settingsRoot);
+        sourceRoots[currentProfile] = sourceBox.Text.Trim();
+        outputRoots[currentProfile] = outputBox.Text.Trim();
+        File.WriteAllText(Path.Combine(settingsRoot, "site-sources.json"), json.Serialize(sourceRoots), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(settingsRoot, "site-outputs.json"), json.Serialize(outputRoots), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(settingsRoot, "settings.json"), config, new UTF8Encoding(false));
     }
 
@@ -223,9 +282,10 @@ internal sealed class CheckerForm : Form
     {
         if (busy || closing) return;
         busy = true; runButton.Enabled = false;
+        foreach (Control control in pathControls) control.Enabled = false;
         try { await EnsureBridgeAsync(); await PollAsync(); }
         catch (Exception error) { ShowError("Checker could not connect", error); }
-        finally { busy = false; if (!closing) runButton.Enabled = currentState != "running"; }
+        finally { busy = false; if (!closing) { runButton.Enabled = currentState != "running"; foreach (Control control in pathControls) control.Enabled = currentState != "running"; } }
     }
 
     private async Task RunAsync()
@@ -237,9 +297,9 @@ internal sealed class CheckerForm : Form
         {
             string source = sourceBox.Text.Trim(), output = outputBox.Text.Trim(), acad = cadBox.Text.Trim();
             bool sourceAvailable = await Task.Run(() => Directory.Exists(source));
-            if (!sourceAvailable && String.Equals(source.TrimEnd('\\', '/'), @"H:\7. Tech Services", StringComparison.OrdinalIgnoreCase))
+            if (!sourceAvailable && String.Equals(source.TrimEnd('\\', '/'), DefaultSource(currentProfile), StringComparison.OrdinalIgnoreCase))
             {
-                const string sharedSource = @"\\IB-FILE-01\Ironbark_No1\7. Tech Services";
+                string sharedSource = SharedSource(currentProfile);
                 sourceAvailable = await Task.Run(() => Directory.Exists(sharedSource));
                 if (sourceAvailable) { source = sharedSource; sourceBox.Text = sharedSource; }
             }
@@ -336,19 +396,25 @@ internal sealed class CheckerForm : Form
     {
         if (polling || closing || client == null) return;
         polling = true;
+        HttpClient requestClient = client;
         try
         {
-            using (var response = await client.GetAsync("/status"))
+            using (var response = await requestClient.GetAsync("/status"))
             {
-                if ((int)response.StatusCode == 410) { StopBridge(); throw new IOException("This local session expired. Run again to reconnect."); }
+                if (!Object.ReferenceEquals(client, requestClient)) return;
+                if ((int)response.StatusCode == 410)
+                {
+                    StopBridge(); currentState = "failed"; statusLabel.Text = "This local session expired. Run again to reconnect."; syncLabel.Text = "Sync is not confirmed.";
+                    runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; return;
+                }
                 if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
                 var status = Parse(await response.Content.ReadAsStringAsync());
-                if (!closing) RenderStatus(status);
+                if (!closing && Object.ReferenceEquals(client, requestClient)) RenderStatus(status);
             }
         }
         catch (Exception error)
         {
-            if (!closing) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = true; }
+            if (!closing && Object.ReferenceEquals(client, requestClient)) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; }
         }
         finally { polling = false; }
     }
@@ -476,11 +542,104 @@ internal sealed class RunItem
 {
     public readonly Dictionary<string, object> Data;
     public RunItem(Dictionary<string, object> data) { Data = data; }
-    public override string ToString()
+    public string SiteName
     {
-        DateTime date; string value = CheckerForm.TextOf(Data, "generated_at");
-        return DateTime.TryParse(value, out date) ? date.ToLocalTime().ToString("dd MMM yyyy  HH:mm") : CheckerForm.TextOf(Data, "run_id");
+        get { string name = CheckerForm.TextOf(Data, "site_name"); if (name != "") return name; string site = CheckerForm.TextOf(Data, "site"); return site == "carborough" ? "Carborough Downs" : site == "ironbark" || site == "" ? "Ironbark" : site; }
     }
+    public string DateLabel { get { DateTime date; string value = CheckerForm.TextOf(Data, "generated_at"); return DateTime.TryParse(value, out date) ? date.ToLocalTime().ToString("dd MMM yyyy  HH:mm") : CheckerForm.TextOf(Data, "run_id"); } }
+    public override string ToString() { return SiteName + " · " + DateLabel; }
+}
+
+internal static class ExcelConverter
+{
+    // This command is a bounded worker launched by the Node audit runner. It never
+    // attaches to an existing Excel process or receives DrillOps credentials.
+    public static int Convert(string inputArgument, string outputArgument)
+    {
+        object application = null, workbooks = null, blank = null, workbook = null;
+        OwnedProcessJob excelJob = null;
+        bool ownsExcel = false;
+        string temporaryOutput = null;
+        try
+        {
+            string input = LocalPath(inputArgument), output = LocalPath(outputArgument);
+            if (!String.Equals(Path.GetExtension(input), ".xls", StringComparison.OrdinalIgnoreCase) || !File.Exists(input)) throw new IOException("The XLS input copy is unavailable.");
+            if (!String.Equals(Path.GetExtension(output), ".xlsx", StringComparison.OrdinalIgnoreCase) || File.Exists(output)) throw new IOException("Choose a new XLSX output path.");
+            if (!Directory.Exists(Path.GetDirectoryName(output))) throw new IOException("The XLSX output folder is unavailable.");
+            string inputHash = HashFile(input);
+            var existing = new HashSet<int>();
+            foreach (var process in Process.GetProcessesByName("EXCEL")) { using (process) existing.Add(process.Id); }
+            Type excelType = Type.GetTypeFromProgID("Excel.Application");
+            if (excelType == null) throw new IOException("Microsoft Excel must be installed to read this legacy XLS register.");
+            application = Activator.CreateInstance(excelType);
+            dynamic excel = application;
+            int window = (int)excel.Hwnd;
+            uint processId;
+            if (window == 0 || GetWindowThreadProcessId(new IntPtr(window), out processId) == 0 || processId == 0) throw new IOException("Could not identify the new Excel conversion process.");
+            if (existing.Contains((int)processId)) throw new IOException("Excel reused an existing session. Conversion stopped to protect open workbooks.");
+            using (var process = Process.GetProcessById((int)processId))
+            {
+                if (!String.Equals(process.ProcessName, "EXCEL", StringComparison.OrdinalIgnoreCase)) throw new IOException("The Excel conversion process could not be verified.");
+                ownsExcel = true;
+                excelJob = new OwnedProcessJob(process);
+            }
+            excel.Visible = false;
+            excel.AutomationSecurity = 3;
+            excel.EnableEvents = false;
+            excel.DisplayAlerts = false;
+            excel.AskToUpdateLinks = false;
+            excel.ScreenUpdating = false;
+            workbooks = excel.Workbooks;
+            dynamic books = workbooks;
+            // Excel needs a workbook before Calculation can be set reliably.
+            blank = books.Add(-4167);
+            excel.Calculation = -4135;
+            excel.CalculateBeforeSave = false;
+            object missing = Type.Missing;
+            workbook = books.Open(input, 0, true, missing, missing, missing, true, missing, missing, false, false, missing, false, true, 0);
+            dynamic source = workbook;
+            source.CheckCompatibility = false;
+            temporaryOutput = Path.Combine(Path.GetDirectoryName(output), ".drillops-convert-" + Guid.NewGuid().ToString("N") + ".xlsx");
+            source.SaveAs(temporaryOutput, 51, missing, missing, false, false, 1, 2, false, missing, missing, true);
+            source.Close(false, missing, missing); Release(ref workbook);
+            ((dynamic)blank).Close(false, missing, missing); Release(ref blank);
+            excel.Quit();
+            if (!String.Equals(inputHash, HashFile(input), StringComparison.Ordinal)) throw new IOException("The XLS copy changed during conversion; the result was rejected.");
+            if (!File.Exists(temporaryOutput) || new FileInfo(temporaryOutput).Length == 0) throw new IOException("Excel did not create a valid XLSX output.");
+            File.Move(temporaryOutput, output); temporaryOutput = null;
+            return 0;
+        }
+        catch (Exception error)
+        {
+            string message = error.Message.Replace('\r', ' ').Replace('\n', ' ');
+            Console.Error.WriteLine("XLS conversion failed: " + message);
+            return 1;
+        }
+        finally
+        {
+            if (ownsExcel)
+            {
+                try { if (workbook != null) ((dynamic)workbook).Close(false, Type.Missing, Type.Missing); } catch { }
+                try { if (blank != null) ((dynamic)blank).Close(false, Type.Missing, Type.Missing); } catch { }
+                try { if (application != null) ((dynamic)application).Quit(); } catch { }
+            }
+            Release(ref workbook); Release(ref blank); Release(ref workbooks); Release(ref application);
+            if (excelJob != null) excelJob.Dispose();
+            if (temporaryOutput != null) { try { if (File.Exists(temporaryOutput)) File.Delete(temporaryOutput); } catch { } }
+        }
+    }
+    private static string LocalPath(string argument)
+    {
+        if (String.IsNullOrWhiteSpace(argument) || !Path.IsPathRooted(argument)) throw new IOException("Conversion paths must identify local files.");
+        string path = Path.GetFullPath(argument);
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(Path.GetPathRoot(path)).DriveType != DriveType.Fixed) throw new IOException("Copy the XLS into the local audit run before converting it.");
+        for (string ancestor = path; !String.IsNullOrEmpty(ancestor); ancestor = Path.GetDirectoryName(ancestor))
+            if ((File.Exists(ancestor) || Directory.Exists(ancestor)) && (File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) != 0) throw new IOException("Conversion paths cannot use redirected files or folders.");
+        return path;
+    }
+    private static string HashFile(string path) { using (var stream = File.OpenRead(path)) using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(stream)); }
+    private static void Release(ref object value) { try { if (value != null && Marshal.IsComObject(value)) Marshal.FinalReleaseComObject(value); } catch { } finally { value = null; } }
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 }
 
 internal sealed class MetricCard : Control

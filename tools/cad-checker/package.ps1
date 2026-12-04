@@ -4,7 +4,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $packageRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $packageOutput = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $packageOutput) { throw 'The output ZIP already exists. Choose another output filename.' }
-$names = @('DrillOps CAD QAQC.exe','DrillOpsCadChecker.cs','app.manifest','build-gui.ps1','package.ps1','runtime-win-x64.zip','runner.mjs','bridge.mjs','run-cli.mjs','README.md','THIRD-PARTY-NOTICES.txt')
+$names = @('DrillOps CAD QAQC.exe','DrillOpsCadChecker.cs','app.manifest','build-gui.ps1','package.ps1','runtime-win-x64.zip','profiles.mjs','runner.mjs','bridge.mjs','run-cli.mjs','README.md','THIRD-PARTY-NOTICES.txt')
 $files = @($names | ForEach-Object { Get-Item -LiteralPath (Join-Path $packageRoot $_) })
 $files += @(Get-ChildItem -LiteralPath (Join-Path $packageRoot 'engine') -File)
 $files += @(Get-ChildItem -LiteralPath (Join-Path $packageRoot 'tests') -File)

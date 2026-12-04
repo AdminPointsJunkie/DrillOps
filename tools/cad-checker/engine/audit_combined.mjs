@@ -67,8 +67,7 @@ function normaliseBore(value, site = "ironbark") {
   if (site === "carborough") {
     const compact = text
       .replace(/\u00A0/g, " ")
-      .replace(/\s+/g, "")
-      .replace(/STK$/i, "");
+      .replace(/\s+/g, "");
     const candidates = [
       ...compact.matchAll(/\bCD-\d{2}-[A-Z0-9-]+\b/g),
       ...compact.matchAll(/\b(?:CD|AN|BC|DV|GR|GF|SV|WT)-?\d{1,5}[A-Z0-9-]{0,5}\b/g),

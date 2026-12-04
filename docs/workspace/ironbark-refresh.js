@@ -27,12 +27,17 @@
   const manifest=files.find(f=>f.name==='manifest.json');
   if(selected.some(f=>!f)||files.length!==(manifest?4:3))throw Error('Select combined-audit.json, run-metadata.json, verification.json and manifest.json from the same completed run.');
   if(selected.some(f=>f.size>15*1024*1024))throw Error('An audit file exceeds 15 MB.');
+  const auditSite=JSON.parse((await selected[0].text()).replace(/^\uFEFF/,'' )).site;
+  // This browser folder handle belongs to Ironbark. The native checker rechecks
+  // Carborough sources directly; never compare them with files in the IB share.
+  if(auditSite!=='ironbark')root=null;
   cadMessage('Checking the audit and current drawing / spreadsheet checksums…');
   const hashes=root?await sourceFingerprints(root):{},body=new FormData();
   ['audit','metadata','verification'].forEach((key,i)=>body.append(key,selected[i],selected[i].name));body.append('fingerprints',JSON.stringify(hashes));
   if(manifest)body.append('manifest',manifest,manifest.name);
   const result=await request('/project-registers/cad-audit',{method:'POST',body});
-  cadMessage('CAD audit '+result.state+' · '+result.records+' checks · audited '+new Date(result.audit_date).toLocaleString('en-AU')+'\n'+Object.entries(result.source_checks).map(([role,status])=>config.cad.sources[role].split('/').at(-1)+': '+status).join('\n'));
+  const sources=config.cad.profiles?.[result.profile]?.sources||config.cad.sources;
+  cadMessage((result.site||'Ironbark No.1')+' CAD audit '+result.state+' · '+result.records+' checks · audited '+new Date(result.audit_date).toLocaleString('en-AU')+'\n'+Object.entries(result.source_checks).map(([role,status])=>sources[role].split('/').at(-1)+': '+status).join('\n'));
   await window.loadMasterCollars?.();
  }
  el('cad-refresh').onclick=()=>run(async()=>{

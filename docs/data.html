@@ -49,7 +49,7 @@
 
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-cad-exe1"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-cad-exe1"><link rel="stylesheet" href="./workspace/cad-runner.css?v=20261204-cad-exe1"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261204-cad-sites2"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261204-cad-sites2"><link rel="stylesheet" href="./workspace/cad-runner.css?v=20261204-cad-sites2"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="data">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Data…</div>
@@ -476,15 +476,15 @@
  </section>
  <section class="tracking-panel di-panel" id="cad-source-panel">
   <div class="cad-heading"><h2>CAD QAQC checker</h2><span class="cad-state" id="cad-state">Windows checker not connected</span></div>
-  <div class="cad-layout"><p>Check Ironbark collar coordinates and gas annotations, then save the results against your boreholes.</p>
-   <a class="btn-secondary" id="cad-download" href="https://github.com/AdminPointsJunkie/DrillOps/releases/download/cad-checker-v1.0.0/DrillOps-CAD-QAQC-win-x64.zip">Download Windows checker</a></div>
+  <div class="cad-layout"><p id="cad-site">Choose Ironbark or Carborough Downs in the Windows checker to audit collars and gas drawings.</p>
+   <a class="btn-secondary" id="cad-download" href="https://github.com/AdminPointsJunkie/DrillOps/releases/download/cad-checker-v1.1.0/DrillOps-CAD-QAQC-win-x64.zip">Download Windows checker</a></div>
   <div class="qd-actions"><button type="button" class="btn-primary" id="cad-run">Run &amp; sync audit</button><button type="button" class="btn-secondary" id="cad-connect">Connect checker</button><button type="button" class="btn-secondary" id="cad-sync">Sync completed audit</button></div>
   <progress id="cad-progress" max="100" value="0" aria-label="CAD audit progress" hidden></progress><div id="cad-summary"></div>
   <p id="cad-message" role="status" aria-live="polite">Open DrillOps CAD QAQC.exe, then choose Open DrillOps.</p>
   <details><summary>Audit history</summary><div id="cad-history"></div></details>
   <details class="cad-legacy"><summary>Import an existing audit</summary>
   <p>Select the audit, metadata, verification and manifest JSON files from one completed run. Older three-file audits are retained for review and require a new checker run to establish a verified pass.</p>
-  <div class="qd-actions"><button type="button" class="btn-primary" id="ib-cad-refresh">Refresh CAD audit</button><button type="button" class="btn-secondary" id="ib-cad-select">Select audit JSON files</button><input type="file" id="ib-cad-upload" accept=".json" multiple hidden></div>
+  <div class="qd-actions"><button type="button" class="btn-primary" id="ib-cad-refresh">Fetch old Ironbark audit</button><button type="button" class="btn-secondary" id="ib-cad-select">Select audit JSON files</button><input type="file" id="ib-cad-upload" accept=".json" multiple hidden></div>
   <p id="ib-cad-message" role="status" aria-live="polite" style="white-space:pre-line"></p>
   </details>
  </section>
@@ -548,13 +548,13 @@
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 
 
-<script src="./workspace/borehole-collars.js?v=20261204-cad-exe1"></script>
+<script src="./workspace/borehole-collars.js?v=20261204-cad-sites2"></script>
 <script src="./workspace/borehole-library.js?v=20261204-imports1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261204-cad-exe1"></script>
-<script src="./workspace/ironbark-refresh.js?v=20261204-cad-exe1"></script>
-<script src="./workspace/cad-runner.js?v=20261204-cad-exe1"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261204-cad-sites2"></script>
+<script src="./workspace/ironbark-refresh.js?v=20261204-cad-sites2"></script>
+<script src="./workspace/cad-runner.js?v=20261204-cad-sites2"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
-<script src="./workspace/project-registers.js?v=20261204-cad-exe1"></script>
+<script src="./workspace/project-registers.js?v=20261204-cad-sites2"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>
 <script src="./workspace/labs.js?v=20261204-company1"></script>
 <script src="./workspace/business-platform.js?v=20261204-company1"></script>

@@ -9,3 +9,5 @@ Original Ironbark audit scripts were supplied from the user's AutoCAd Audit proj
 Autodesk AutoCAD/AutoCAD LT is not distributed with this package. DWG conversion uses a separately installed and licensed Autodesk Core Console selected by the user.
 
 Microsoft .NET Framework is a Windows prerequisite and is not redistributed by this package.
+
+Microsoft Excel is required for the Carborough Downs legacy XLS master conversion. It is not redistributed by this package; the user's installed, licensed Excel is used on a read-only local copy.

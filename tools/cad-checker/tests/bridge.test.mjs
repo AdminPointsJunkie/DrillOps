@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {startBridge} from '../bridge.mjs';
 
-async function bridge(t, options = {}) {
-  const b = await startBridge({}, {historyLoader: async()=>[], ...options});
+async function bridge(t, options = {}, config = {}) {
+  const b = await startBridge(config, {historyLoader: async()=>[], ...options});
   t.after(() => new Promise(resolve => { b.server.closeAllConnections(); b.server.close(resolve); }));
   b.request = (route, opts = {}) => new Promise((resolve, reject) => {
     const body = opts.raw ?? (opts.body ? JSON.stringify(opts.body) : undefined);
@@ -54,4 +54,10 @@ test('one run at a time, raw bundle and sync outcome flow',async t=>{
 test('expired sessions reject valid old keys',async t=>{
   const b=await bridge(t,{sessionTimeoutMs:1});await new Promise(resolve=>setTimeout(resolve,8));
   assert.equal((await b.request('/status')).status,410);
+});
+
+test('desktop profile is visible and cannot be changed through a browser request',async t=>{
+  const b=await bridge(t,{}, {profile:'carborough'});
+  const status=await b.request('/status');assert.equal(status.data.profile,'carborough');assert.equal(status.data.site,'Carborough Downs');
+  assert.equal((await b.request('/run',{method:'POST',body:{profile:'ironbark'}})).status,400);
 });

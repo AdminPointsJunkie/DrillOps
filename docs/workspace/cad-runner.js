@@ -20,6 +20,7 @@
  function sameCompany(){const c=company();if(!c?.id)throw Error('Choose a company in DrillOps first.');if(companyId&&companyId!==c.id)throw Error('The selected company changed. Press Connect checker to confirm the new company before syncing.');companyId=c.id;return c;}
  function render(status){
   current=status;el('state').textContent=status.state==='complete'?'Audit complete':status.state==='running'?'Checking sources':status.state==='failed'?'Audit failed':'Checker connected';
+  el('site').textContent=(status.site||status.summary?.site||'Ironbark No.1')+' · Collar coordinates and gas annotations';
   const progress=Number(status.progress);el('progress').value=Number.isFinite(progress)?Math.max(0,Math.min(100,progress)):status.state==='complete'?100:0;
   el('progress').hidden=!['running','complete'].includes(status.state);
   const summary=status.summary||{};el('summary').innerHTML=['collar','gas'].filter(k=>summary[k]).map(k=>{
@@ -30,7 +31,7 @@
    else if(status.message)message(status.message,status.state==='failed');buttons();
  }
  async function historyList(){
-  try{const rows=await api('/project-registers/cad-audit/history');el('history').innerHTML=rows.length?'<table class="tracking-table"><thead><tr><th>Audit</th><th>Imported</th><th>Checks</th><th>Sources</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.audit_date?new Date(r.audit_date).toLocaleString('en-AU'):r.filename)+'</td><td>'+esc(new Date(r.created_at).toLocaleString('en-AU'))+'</td><td>'+esc(r.records)+'</td><td>'+esc(Object.values(r.source_checks||{}).join(' · '))+'</td></tr>').join('')+'</tbody></table>':'<p>No CAD audits synced in this company yet.</p>';}catch(e){el('history').textContent=e.message;}
+  try{const rows=await api('/project-registers/cad-audit/history');el('history').innerHTML=rows.length?'<table class="tracking-table"><thead><tr><th>Site</th><th>Audit</th><th>Imported</th><th>Checks</th><th>Sources</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.site||'Ironbark No.1')+'</td><td>'+esc(r.audit_date?new Date(r.audit_date).toLocaleString('en-AU'):r.filename)+'</td><td>'+esc(new Date(r.created_at).toLocaleString('en-AU'))+'</td><td>'+esc(r.records)+'</td><td>'+esc(Object.values(r.source_checks||{}).join(' · '))+'</td></tr>').join('')+'</tbody></table>':'<p>No CAD audits synced in this company yet.</p>';}catch(e){el('history').textContent=e.message;}
  }
  async function sync(){
   if(busy)return;const c=sameCompany();busy=true;buttons();message('Saving the verified CAD audit to '+c.name+'…');
@@ -42,7 +43,7 @@
    }
    body.append('fingerprints',JSON.stringify(bundle.fingerprints||{}));
    const result=await api('/project-registers/cad-audit',{method:'POST',body});lastSynced=current?.run_id||result.run_id||'';
-   const text='Saved to '+c.name+' · '+result.records+' CAD checks. Borehole collars and QAQC trackers refreshed.';
+   const text='Saved to '+c.name+' · '+(result.site||current?.site||'Ironbark No.1')+' · '+result.records+' CAD checks. Borehole collars and QAQC trackers refreshed.';
    message(text);el('state').textContent='Synced to DrillOps';
    try{await local('/sync-result','POST',{ok:true,message:text});}catch(_){}
    await historyList();window.dispatchEvent(new Event('drillops-cad-audit-synced'));await window.loadMasterCollars?.();

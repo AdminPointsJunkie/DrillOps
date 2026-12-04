@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 import project_registers as registers
 from cad_audit import SOURCES, parse_audit
-from test_cad_audit import bundle, parse
+from test_cad_audit import bundle, parse, fixture
 
 
 class Connection:
@@ -27,11 +27,14 @@ class Connection:
     def execute(self,sql,params=()):
         self.last=' '.join(sql.split());self.params=params;self.calls.append((self.last,params))
     def fetchone(self):
-        if "SELECT id,project_id,sha256" in self.last:return self.old
+        if "SELECT id,project_id,sha256" in self.last:
+            return self.old if not self.old or self.old.get('profile','ironbark')==self.params[1] else None
         return None
     def fetchall(self):
-        if 'FROM projects' in self.last:return self.projects
-        if 'DISTINCT ON (kind)' in self.last:return self.dependencies
+        if 'FROM projects' in self.last:
+            import re
+            return [p for p in self.projects if re.sub('[^a-z0-9]','',p['name'].lower()) in self.params[1]]
+        if 'DISTINCT ON (i.kind)' in self.last:return self.dependencies
         if 'summary->' in self.last and "kind='cad_audit'" in self.last:return self.history
         return []
 
@@ -51,16 +54,61 @@ def api(monkeypatch):
     with TestClient(app) as client:yield SimpleNamespace(client=client,conn=conn,scope=scope,auth=auth,saved=saved)
 
 
-def uploads(bound=True):
-    raw,manifest=bundle()
+def uploads(bound=True,profile='ironbark'):
+    raw,manifest=bundle(fixture(profile))
     files={key:(name,content,'application/json') for key,name,content in zip(
         ('audit','metadata','verification'),('combined-audit.json','run-metadata.json','verification.json'),raw)}
     if bound:files['manifest']=('manifest.json',json.dumps(manifest).encode(),'application/json')
     return files
 
 
-def post(api,**data):
-    return api.client.post('/project-registers/cad-audit',data={'fingerprints':json.dumps({k:'a'*64 for k in SOURCES}),**data},files=uploads())
+def post(api,profile='ironbark',**data):
+    return api.client.post('/project-registers/cad-audit',data={'fingerprints':json.dumps({k:'a'*64 for k in SOURCES}),**data},files=uploads(profile=profile))
+
+
+def carborough_project(api):
+    api.conn.projects.append(dict(id=3,name='Carborough Downs',program='Exploration',year=2026,business_project_id='p1',campaign_id='cd26'))
+
+
+def test_carborough_routes_to_its_site_without_ironbark_run_interference(api):
+    carborough_project(api)
+    api.conn.old=dict(id=17,project_id=10,sha256='old',profile='ironbark',generated_at='2026-12-01T00:00:00+00:00')
+    response=post(api,profile='carborough')
+    assert response.status_code==200 and response.json()['site']=='Carborough Downs'
+    parsed,project=api.saved[0]
+    assert project['id']==3 and parsed['profile']=='carborough'
+    assert {r['metrics']['site'] for r in parsed['records']}=={'Carborough Downs'}
+    latest=next(c for c in api.conn.calls if 'SELECT id,project_id,sha256' in c[0])
+    assert latest[1]==('company-a','carborough') and "payload->>'profile'" in latest[0]
+    assert any(params==('company-a:carborough:cad',) for _,params in api.conn.calls)
+
+
+def test_carborough_cannot_be_written_to_ironbark_destination(api):
+    carborough_project(api)
+    assert post(api,profile='carborough',project_id=10).status_code==403
+    assert not api.saved
+
+
+def test_carborough_does_not_fall_back_to_writable_ironbark(api):
+    carborough_project(api);api.conn.projects[-1]['business_project_id']='unshared'
+    assert post(api,profile='carborough').status_code==403 and not api.saved
+
+
+def test_newer_carborough_run_blocks_older_carborough_only(api):
+    carborough_project(api)
+    api.conn.old=dict(id=18,project_id=3,sha256='old',profile='carborough',generated_at='2026-12-01T00:00:00+00:00')
+    assert post(api,profile='carborough').status_code==409
+    assert post(api,profile='ironbark').status_code==200
+
+
+def test_carborough_dependency_checks_use_carborough_projects(api):
+    carborough_project(api);api.conn.dependencies=[dict(kind='boreholes',sha256='b'*64)]
+    response=post(api,profile='carborough')
+    assert response.status_code==200
+    assert api.saved[0][0]['records'][0]['status']=='Source changed — rerun'
+    sql,params=next(c for c in api.conn.calls if 'DISTINCT ON (i.kind)' in c[0])
+    assert params[2]==['carboroughdowns','cdowns','carborough']
+    assert "p.program='Exploration'" in sql
 
 
 def test_company_destination_is_scoped_and_selected_without_campaign_input(api):
@@ -68,9 +116,9 @@ def test_company_destination_is_scoped_and_selected_without_campaign_input(api):
     assert response.status_code==200 and response.json()['state']=='imported'
     assert api.saved[0][1]['id']==10
     query=next(c for c in api.conn.calls if 'FROM projects' in c[0])
-    assert 'workspace_id=%s' in query[0] and query[1]==('company-a',)
+    assert 'workspace_id=%s' in query[0] and query[1]==('company-a',['ironbark','ironbarkno1'])
     latest=next(c for c in api.conn.calls if 'SELECT id,project_id,sha256' in c[0])
-    assert 'workspace_id=%s' in latest[0] and latest[1]==('company-a',)
+    assert 'workspace_id=%s' in latest[0] and latest[1]==('company-a','ironbark')
 
 
 def test_explicit_foreign_destination_is_rejected_before_parsing_or_saving(api):
@@ -154,8 +202,9 @@ def test_newer_imported_dependency_prevents_stale_pass_publication(api):
     parsed=api.saved[0][0]
     assert parsed['records'][0]['status']=='Source changed — rerun'
     assert parsed['records'][1]['status']=='Passed'
-    sql,params=next(c for c in api.conn.calls if 'DISTINCT ON (kind)' in c[0])
+    sql,params=next(c for c in api.conn.calls if 'DISTINCT ON (i.kind)' in c[0])
     assert 'workspace_id=%s' in sql and params[0]=='company-a'
+    assert params[2]==['ironbark','ironbarkno1']
 
 
 def test_history_reads_only_selected_company_with_bounded_results(api):

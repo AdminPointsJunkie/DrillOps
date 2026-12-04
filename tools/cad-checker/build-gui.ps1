@@ -6,7 +6,7 @@ $arguments = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/lan
   ('/win32manifest:' + (Join-Path $buildRoot 'app.manifest')),
   ('/out:' + (Join-Path $buildRoot 'DrillOps CAD QAQC.exe')),
   '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
-  '/reference:System.Windows.Forms.dll', '/reference:System.Net.Http.dll', '/reference:System.Web.Extensions.dll',
+  '/reference:System.Windows.Forms.dll', '/reference:System.Net.Http.dll', '/reference:System.Web.Extensions.dll', '/reference:Microsoft.CSharp.dll',
   '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
   (Join-Path $buildRoot 'DrillOpsCadChecker.cs'))
 & $compiler @arguments

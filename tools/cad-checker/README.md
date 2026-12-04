@@ -1,19 +1,19 @@
 # DrillOps CAD QAQC
 
-Portable Windows checker for **Ironbark collar coordinates and gas-result drawings**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
+Portable Windows checker v1.1.0 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
 
 ## Run and sync
 
-1. Set the source folder to `H:\7. Tech Services`, or browse to the equivalent company-network folder. The checker falls back to `\\IB-FILE-01\Ironbark_No1\7. Tech Services` when the default mapped drive is unavailable.
+1. Choose **Ironbark** or **Carborough Downs**. Ironbark uses `H:\7. Tech Services`; Carborough uses `G:\16. Technical Services`. Browse to the equivalent company-network folder when needed. Each site's folder selection is remembered separately.
 2. Select the installed AutoCAD Core Console (`accoreconsole.exe`). AutoCAD LT 2026 is supported by the tested workflow. A working licensed AutoCAD installation is required; Autodesk software is not included.
-3. Select the output folder and click **Run & sync**. The checker makes verified local copies, exports the two drawings, compares collars and gas values, and verifies the resulting Excel workbook.
+3. Select the output folder and click **Run & sync**. The checker makes verified local copies, exports the two drawings, compares collars and gas values, and verifies the resulting Excel workbook. Carborough's legacy `.xls` master is converted from its local copy using **installed Microsoft Excel**, with macros, external-link updating and recalculation disabled. Ironbark does not require Excel.
 4. DrillOps opens in your browser. Sign in and select the intended company there. The Data Import page receives the completed audit through a temporary local connection. Credentials remain in your browser. Keep the checker open until the sync outcome appears.
 
 Your browser may ask to allow the DrillOps site to connect to the local checker. This is browser local-network access, not a ChatGPT extension or file-upload dependency. If syncing is unavailable, the complete evidence remains in the output folder for manual import in DrillOps.
 
 ## Files and results
 
-The scope uses these five source files relative to the source folder:
+Ironbark uses these five source files relative to its source folder:
 
 - `12. Exploration/IB Master Borehole Spreadsheet.xlsx`
 - `12. Exploration/2. Survey Request/IB- Survey Requests.xlsx`
@@ -21,7 +21,17 @@ The scope uses these five source files relative to the source folder:
 - `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6006 Ironbark No1 Borehole Base Map.dwg`
 - `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6007 Ironbark No1 Gas Compliance Results.dwg`
 
-Completed runs are retained in `%LOCALAPPDATA%\DrillOps\CAD QAQC\runs\<run_id>`. A complete extra copy goes into your chosen output folder. The run contains the Excel report, detailed audit JSON, verification JSON, source-copy metadata and a SHA-256 manifest. Exact source/copy/DXF paths and engine hashes are retained. Original files are rehashed at completion and again before browser sync; changed sources require a fresh run.
+Carborough Downs uses:
+
+- `17. Exploration/Master Borehole Spreadsheet.xls`
+- `17. Exploration/2026/2026 CD Survey Requests.xlsx`
+- `4. Gas Drainage/16.4.1  Results/CDCMC Gas Compliance Register.xlsx`
+- `11. Drawing Register/29. Drawings/CD6000 OVERLAYS/CD6001 BHBasemap.dwg`
+- `11. Drawing Register/29. Drawings/CD6000 OVERLAYS/CD6015 Gas Compliance Results.dwg`
+
+The network fallbacks are `\\IB-FILE-01\Ironbark_No1\7. Tech Services` and `\\fitzroyoz.com\global\Carborough Downs (G)\16. Technical Services`. Carborough uses the `CDJV All Holes Final` master sheet and completed `Final Pick Ups` survey evidence. It compares the register's weighted average from the 1.34 g/cc ARD block, falling back to the 1.35 block when needed. Ironbark retains its highest-sample rule. Borehole suffixes, including C, R and STK, remain distinct.
+
+Completed runs are retained in `%LOCALAPPDATA%\DrillOps\CAD QAQC\runs\<run_id>`. A complete extra copy goes into your chosen output folder. Site names appear in history and report filenames. The run contains the Excel report, detailed audit JSON, verification JSON, source-copy metadata and a SHA-256 manifest. Exact source/copy/DXF paths and engine hashes are retained; Carborough also binds the original XLS to the converted analysis XLSX by separate hashes. Original files are rehashed at completion and again before browser sync; changed sources require a fresh run.
 
 The findings and workbook distinguish **exceptions**, **review** and **passed**. A medium-severity matching concern is review, even if the original audit engine labels the raw JSON row PASS. The workbook Exceptions sheets include FAIL and REVIEW rows; the All sheets retain full evidence. This edition does not run the separate borehole-tail audit engine.
 
@@ -35,8 +45,8 @@ The bridge listens only on `127.0.0.1` at a random port. Each native session has
 
 ## Build and verification
 
-Run `build-gui.ps1` with the existing Windows PowerShell/.NET Framework compiler. It builds the x64 executable without installing packages. Run `runtime\node.exe --test tests\runner.test.mjs tests\bridge.test.mjs` for orchestration, checksum, timeout, source-mutation and bridge-access tests. Tests use temporary fixtures and no real AutoCAD session.
+Run `build-gui.ps1` with the existing Windows PowerShell/.NET Framework compiler. It builds the x64 executable without installing packages. Run `runtime\node.exe --test tests\runner.test.mjs tests\bridge.test.mjs tests\carborough-engine.test.mjs` for orchestration, checksum, timeout, source-mutation, site isolation, identity and bridge-access tests. Tests use temporary fixtures and no real AutoCAD session.
 
-For an unattended local run, `runtime\node.exe run-cli.mjs --config settings.json` accepts a JSON object with `sourceRoot`, `outputRoot` and `autoCadPath`. The CLI creates the same verified evidence bundle; it does not sign into DrillOps or upload results.
+For an unattended local run, `runtime\node.exe run-cli.mjs --config settings.json` accepts a JSON object with `profile` (`ironbark` or `carborough`), `sourceRoot`, `outputRoot` and `autoCadPath`. Existing settings without a profile continue to select Ironbark. The CLI creates the same verified evidence bundle; it does not sign into DrillOps or upload results.
 
-Node.js and ExcelJS redistribution notices are in the runtime archive and extracted runtime folder. The checker bundles no Autodesk binary and grants no Autodesk licence.
+Node.js and ExcelJS redistribution notices are in the runtime archive and extracted runtime folder. The checker bundles no Autodesk or Microsoft Office binary and grants no Autodesk or Office licence.

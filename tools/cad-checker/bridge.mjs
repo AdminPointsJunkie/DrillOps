@@ -4,13 +4,15 @@ import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {runAudit, readBundle, loadHistory} from './runner.mjs';
+import {getProfile} from './profiles.mjs';
 
 const ORIGINS = new Set(['https://www.drillops.com.au', 'https://drillops.com.au']);
 const ROUTES = new Map([['/status', 'GET'], ['/run', 'POST'], ['/bundle', 'GET'], ['/sync-result', 'POST']]);
 export async function startBridge(config, options = {}) {
+  const profile = getProfile(config.profile);
   const secret = crypto.randomBytes(32).toString('hex'), secretBytes = Buffer.from(secret);
   const created = Date.now(); let lastActive = created, port;
-  let currentRun = null, state = {state: 'idle', run_id: '', progress: 0, message: 'Ready. Ironbark collar and gas checks.', summary: null, sync: {ok: false, message: 'Not synced'}, history: await (options.historyLoader || loadHistory)()};
+  let currentRun = null, state = {state: 'idle', run_id: '', profile: profile.key, site: profile.name, site_name: profile.name, progress: 0, message: `Ready. ${profile.name} collar and gas checks.`, summary: null, sync: {ok: false, message: 'Not synced'}, history: await (options.historyLoader || loadHistory)()};
   const reply = (res, code, value, origin) => {
     const headers = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Origin'};
     if (origin && ORIGINS.has(origin)) headers['Access-Control-Allow-Origin'] = origin;
@@ -79,7 +81,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const raw = await fs.readFile(process.argv[3], 'utf8');
     if (raw.length > 16384) throw new Error('Settings file too large.');
     const config = JSON.parse(raw.replace(/^\uFEFF/, ''));
-    const {port, key} = await startBridge({sourceRoot: config.sourceRoot, outputRoot: config.outputRoot, autoCadPath: config.autoCadPath});
+    const {port, key} = await startBridge({profile: config.profile, sourceRoot: config.sourceRoot, outputRoot: config.outputRoot, autoCadPath: config.autoCadPath});
     process.stdout.write(JSON.stringify({port, key}) + '\n');
   } catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
 }

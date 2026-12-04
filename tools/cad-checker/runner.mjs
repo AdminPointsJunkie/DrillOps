@@ -4,24 +4,35 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawn, execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {PROFILES, getProfile} from './profiles.mjs';
 
 export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const SOURCES = Object.freeze({
-  master: '12. Exploration/IB Master Borehole Spreadsheet.xlsx',
-  survey: '12. Exploration/2. Survey Request/IB- Survey Requests.xlsx',
-  gasRegister: '12. Exploration/Ironbark Gas Compliance Register.xlsx',
-  baseDwg: '9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6006 Ironbark No1 Borehole Base Map.dwg',
-  gasDwg: '9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6007 Ironbark No1 Gas Compliance Results.dwg'
-});
-export const DEFAULT_ROOT = 'H:\\7. Tech Services';
-export const UNC_ROOT = '\\\\IB-FILE-01\\Ironbark_No1\\7. Tech Services';
-export const VERSION = '1.0.0';
+export const SOURCES = PROFILES.ironbark.sources;
+export const DEFAULT_ROOT = PROFILES.ironbark.defaultRoot;
+export const UNC_ROOT = PROFILES.ironbark.uncRoot;
+export const VERSION = '1.1.0';
 const engineNames = ['audit_combined.mjs', 'build_combined_audit_report.mjs', 'portable-workbook.mjs', 'verify_audit_report.mjs'];
 export const localDataRoot = () => path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || APP_DIR, 'AppData', 'Local'), 'DrillOps', 'CAD QAQC');
-export async function sha256(file) {
-  const digest = crypto.createHash('sha256');
-  for await (const chunk of createReadStream(file)) digest.update(chunk);
-  return digest.digest('hex').toUpperCase();
+export async function sha256(file, options = {}) {
+  const attempts = options.attempts || 3;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    let stream, timer;
+    try {
+      const digest = crypto.createHash('sha256');
+      stream = (options.createStream || createReadStream)(file, {highWaterMark: 1024 * 1024});
+      const reading = (async () => {
+        for await (const chunk of stream) digest.update(chunk);
+        return digest.digest('hex').toUpperCase();
+      })();
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {const error = new Error('Source read timed out');error.code = 'ETIMEDOUT';stream.destroy(error);reject(error);}, options.timeoutMs || 45000);
+      });
+      return await Promise.race([reading, deadline]);
+    } catch (error) {
+      if (attempt === attempts || !['UNKNOWN','EIO','EBUSY','ETIMEDOUT','ECONNRESET','ENETUNREACH'].includes(error.code)) throw new Error(`Could not verify file ${file}: ${error.message}`);
+      await new Promise(resolve => setTimeout(resolve, options.retryDelayMs ?? 500 * attempt));
+    } finally { clearTimeout(timer); if (stream && !stream.destroyed) stream.destroy(); }
+  }
 }
 async function writeJson(file, value) { await fs.writeFile(file, JSON.stringify(value, null, 2), 'utf8'); }
 function safePath(value, label) {
@@ -29,9 +40,9 @@ function safePath(value, label) {
   return path.resolve(value);
 }
 async function exists(file) { try { await fs.access(file); return true; } catch { return false; } }
-export async function resolveSourceRoot(value) {
-  let root = safePath(value || DEFAULT_ROOT, 'Source folder');
-  if (!await exists(root) && root.toLowerCase() === path.resolve(DEFAULT_ROOT).toLowerCase() && await exists(UNC_ROOT)) root = UNC_ROOT;
+export async function resolveSourceRoot(value, profile = getProfile()) {
+  let root = safePath(value || profile.defaultRoot, 'Source folder');
+  if (!await exists(root) && root.toLowerCase() === path.resolve(profile.defaultRoot).toLowerCase() && await exists(profile.uncRoot)) root = profile.uncRoot;
   if (!await exists(root)) throw new Error(`Source folder is unavailable: ${root}. Connect to the company network or choose its current location.`);
   return root;
 }
@@ -83,6 +94,7 @@ export async function loadHistory(root = path.join(localDataRoot(), 'runs')) {
   return history;
 }
 export async function runAudit(config, notify = () => {}, options = {}) {
+  const profile = getProfile(config.profile);
   const runId = options.runId || new Date().toISOString().replace(/[-:TZ.]/g, '') + '_' + crypto.randomBytes(4).toString('hex');
   if (!/^[A-Za-z0-9_-]{5,80}$/.test(runId)) throw new Error('Invalid run ID.');
   const workRoot = options.workRoot || path.join(localDataRoot(), 'runs');
@@ -90,19 +102,20 @@ export async function runAudit(config, notify = () => {}, options = {}) {
   const run = options.executor || execute;
   await fs.mkdir(workRoot, {recursive: true});
   await fs.mkdir(runPath); await fs.mkdir(copies);
-  const update = (progress, message) => notify({state: 'running', run_id: runId, progress, message});
+  const update = (progress, message) => notify({state: 'running', run_id: runId, progress, message, profile: profile.key, site: profile.name});
   try {
     const engine = path.join(APP_DIR, 'engine');
     const engineFiles = [];
     for (const name of engineNames) engineFiles.push({name: `engine/${name}`, sha256: await sha256(path.join(engine, name))});
     engineFiles.push({name: 'runner.mjs', sha256: await sha256(fileURLToPath(import.meta.url))});
-    update(2, 'Checking five Ironbark source files');
-    const root = await resolveSourceRoot(config.sourceRoot);
+    engineFiles.push({name: 'profiles.mjs', sha256: await sha256(path.join(APP_DIR, 'profiles.mjs'))});
+    update(2, `Checking five ${profile.name} source files`);
+    const root = await resolveSourceRoot(config.sourceRoot, profile);
     const autoCad = safePath(config.autoCadPath, 'AutoCAD Core Console');
     if (path.basename(autoCad).toLowerCase() !== 'accoreconsole.exe' || !await exists(autoCad)) throw new Error('Choose the installed AutoCAD Core Console accoreconsole.exe. A licensed AutoCAD installation is required.');
     const outputRoot = safePath(config.outputRoot || path.join(localDataRoot(), 'exports'), 'Output folder');
     const sourceRecords = [], local = {};
-    for (const [role, relative] of Object.entries(SOURCES)) {
+    for (const [role, relative] of Object.entries(profile.sources)) {
       const source = path.join(root, relative), copy = path.join(copies, path.basename(relative));
       const before = await fs.stat(source);
       if (!before.isFile()) throw new Error(`Source is not a file: ${source}`);
@@ -113,7 +126,19 @@ export async function runAudit(config, notify = () => {}, options = {}) {
       sourceRecords.push({Role: role, Source: source, Copy: copy, SourceLength: before.size, SourceLastWriteTimeUtc: before.mtime.toISOString(), SourceHashBefore: sourceHash, CopyHash: copyHash, HashVerified: true});
       local[role] = copy;
     }
-    await writeJson(path.join(runPath, 'input-snapshot.json'), {runId, sources: sourceRecords});
+    await writeJson(path.join(runPath, 'input-snapshot.json'), {runId, profile: profile.key, site: profile.key, sources: sourceRecords});
+    let masterLocalConversion;
+    if (profile.masterFormat === '.xls') {
+      update(12, 'Converting the local Carborough master workbook');
+      const converter = options.converterPath || path.join(APP_DIR, 'DrillOps CAD QAQC.exe');
+      if (!await exists(converter)) throw new Error('The portable checker EXE is required to convert the Carborough legacy master workbook.');
+      const converterHash = await sha256(converter), converted = local.master.replace(/\.xls$/i, '.audit.xlsx');
+      await run(converter, ['--convert-xls', local.master, converted], {cwd: copies, timeoutMs: 120000, logPath: path.join(runPath, 'master-conversion.log'), label: 'Local legacy workbook conversion'});
+      if (!await exists(converted) || (await fs.stat(converted)).size < 20) throw new Error('Excel did not create a usable local XLSX copy. Installed Microsoft Excel is required for the Carborough legacy master workbook.');
+      if (await sha256(converter) !== converterHash) throw new Error('The workbook converter changed during the run.');
+      masterLocalConversion = {sourceFormat: '.xls', auditFormat: '.xlsx', auditCopy: converted, auditCopyHash: await sha256(converted), converter: 'Microsoft Excel via DrillOps CAD QAQC.exe', converterSha256: converterHash};
+      local.master = converted;
+    }
     update(15, 'Verified local copies; exporting collar drawing');
     for (const [index, role] of ['baseDwg', 'gasDwg'].entries()) {
       const dxf = local[role].replace(/\.dwg$/i, '.dxf'), script = path.join(runPath, `${role}-export.scr`);
@@ -125,12 +150,13 @@ export async function runAudit(config, notify = () => {}, options = {}) {
       local[role === 'baseDwg' ? 'baseDxf' : 'gasDxf'] = dxf;
       update(index ? 52 : 32, index ? 'Comparing collars and gas results' : 'Exporting gas-results drawing');
     }
-    const auditPath = path.join(runPath, 'combined-audit.json'), reportPath = path.join(runPath, `Ironbark_Borehole_Audit_${runId}.xlsx`);
+    const auditPath = path.join(runPath, 'combined-audit.json'), reportPath = path.join(runPath, `${profile.reportPrefix}_Borehole_Audit_${runId}.xlsx`);
     const metadataPath = path.join(runPath, 'run-metadata.json'), verificationPath = path.join(runPath, 'verification.json');
     const node = path.join(APP_DIR, 'runtime', 'node.exe');
-    await run(node, [path.join(engine, 'audit_combined.mjs'), '--master', local.master, '--survey', local.survey, '--gas-register', local.gasRegister, '--base-dxf', local.baseDxf, '--gas-dxf', local.gasDxf, '--out', auditPath], {cwd: runPath, timeoutMs: 180000, logPath: path.join(runPath, 'analysis.log'), label: 'Collar and gas analysis'});
+    await run(node, [path.join(engine, 'audit_combined.mjs'), '--site', profile.key, '--master-sheet', profile.masterSheet, '--master', local.master, '--survey', local.survey, '--gas-register', local.gasRegister, '--base-dxf', local.baseDxf, '--gas-dxf', local.gasDxf, '--out', auditPath], {cwd: runPath, timeoutMs: 180000, logPath: path.join(runPath, 'analysis.log'), label: 'Collar and gas analysis'});
     const audit = JSON.parse(await fs.readFile(auditPath, 'utf8'));
     if (!Array.isArray(audit.collar?.rows) || !Array.isArray(audit.gas?.rows)) throw new Error('The audit engine returned an invalid report.');
+    if (audit.site !== profile.key) throw new Error('The audit engine returned the wrong site.');
     for (const role of ['master', 'survey', 'gasRegister', 'baseDxf', 'gasDxf']) {
       if (audit.inputs?.[role]?.path !== local[role] || audit.inputs[role].sha256 !== await sha256(local[role])) throw new Error(`Audit input binding failed for ${role}.`);
     }
@@ -142,25 +168,28 @@ export async function runAudit(config, notify = () => {}, options = {}) {
     const verification = JSON.parse(await fs.readFile(verificationPath, 'utf8'));
     if (verification.allCellsVerified !== true || verification.tablesAndMergesVerified !== true || verification.formulaErrors?.length !== 0 || verification.workbook !== reportPath) throw new Error('Workbook verification did not pass.');
     update(92, 'Rechecking source files and binding the evidence');
-    for (const source of sourceRecords) {
+    for (const [index, source] of sourceRecords.entries()) {
+      update(92 + index, `Rechecking original ${path.basename(source.Source)}`);
       const stat = await fs.stat(source.Source);
       if (await sha256(source.Source) !== source.CopyHash || stat.size !== source.SourceLength || stat.mtime.toISOString() !== source.SourceLastWriteTimeUtc) throw new Error(`Source changed during the audit: ${source.Source}. Results have not been marked complete; run again.`);
       if (await sha256(source.Copy) !== source.CopyHash) throw new Error(`The audit input copy changed during processing: ${source.Copy}. Results have not been marked complete.`);
     }
     for (const file of engineFiles) if (await sha256(path.join(APP_DIR, file.name)) !== file.sha256) throw new Error('The audit engine changed during this run. Run again with the completed checker package.');
+    if (masterLocalConversion && await sha256(masterLocalConversion.auditCopy) !== masterLocalConversion.auditCopyHash) throw new Error('The converted master workbook changed during this run.');
     const generatedAt = new Date().toISOString();
-    const metadata = {runId, generatedAt, allAnalysisUsedLocalCopies: true, sourceFilesUnchanged: true, scope: 'Ironbark collar and gas drawings', xrefPolicy: 'Original filenames are copied together. Absolute drawing references may still be resolved by AutoCAD; the checker reads standalone DXF entities and the separately copied base map, not Xref INSERT geometry.', sources: sourceRecords, collar: {finalPickupBores: audit.collar.rowCount, passed: audit.collar.passed, failed: audit.collar.failed}, gas: {registerBores: audit.gas.rowCount, passed: audit.gas.passed, failed: audit.gas.failed}, report: reportPath, verification: verificationPath};
+    const metadata = {runId, generatedAt, profile: profile.key, site: profile.key, siteName: profile.name, allAnalysisUsedLocalCopies: true, sourceFilesUnchanged: true, scope: `${profile.name} collar and gas drawings`, xrefPolicy: 'Original filenames are copied together. Absolute drawing references may still be resolved by AutoCAD; the checker reads standalone DXF entities and the separately copied base map, not Xref INSERT geometry.', sources: sourceRecords, ...(masterLocalConversion ? {masterLocalConversion} : {}), collar: {finalPickupBores: audit.collar.rowCount, passed: audit.collar.passed, failed: audit.collar.failed}, gas: {registerBores: audit.gas.rowCount, passed: audit.gas.passed, failed: audit.gas.failed}, report: reportPath, verification: verificationPath};
     await writeJson(metadataPath, metadata);
     const inputs = [];
     for (const source of sourceRecords) {
       const item = {role: source.Role, path: source.Source, sha256: source.CopyHash, copy_path: source.Copy, copy_sha256: source.CopyHash};
+      if (source.Role === 'master' && masterLocalConversion) { item.analysis_input_path = masterLocalConversion.auditCopy; item.analysis_input_sha256 = masterLocalConversion.auditCopyHash; }
       if (source.Role.endsWith('Dwg')) { item.dxf_path = local[source.Role === 'baseDwg' ? 'baseDxf' : 'gasDxf']; item.dxf_sha256 = await sha256(item.dxf_path); }
       inputs.push(item);
     }
-    const manifest = {format: 'drillops-cad-audit/v1', run_id: runId, generated_at: generatedAt, completed: true, files: {audit: {name: 'combined-audit.json', sha256: await sha256(auditPath)}, metadata: {name: 'run-metadata.json', sha256: await sha256(metadataPath)}, verification: {name: 'verification.json', sha256: await sha256(verificationPath)}}, inputs, engine: {version: VERSION, files: engineFiles}};
+    const manifest = {format: 'drillops-cad-audit/v1', run_id: runId, profile: profile.key, site: profile.key, site_name: profile.name, generated_at: generatedAt, completed: true, files: {audit: {name: 'combined-audit.json', sha256: await sha256(auditPath)}, metadata: {name: 'run-metadata.json', sha256: await sha256(metadataPath)}, verification: {name: 'verification.json', sha256: await sha256(verificationPath)}}, inputs, engine: {version: VERSION, files: engineFiles}};
     await writeJson(path.join(runPath, 'manifest.json'), manifest);
-    const summary = {...summarize(audit), report_path: reportPath, run_path: runPath, generated_at: generatedAt};
-    const history = {run_id: runId, generated_at: generatedAt, report_path: reportPath, summary};
+    const summary = {...summarize(audit), profile: profile.key, site: profile.name, site_name: profile.name, report_path: reportPath, run_path: runPath, generated_at: generatedAt};
+    const history = {run_id: runId, profile: profile.key, site: profile.name, site_name: profile.name, generated_at: generatedAt, report_path: reportPath, summary};
     await writeJson(path.join(runPath, 'summary.json'), history);
     let exportMessage = '';
     const exportPath = path.join(outputRoot, runId);

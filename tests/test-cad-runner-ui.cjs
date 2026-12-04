@@ -15,7 +15,7 @@ function fixture(fragment='#cad-runner=56789&cad-key='+'A'.repeat(43)){
   if(url.endsWith('/status'))return {ok:true,json:async()=>state};
   if(url.endsWith('/bundle')){onBundle?.();return {ok:true,json:async()=>bundle};}
   if(url.endsWith('/history'))return {ok:true,json:async()=>[]};
-  if(url==='https://api.drillops.com.au/project-registers/cad-audit')return {ok:!failImport,json:async()=>failImport?{detail:'Save failed'}:{records:2,run_id:state.run_id}};
+  if(url==='https://api.drillops.com.au/project-registers/cad-audit')return {ok:!failImport,json:async()=>failImport?{detail:'Save failed'}:{records:2,run_id:state.run_id,site:state.site||'Ironbark No.1'}};
   return {ok:true,json:async()=>({ok:true})};
  };
  w.eval(code);
@@ -29,7 +29,8 @@ function fixture(fragment='#cad-runner=56789&cad-key='+'A'.repeat(43)){
  let imports=f.calls.filter(c=>c.url==='https://api.drillops.com.au/project-registers/cad-audit');assert.equal(imports.length,1);assert(!imports[0].options.headers?.Authorization);assert.equal(imports[0].options.body.get('project_id'),null);
  const file=imports[0].options.body.get('audit'),reader=new f.w.FileReader();const text=new Promise(resolve=>{reader.onload=()=>resolve(reader.result);reader.readAsText(file);});assert.equal(await text,f.raw,'preserve raw JSON bytes');assert.equal(f.refreshes(),1);
  await f.nextPoll();assert.equal(f.calls.filter(c=>c.url==='https://api.drillops.com.au/project-registers/cad-audit').length,1,'one sync per completed run');
- f.setState({state:'complete',run_id:'r2',progress:100,summary:{passed:3}});await f.nextPoll();assert.equal(f.refreshes(),2,'a later native run should also sync');
+ f.setState({state:'complete',run_id:'r2',progress:100,site:'Carborough Downs',profile:'carborough',summary:{collar:{total:3,passed:2,exceptions:1,review:0}}});await f.nextPoll();assert.equal(f.refreshes(),2,'a later native run should also sync');
+ assert.match(f.w.document.getElementById('cad-site').textContent,/Carborough Downs/);assert.match(f.w.document.getElementById('cad-message').textContent,/Carborough Downs/);assert.match(f.w.document.getElementById('cad-summary').textContent,/2 \/ 3/);
  f.setState({state:'idle'});await f.nextPoll();f.w.document.getElementById('cad-run').click();await tick();await tick();
  const run=f.calls.find(c=>c.url.endsWith('/run'));assert.equal(run.options.headers['Content-Type'],'application/json');assert.equal(run.options.body,'{}');
  f.setCompany({id:'another',name:'Other'});await f.nextPoll();assert.match(f.w.document.getElementById('cad-message').textContent,/company changed/);assert.equal(f.refreshes(),2);f.dom.window.close();

@@ -19,11 +19,41 @@ SOURCES = {
     'baseDwg':'9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6006 Ironbark No1 Borehole Base Map.dwg',
     'gasDwg':'9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6007 Ironbark No1 Gas Compliance Results.dwg',
 }
+PROFILES = {
+    'ironbark': {
+        'key':'ironbark','site':'Ironbark No.1','label':'Ironbark',
+        'project_aliases':('ironbark','ironbarkno1'),
+        'sources':SOURCES,'master_sheet':'All Holes Final','gas_metric':'Highest sample',
+    },
+    'carborough': {
+        'key':'carborough','site':'Carborough Downs','label':'Carborough Downs',
+        'project_aliases':('carboroughdowns','cdowns','carborough'),
+        'sources': {
+            'master':'17. Exploration/Master Borehole Spreadsheet.xls',
+            'survey':'17. Exploration/2026/2026 CD Survey Requests.xlsx',
+            'gasRegister':'4. Gas Drainage/16.4.1  Results/CDCMC Gas Compliance Register.xlsx',
+            'baseDwg':'11. Drawing Register/29. Drawings/CD6000 OVERLAYS/CD6001 BHBasemap.dwg',
+            'gasDwg':'11. Drawing Register/29. Drawings/CD6000 OVERLAYS/CD6015 Gas Compliance Results.dwg',
+        },
+        'master_sheet':'CDJV All Holes Final','gas_metric':'Weighted average',
+    },
+}
 AUDIT_PATH='12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/audit-data/runs'
 CAD_COLUMNS=('CAD collar QAQC','CAD gas QAQC','CAD audit date','CAD source check')
 DEPENDENCIES={'collar':('master','survey','baseDwg'),'gas':('gasRegister','baseDwg','gasDwg')}
 LEGACY='Unbound legacy audit / rerun'
+# Current Queensland audits use UTC+10; no Windows tzdata package is required.
+AUDIT_TIMEZONE=timezone(timedelta(hours=10),'Australia/Brisbane')
 FRESHNESS_ORDER={'Unchanged':0,'Not rechecked':1,'Unbound legacy audit':2,'Source changed':3}
+
+
+def profile_for_site(value):
+    """Resolve only explicit known site names, never borehole-prefix guesses."""
+    key=re.sub(r'[^a-z0-9]','',str(value or '').casefold())
+    for profile in PROFILES.values():
+        aliases=(*profile['project_aliases'],profile['key'],re.sub(r'[^a-z0-9]','',profile['site'].casefold()))
+        if key in aliases:return profile
+    raise ValueError('Choose Ironbark No.1 or Carborough Downs for the CAD audit.')
 
 
 def timestamp(value):
@@ -58,10 +88,16 @@ def windows_path(value):
     return ntpath.normcase(ntpath.normpath(path))
 
 
-def validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta):
+def validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile):
     data=read_json(manifest)
     if not isinstance(data,dict) or data.get('format')!='drillops-cad-audit/v1' or data.get('completed') is not True:
         raise ValueError('A completed DrillOps CAD audit manifest is required.')
+    for key in ('profile','site'):
+        # v1 Ironbark bundles predate site profiles; absent keys remain IB-only.
+        if data.get(key) is None and profile['key']=='ironbark':continue
+        if data.get(key)!=profile['key']:raise ValueError('Manifest and audit identify different sites.')
+    if data.get('site_name') is not None and data['site_name'] not in (profile['site'],profile['label']):
+        raise ValueError('Manifest site name does not match its profile.')
     run_id=meta.get('runId')
     if not isinstance(run_id,str) or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,99}',run_id) or '..' in run_id:
         raise ValueError('Audit run ID is missing or invalid.')
@@ -82,13 +118,14 @@ def validate_manifest(content,metadata,verification,manifest,report,meta,verifie
         raise ValueError('Report output is not in its declared audit run folder.')
     copy_dir=ntpath.join(run_dir,'source-copies')
     rows=data.get('inputs')
-    if not isinstance(rows,list) or len(rows)!=len(SOURCES) or any(not isinstance(r,dict) for r in rows):
+    sources=profile['sources']
+    if not isinstance(rows,list) or len(rows)!=len(sources) or any(not isinstance(r,dict) for r in rows):
         raise ValueError('Manifest must contain all five source dependencies.')
     by_role={r.get('role'):r for r in rows}
-    if set(by_role)!=set(SOURCES): raise ValueError('Manifest has duplicate or missing source roles.')
+    if set(by_role)!=set(sources): raise ValueError('Manifest has duplicate or missing source roles.')
     inputs=report.get('inputs')
     if not isinstance(inputs,dict): raise ValueError('Audit input provenance is missing.')
-    for role,path in SOURCES.items():
+    for role,path in sources.items():
         item=by_role[role];source=source_meta[path.rsplit('/',1)[-1]]
         source_hash=checksum(source.get('CopyHash'))
         if source.get('HashVerified') is not True or checksum(source.get('SourceHashBefore'))!=source_hash:
@@ -105,6 +142,16 @@ def validate_manifest(content,metadata,verification,manifest,report,meta,verifie
         audit_input=inputs.get(input_role)
         if not isinstance(audit_input,dict): raise ValueError('Audit input is missing: '+input_role)
         expected_path=copy_path;expected_hash=source_hash
+        if role=='master' and profile['key']=='carborough':
+            conversion=meta.get('masterLocalConversion') or {}
+            if conversion.get('sourceFormat')!='.xls' or conversion.get('auditFormat')!='.xlsx':
+                raise ValueError('Carborough master requires verified local XLS conversion provenance.')
+            expected_path=windows_path(item.get('analysis_input_path'))
+            expected_hash=checksum(item.get('analysis_input_sha256'))
+            if (expected_path!=windows_path(conversion.get('auditCopy')) or
+                    ntpath.dirname(expected_path)!=copy_dir or ntpath.splitext(expected_path)[1]!='.xlsx' or
+                    expected_hash!=checksum(conversion.get('auditCopyHash'))):
+                raise ValueError('Converted master input does not belong to this audit run.')
         if role in ('baseDwg','gasDwg'):
             expected_path=ntpath.splitext(copy_path)[0]+'.dxf'
             if windows_path(item.get('dxf_path'))!=expected_path:
@@ -168,7 +215,14 @@ def outcome(state,fresh,bound):
 def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
     report,meta,verified=map(read_json,(content,metadata,verification))
     if not all(isinstance(v,dict) for v in (report,meta,verified)):raise ValueError('Choose the three JSON files from one completed audit run.')
-    if report.get('site')!='ironbark':raise ValueError('This import expects the Ironbark combined CAD audit.')
+    profile=PROFILES.get(report.get('site'))
+    if not profile:raise ValueError('This import expects an Ironbark or Carborough Downs combined CAD audit.')
+    sources=profile['sources']
+    for key in ('profile','site','siteName'):
+        if meta.get(key) is not None and profile_for_site(meta[key])['key']!=profile['key']:
+            raise ValueError('Audit and completion metadata identify different sites.')
+    if (report.get('masterSheet') is not None or profile['key']=='carborough') and report.get('masterSheet')!=profile['master_sheet']:
+        raise ValueError('Audit master worksheet does not match its site profile.')
     generated=timestamp(report.get('generatedAt'));finished=timestamp(meta.get('generatedAt'))
     if not generated<=finished<=generated+timedelta(hours=1) or finished>datetime.now(timezone.utc)+timedelta(minutes=5):
         raise ValueError('Audit and completion metadata do not describe the same completed run.')
@@ -180,7 +234,7 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
         raise ValueError('Report verification is incomplete or contains errors.')
     if verified.get('workbook')!=meta.get('report'):raise ValueError('Verification and run metadata refer to different reports.')
     fingerprints={} if fingerprints is None else fingerprints
-    if not isinstance(fingerprints,dict) or set(fingerprints)-set(SOURCES):raise ValueError('Invalid source fingerprints.')
+    if not isinstance(fingerprints,dict) or set(fingerprints)-set(sources):raise ValueError('Invalid source fingerprints.')
     source_meta={}
     for source in meta.get('sources',[]):
         if not isinstance(source,dict):raise ValueError('Source metadata is invalid.')
@@ -188,17 +242,24 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
         if name in source_meta:raise ValueError('Duplicate source metadata: '+name)
         source_meta[name]=source
     source_checks={};source_hashes={}
-    for role,path in SOURCES.items():
+    for role,path in sources.items():
         filename=path.rsplit('/',1)[-1];source=source_meta.get(filename)
         if not source:raise ValueError('Audit metadata is missing a source checksum: '+filename)
         source_hashes[role]=checksum(source.get('CopyHash'))
-        if role in ('master','survey','gasRegister') and checksum(report.get('inputs',{}).get(role,{}).get('sha256'))!=source_hashes[role]:
+        analysis_hash=source_hashes[role]
+        if role=='master' and profile['key']=='carborough':
+            conversion=meta.get('masterLocalConversion') or {}
+            analysis_hash=checksum(conversion.get('auditCopyHash'))
+            if windows_path(conversion.get('auditCopy'))!=windows_path(report.get('inputs',{}).get('master',{}).get('path')):
+                raise ValueError('Converted master input does not match its completion metadata.')
+        if role in ('master','survey','gasRegister') and checksum(report.get('inputs',{}).get(role,{}).get('sha256'))!=analysis_hash:
             raise ValueError('Audit inputs and completion metadata have different checksums: '+filename)
         current=fingerprints.get(role)
         source_checks[role]='Not rechecked' if current is None else 'Unchanged' if checksum(current)==source_hashes[role] else 'Source changed'
-    manifest_data=validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta) if manifest is not None else None
+    manifest_data=validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile) if manifest is not None else None
     bound=manifest_data is not None
-    records=[];seen=set();date=generated.date().isoformat();warnings=[]
+    local_generated=generated.astimezone(AUDIT_TIMEZONE)
+    records=[];seen=set();date=local_generated.date().isoformat();warnings=[]
     checked_at=datetime.now(timezone.utc).isoformat()
     for group,roles in DEPENDENCIES.items():
         section=report.get(group,{});rows=section.get('rows')
@@ -214,23 +275,25 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
             seen.add((group,hole));issues=row.get('issues',[])
             if not isinstance(issues,list) or any(not isinstance(i,dict) for i in issues):raise ValueError('Invalid audit findings.')
             evidence_result,reason=evidence_state(group,{**row,'issues':issues})
+            if group=='gas' and row.get('expectedMetricLabel') is not None and row['expectedMetricLabel']!=profile['gas_metric']:
+                evidence_result,reason='unknown','Gas comparison basis does not match the site profile.'
             state,status=outcome(evidence_result,fresh,bound)
             detail='; '.join([str(i.get('issue','')) for i in issues]+([reason] if reason else [])) or 'Checks passed in the recorded audit.'
-            metrics=dict(group=group,site='Ironbark No.1',state=state,audit_at=generated.isoformat(),run_id=meta.get('runId'),
+            metrics=dict(group=group,site=profile['site'],profile=profile['key'],gas_metric=profile['gas_metric'],state=state,audit_at=generated.isoformat(),run_id=meta.get('runId'),
                          source_check=fresh if bound else 'Unbound legacy audit',checked_at=checked_at,detail=detail,
                          audit_status=row['status'],manifest_bound=bound,run_groups=list(DEPENDENCIES),source_checks={k:source_checks[k] for k in roles},
                          source_hashes={k:source_hashes[k] for k in roles},evidence=row)
             fields={'Borehole':hole,'Audit date':date,'Check':group,'Outcome':status,'Findings':detail,
-                    'Drawing':SOURCES['baseDwg' if group=='collar' else 'gasDwg'].rsplit('/',1)[-1]}
+                    'Drawing':sources['baseDwg' if group=='collar' else 'gasDwg'].rsplit('/',1)[-1]}
             cad=row.get('cad' if group=='collar' else 'plot') or {}
             fields['CAD handle']=cad.get('handle') if isinstance(cad,dict) else None
             if group=='collar':
                 for label,key in [('Final survey','survey'),('Master','master'),('CAD','cad')]:
                     values=row.get(key) or {}
                     for axis in 'xyz':fields[label+' '+axis.upper()]=values.get(axis) if isinstance(values,dict) else None
-            else:fields.update({'Expected gas value':row.get('expectedRegisterValue'),'CAD gas value':cad.get('value') if isinstance(cad,dict) else None})
+            else:fields.update({'Gas metric':profile['gas_metric'],'Expected gas value':row.get('expectedRegisterValue'),'CAD gas value':cad.get('value') if isinstance(cad,dict) else None})
             records.append(dict(kind='cad_audit',sheet='CAD '+group,source_key=group+':'+hole,identifier=hole,hole_id=hole,
-                site_id='',year=str(generated.year),record_date=date,status=status,fields=fields,metrics=metrics,source_row=index))
+                site_id='',year=str(local_generated.year),record_date=date,status=status,fields=fields,metrics=metrics,source_row=index))
     if not records:raise ValueError('No CAD audit records were found.')
     if not bound:warnings.append(LEGACY+'. Original three-file imports cannot establish drawing provenance.')
     if any(v!='Unchanged' for v in source_checks.values()):warnings.append('Changed or unchecked sources require a fresh audit before showing a current pass.')
@@ -238,15 +301,17 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
     parts=[hashlib.sha256(v).hexdigest() for v in (content,metadata,verification)]
     parts.extend([hashlib.sha256(manifest).hexdigest() if manifest is not None else None,fingerprints])
     digest=hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest()
-    return dict(kind='cad_audit',label='CAD audit',filename='Ironbark CAD audit '+str(meta.get('runId','')),sha256=digest,
+    return dict(kind='cad_audit',label='CAD audit',filename=profile['label']+' CAD audit '+str(meta.get('runId','')),sha256=digest,
                 records=records,sheets=['CAD collar','CAD gas'],ignored_sheets=[],warnings=warnings,replace_all=True,
                 generated_at=generated.isoformat(),source_checks=source_checks,source_metadata=meta,manifest=manifest_data,
-                manifest_bound=bound,source_hashes=source_hashes,checked_at=checked_at)
+                manifest_bound=bound,source_hashes=source_hashes,checked_at=checked_at,profile=profile['key'],site=profile['site'])
 
 
 def site_key(record):
     value=str((record.get('metrics') or {}).get('site') or record.get('site_name') or record.get('project') or 'Ironbark No.1').strip()
-    return 'ironbark' if re.sub(r'[^a-z0-9]','',value.casefold()) in ('ironbark','ironbarkno1','ib') else value.casefold()
+    if value.casefold()=='ib':return 'ironbark' # Existing saved legacy site key.
+    try:return profile_for_site(value)['key']
+    except ValueError:return value.casefold()
 
 
 def scope_key(record):
@@ -304,7 +369,7 @@ def cad_collar_fields(registers):
     return result
 
 
-def invalidate_cad_freshness(registers,role,sha256,checked_at=None):
+def invalidate_cad_freshness(registers,role,sha256,checked_at=None,site='ironbark'):
     """Changed CAD rows only; caller persists them in its transaction.
 
     Pass all active CAD rows in the SAME company/site, not just the workbook's
@@ -312,10 +377,11 @@ def invalidate_cad_freshness(registers,role,sha256,checked_at=None):
     only a complete source recheck/run may do that.
     """
     if role not in ('master','survey','gasRegister'):raise ValueError('Unsupported workbook dependency.')
+    profile=profile_for_site(site)
     current=checksum(sha256);when=timestamp(checked_at).isoformat() if checked_at else datetime.now(timezone.utc).isoformat()
     changed=[]
     for original in registers:
-        if original.get('kind')!='cad_audit':continue
+        if original.get('kind')!='cad_audit' or site_key(original)!=profile['key']:continue
         old=original.get('metrics') or {}
         if role not in DEPENDENCIES.get(old.get('group'),()):continue
         previous=(old.get('source_hashes') or {}).get(role)
@@ -339,24 +405,32 @@ def refresh_visible_cad(cur,registers,workspace_id):
     Only a source imported after the audit can invalidate its recorded result.
     """
     rows=list(registers)
-    eligible=[i for i,r in enumerate(rows) if r.get('kind')=='cad_audit' and site_key(r)=='ironbark'
+    eligible=[i for i,r in enumerate(rows) if r.get('kind')=='cad_audit' and site_key(r) in PROFILES
               and str(r.get('workspace_id') or workspace_id)==str(workspace_id)]
     if not eligible:return rows
     if not workspace_id:raise ValueError('Company scope is required for CAD freshness.')
-    cur.execute("""SELECT DISTINCT ON (i.kind) i.kind,i.sha256,i.created_at
+    aliases=[alias for profile in PROFILES.values() for alias in profile['project_aliases']]
+    cur.execute("""SELECT DISTINCT ON (p.name,i.kind) i.kind,i.sha256,i.created_at,i.id,p.name AS site
         FROM project_register_imports i JOIN projects p
           ON p.id=i.project_id AND p.workspace_id=i.workspace_id
         WHERE i.workspace_id=%s AND i.kind IN ('boreholes','survey','gas')
-          AND lower(p.name)='ironbark' AND p.program='Exploration'
-        ORDER BY i.kind,i.created_at DESC,i.id DESC""",(workspace_id,))
+          AND regexp_replace(lower(p.name),'[^a-z0-9]','','g')=ANY(%s::text[]) AND p.program='Exploration'
+        ORDER BY p.name,i.kind,i.created_at DESC,i.id DESC""",(workspace_id,aliases))
+    latest={}
     for source in cur.fetchall():
+        try:profile=profile_for_site(source.get('site'))
+        except ValueError:continue
+        key=(profile['key'],source.get('kind'))
+        rank=(date_key(source.get('created_at')),int(source.get('id') or 0))
+        if key not in latest or rank>latest[key][0]:latest[key]=(rank,source)
+    for (profile_key,_),(_,source) in latest.items():
         role={'boreholes':'master','survey':'survey','gas':'gasRegister'}.get(source.get('kind'))
         imported_at=date_key(source.get('created_at'))
         if not role or not imported_at:continue
         for index in eligible:
             record=rows[index];audit_at=date_key((record.get('metrics') or {}).get('audit_at'))
-            if not audit_at or imported_at<=audit_at:continue
-            changed=invalidate_cad_freshness([record],role,source['sha256'],imported_at)
+            if site_key(record)!=profile_key or not audit_at or imported_at<=audit_at:continue
+            changed=invalidate_cad_freshness([record],role,source['sha256'],imported_at,site=profile_key)
             if not changed:continue
             overlaid=changed[0]
             # Preserve a later actual source check; invalidated_by records the
