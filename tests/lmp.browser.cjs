@@ -162,7 +162,10 @@ try{
  await activityCell.selectOption('SAFE');
  await page.getByRole('textbox',{name:'Page 3 row 2 Task',exact:true}).fill('Travel between sites');
  assert.equal(await page.locator('[data-lmp-suggest][data-row="1"]').count(),0,'editing task clears the previous suggestion');
- await page.locator('.lmp-location-details summary').first().click();
+ assert.equal(await page.locator('.lmp-location-details').count(),0,'no fields hidden in expanding groups');
+ assert.equal(await page.locator('.lmp-edit-grid tbody tr').first().locator('td:has([data-field])').count(),22,'each work and equipment field has its own cell');
+ assert.equal(await page.locator('.lmp-edit-grid tbody tr').first().evaluate(row=>[...row.querySelectorAll('td')].every(cell=>cell.querySelectorAll('[data-field]').length<=1)),true);
+ assert.equal(await page.locator('.lmp-grid-scroll').evaluate(el=>el.scrollWidth>el.clientWidth),true,'spreadsheet scrolls horizontally');
  assert.equal(await page.locator('[data-field=pad_ids]').count(),0,'Pad ID is represented by Site IDs');
  await page.locator('[data-field=site_ids][data-row="0"]').fill('IB-26-011');
  await page.locator('[data-field=hole_ids][data-row="0"]').fill('IB-26-054A');
