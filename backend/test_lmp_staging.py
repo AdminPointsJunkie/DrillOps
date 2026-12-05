@@ -134,3 +134,23 @@ def test_save_rejects_removed_source_rows_and_invalid_rates_atomically(monkeypat
     items[1]['document']=draft(raw());items[1]['document']['rows'][0]['labour_rate_id']='bogus'
     assert client.post('/eos/lmp/staging/save',json={'pages':items}).status_code==400
     assert store.writes==0
+
+def test_remove_restore_keeps_source_indices_and_blocks_import(monkeypatch):
+    page=fixture_page();page['document']['rows'].append(copy.deepcopy(page['document']['rows'][0]))
+    store=Store([page]);client=client_for(monkeypatch,store)
+    page['document']['rows'][0]['removed']=True
+    saved=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert saved.status_code==200
+    doc=saved.json()['pages'][0]['document']
+    assert len(doc['rows'])==2 and doc['rows'][0]['removed'] is True
+    assert client.get('/eos/lmp/staging').json()['pages'][0]['document']['rows'][0]['removed'] is True
+    assert client.post('/eos/lmp/staging/import',json={'pages':[{'id':P1,'revision':2,'row_indices':[0,1]}]}).status_code==400
+    assert not store.rows[P1]['document']['rows'][1]['imported']
+    from lmp_model import summary
+    assert len(summary([store.rows[P1]])['rows'])==1
+    doc['rows'][0]['removed']=False
+    assert client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':2,'document':doc}]}).status_code==200
+    assert client.post('/eos/lmp/staging/import',json={'pages':[{'id':P1,'revision':3,'row_indices':[0]}]}).json()['imported_rows']==1
+    doc=copy.deepcopy(store.rows[P1]['document']);doc['rows'][0]['removed']=True
+    assert client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':4,'document':doc}]}).status_code==400
+    assert not store.rows[P1]['document']['rows'][0]['removed']

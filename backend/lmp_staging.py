@@ -90,6 +90,7 @@ def create_staging_router(get_conn):
 
     @router.post('/staging/save')
     async def save(request:Request):
+        """Save draft edits, including reversible removal of unimported rows."""
         scope=scope_required(); items=page_requests(await body(request)); auth=current_auth_user(request)
         actor=auth.canonical_id or auth.user_id
         with get_conn() as conn,conn.cursor() as cur:
@@ -102,6 +103,8 @@ def create_staging_router(get_conn):
                 for old,row in zip(page['document']['rows'],source['rows']):
                     if not isinstance(row,dict): raise HTTPException(400,'Invalid activity row')
                     row['imported']=old.get('imported',False)
+                    if row['imported'] and row.get('removed',False):
+                        raise HTTPException(400,'Imported rows cannot be removed from staging')
                 try: document=normalized(source)
                 except ValueError as e: raise HTTPException(400,str(e))
                 prepared.append((page,document))
@@ -119,6 +122,8 @@ def create_staging_router(get_conn):
                 page=locked_page(cur,scope,item); document=normalized(page['document'])
                 if any(i>=len(document['rows']) for i in item['row_indices']):
                     raise HTTPException(400,'Selected activity does not exist on its source page')
+                if any(document['rows'][i].get('removed') for i in item['row_indices']):
+                    raise HTTPException(400,'Restore removed rows before importing')
                 new=[i for i in item['row_indices'] if not document['rows'][i]['imported']]
                 for i in new: document['rows'][i]['imported']=True
                 count+=len(new);prepared.append((page,document,new))

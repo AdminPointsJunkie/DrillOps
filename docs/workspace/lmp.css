@@ -30,3 +30,47 @@ body.lmp-report-mode #lmp-kpis,body.lmp-report-mode #lmp-basis{display:none}
  body.lmp-print #lmp-content{margin:0!important;padding:0!important}
  body.lmp-print :is(.drawer,.app-local-nav,#contractor-switcher,dialog){display:none!important}
 }
+/* Compact review: work and equipment stay together, with related fields stacked. */
+body.lmp-staging-mode .eos-page-heading{margin:6px 0;gap:8px}
+body.lmp-staging-mode .eos-page-heading h1{font-size:22px;margin:0}
+body.lmp-staging-mode .eos-page-heading p{margin:3px 0;font-size:12px}
+body.lmp-staging-mode .lmp-toolbar{margin:6px 0;gap:8px}
+body.lmp-staging-mode .lmp-kpis{margin:6px 0;gap:6px}
+body.lmp-staging-mode .lmp-kpis article{padding:5px 8px;min-width:120px;gap:8px}
+body.lmp-staging-mode .lmp-kpis strong{font-size:16px}
+body.lmp-staging-mode #lmp-upload-panel{padding:8px;margin:6px 0}
+body.lmp-staging-mode .lmp-tabs{padding:4px 0}
+body.lmp-staging-mode .lmp-tabs button{padding:6px 10px}
+.lmp-stage-toolbar{margin:8px 0 6px;gap:8px}.lmp-stage-toolbar h2{font-size:18px}.lmp-stage-toolbar p{margin:3px 0;font-size:11px}
+.lmp-stage-actions{gap:5px}.lmp-stage-actions button,.lmp-stage-groups button{padding:6px 9px;font-size:11px}
+.lmp-stage-groups{gap:6px}.lmp-stage-groups label{margin-left:8px;font-size:11px}#lmp-draft-status{margin:4px 0;font-size:11px}
+.lmp-grid-scroll{margin:5px 0;max-height:calc(100dvh - 260px);min-height:240px}
+.lmp-edit-grid{table-layout:fixed;width:100%;min-width:1120px;font-size:11px}
+.lmp-edit-grid th{padding:6px 4px;font-size:10px;white-space:normal}
+.lmp-edit-grid td{padding:3px}.lmp-edit-grid th:first-child,.lmp-edit-grid td:first-child{width:30px;min-width:30px;padding:2px}
+.lmp-edit-grid th:nth-child(2),.lmp-edit-grid td:nth-child(2){left:30px;width:86px;min-width:86px}
+.lmp-edit-grid th:nth-child(3){width:115px}.lmp-edit-grid th:nth-child(4){width:62px}.lmp-edit-grid th:nth-child(5){width:22%}.lmp-edit-grid th:last-child{width:65px}
+.lmp-edit-grid td>div{min-width:0;margin-bottom:3px}
+.lmp-edit-grid .lmp-field-label{display:block;color:#63756d;font-size:9px;line-height:1.2;padding:1px 3px}
+#page-lmp .lmp-edit-grid input:not([type=checkbox]),#page-lmp .lmp-edit-grid select,#page-lmp .lmp-edit-grid textarea{width:100%;min-width:0;max-width:100%;padding:4px 3px;border:1px solid transparent;border-radius:3px;background:#fff;color:#172c34;font:inherit;box-sizing:border-box}
+#page-lmp .lmp-edit-grid textarea{display:block;resize:vertical;min-height:48px;line-height:1.45;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+#page-lmp .lmp-edit-grid :is(input,select,textarea):focus{outline:2px solid #3b8068;outline-offset:-1px;background:#f6fff9}
+.lmp-edit-grid small{font-size:9px;padding:1px 3px}.lmp-edit-grid input[type=checkbox]{margin:4px}
+.lmp-stage-source button[data-lmp-source]{font-size:10px;padding:4px 2px;white-space:normal}.lmp-stage-issues{min-width:0;max-width:none;font-size:10px}.lmp-stage-issues summary{white-space:normal}
+.lmp-activity-suggestion{max-width:100%;margin:2px 0;font-size:10px}
+.lmp-row-remove{opacity:0;border:1px solid #cad9d2;background:white;color:#8b4237;border-radius:4px;width:26px;height:26px;font-size:19px;cursor:pointer;margin:4px 2px}
+.lmp-edit-grid tr:hover .lmp-row-remove,.lmp-edit-grid tr:focus-within .lmp-row-remove{opacity:1}.lmp-row-remove:focus-visible{outline:2px solid #3b8068}
+@media(hover:none){.lmp-row-remove{opacity:1}}
+@media(max-width:800px){.lmp-stage-toolbar{gap:4px}.lmp-grid-scroll{max-height:65dvh}.lmp-edit-grid th:nth-child(2),.lmp-edit-grid td:nth-child(2){position:static}}
+body.lmp-staging-mode #page-lmp .eos-page-heading{margin:0 0 6px!important;align-items:center;gap:6px}
+body.lmp-staging-mode #page-lmp .eos-page-heading h1{font-size:19px!important;margin:0!important}
+body.lmp-staging-mode #page-lmp .eos-page-heading p{display:none}
+body.lmp-staging-mode #lmp-controls{margin:4px 0;gap:6px}
+body.lmp-staging-mode #lmp-controls input,body.lmp-staging-mode #lmp-controls button{padding:5px 8px}
+body.lmp-staging-mode #lmp-status{margin:4px 0;font-size:11px}
+body.lmp-staging-mode main{padding-top:12px!important}
+#page-lmp .lmp-edit-grid td{white-space:normal;overflow-wrap:anywhere}
+#page-lmp .lmp-edit-grid .lmp-cell-smu_start_raw,#page-lmp .lmp-edit-grid .lmp-cell-smu_finish_raw{display:inline-block;width:49%;vertical-align:top}
+#page-lmp .lmp-edit-grid .lmp-cell-chargeable,#page-lmp .lmp-edit-grid .lmp-cell-reviewed{display:flex;align-items:center;gap:3px}
+#page-lmp .lmp-edit-grid .lmp-cell-reviewed small{display:none}
+.lmp-location-details summary{font-size:10px;cursor:pointer;padding:3px}

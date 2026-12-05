@@ -179,7 +179,9 @@ def create_lmp_router(get_conn,generate_json):
             if row['state']!='ready': raise HTTPException(409,'Extract this LMP page before editing')
             if type(payload.get('revision')) is not int or payload['revision']!=row['revision']: raise HTTPException(409,'Report changed. Reopen it before saving; your changes have not been applied.')
             if len(doc['rows'])!=len(row['document']['rows']): raise HTTPException(400,'Keep source row count unchanged')
-            for i,item in enumerate(doc['rows']): item['imported']=row['document']['rows'][i].get('imported',False)
+            for i,item in enumerate(doc['rows']):
+                item['imported']=row['document']['rows'][i].get('imported',False)
+                item['removed']=row['document']['rows'][i].get('removed',False)
             doc=validate(doc)
             history=row['history']+[{'revision':row['revision'],'document':row['document'],'actor':auth.canonical_id or auth.user_id}]
             cur.execute('UPDATE eos_lmp_pages SET document=%s,revision=revision+1,history=%s,updated_at=now() WHERE id=%s',(json.dumps(doc),json.dumps(history),row['id'])); conn.commit()
