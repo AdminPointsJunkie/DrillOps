@@ -1,6 +1,6 @@
 # DrillOps CAD QAQC
 
-Portable Windows checker v1.1.0 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
+Portable Windows checker v1.1.1 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
 
 ## Run and sync
 
@@ -35,6 +35,8 @@ Completed runs are retained in `%LOCALAPPDATA%\DrillOps\CAD QAQC\runs\<run_id>`.
 
 The findings and workbook distinguish **exceptions**, **review** and **passed**. A medium-severity matching concern is review, even if the original audit engine labels the raw JSON row PASS. The workbook Exceptions sheets include FAIL and REVIEW rows; the All sheets retain full evidence. This edition does not run the separate borehole-tail audit engine.
 
+The compact checklist lists the twelve categories covered. A tick means the check was performed in the selected completed run; findings show its results. Boxes stay empty before completion, and a dash means no applicable collar or gas records. Expand or collapse the list beside the results without changing any audit data.
+
 Only saved source-file content is checked. AutoCAD may resolve absolute Xrefs from their original network locations; the checker does not modify those references or source drawings. Numeric comparisons parse the separate local base-map and gas DXFs and do not use Xref INSERT geometry. Relative references benefit from preserved original filenames in one local source-copies folder.
 
 ## Portable runtime and privacy
@@ -46,6 +48,8 @@ The bridge listens only on `127.0.0.1` at a random port. Each native session has
 ## Build and verification
 
 Run `build-gui.ps1` with the existing Windows PowerShell/.NET Framework compiler. It builds the x64 executable without installing packages. Run `runtime\node.exe --test tests\runner.test.mjs tests\bridge.test.mjs tests\carborough-engine.test.mjs` for orchestration, checksum, timeout, source-mutation, site isolation, identity and bridge-access tests. Tests use temporary fixtures and no real AutoCAD session.
+
+Run `tests\checklist-smoke.ps1` for headless checklist state tests, including completed history, site-specific labels, failed sync, new-run resets and no-applicable-record dashes. It launches no GUI or audit and removes its temporary test executable afterward.
 
 For an unattended local run, `runtime\node.exe run-cli.mjs --config settings.json` accepts a JSON object with `profile` (`ironbark` or `carborough`), `sourceRoot`, `outputRoot` and `autoCadPath`. Existing settings without a profile continue to select Ironbark. The CLI creates the same verified evidence bundle; it does not sign into DrillOps or upload results.
 

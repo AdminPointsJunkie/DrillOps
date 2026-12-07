@@ -19,7 +19,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("Ironbark and Carborough Downs collar and gas CAD checks")]
 [assembly: System.Reflection.AssemblyCompany("DrillOps")]
 [assembly: System.Reflection.AssemblyProduct("DrillOps CAD QAQC")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
 
 internal static class Program
 {
@@ -62,6 +62,8 @@ internal sealed class CheckerForm : Form
     private readonly DataGridView findings = new DataGridView();
     private readonly ListBox history = new ListBox();
     private readonly MetricCard collar = new MetricCard("Collar checks"), gas = new MetricCard("Gas checks");
+    private readonly ChecklistState checklistState = new ChecklistState();
+    private readonly CoveragePanel coverage = new CoveragePanel();
     private readonly System.Windows.Forms.Timer pollTimer = new System.Windows.Forms.Timer();
     private readonly List<Control> pathControls = new List<Control>();
     private Process bridge;
@@ -84,6 +86,7 @@ internal sealed class CheckerForm : Form
         ForeColor = Ink;
         BuildLayout();
         LoadSettings();
+        checklistState.Reset(currentProfile); coverage.SetState(checklistState);
         siteBox.SelectedIndexChanged += async delegate { await ChangeSiteAsync(); };
         pollTimer.Interval = 1000;
         pollTimer.Tick += async delegate { await PollAsync(); };
@@ -111,9 +114,10 @@ internal sealed class CheckerForm : Form
 
     private void BuildLayout()
     {
-        var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(22, 16, 22, 10) };
+        var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, Padding = new Padding(22, 16, 22, 10) };
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (float height in new float[] { 72, 164, 47, 57, 130 }) outer.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 59));
         outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
@@ -156,6 +160,12 @@ internal sealed class CheckerForm : Form
         collar.Dock = DockStyle.Fill; collar.Margin = new Padding(0, 0, 7, 0); gas.Dock = DockStyle.Fill; gas.Margin = new Padding(7, 0, 0, 0);
         metrics.Controls.Add(collar, 0, 0); metrics.Controls.Add(gas, 1, 0); outer.Controls.Add(metrics, 0, 4);
 
+        coverage.Dock = DockStyle.Fill; coverage.Margin = new Padding(0, 0, 0, 9);
+        Action sizeCoverage = delegate { outer.RowStyles[5].Height = coverage.Expanded ? Math.Min(195, Math.Max(120, outer.ClientSize.Height - 647)) : 59; };
+        coverage.ExpandedChanged += delegate { sizeCoverage(); };
+        outer.ClientSizeChanged += delegate { sizeCoverage(); };
+        outer.Controls.Add(coverage, 0, 5);
+
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0) };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218));
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 29)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -185,9 +195,9 @@ internal sealed class CheckerForm : Form
             TextRenderer.DrawText(e.Graphics, item.DateLabel, Font, new Rectangle(e.Bounds.X + 8, e.Bounds.Y + 23, e.Bounds.Width - 16, 18), Muted, TextFormatFlags.EndEllipsis);
             e.DrawFocusRectangle();
         };
-        history.Margin = new Padding(14, 0, 0, 0); body.Controls.Add(history, 1, 1); outer.Controls.Add(body, 0, 5);
-        syncLabel.Text = "Sync uses your signed-in DrillOps browser."; syncLabel.ForeColor = Muted; syncLabel.Dock = DockStyle.Fill; syncLabel.Padding = new Padding(0, 8, 0, 0); syncLabel.AutoEllipsis = true; outer.Controls.Add(syncLabel, 0, 6);
-        var footer = LabelFor("Source files remain unchanged  ·  Borehole-tail checks are not included", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 7);
+        history.Margin = new Padding(14, 0, 0, 0); body.Controls.Add(history, 1, 1); outer.Controls.Add(body, 0, 6);
+        syncLabel.Text = "Sync uses your signed-in DrillOps browser."; syncLabel.ForeColor = Muted; syncLabel.Dock = DockStyle.Fill; syncLabel.Padding = new Padding(0, 8, 0, 0); syncLabel.AutoEllipsis = true; outer.Controls.Add(syncLabel, 0, 7);
+        var footer = LabelFor("Source files remain unchanged  ·  Borehole-tail checks are not included", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 8);
     }
 
     private void AddPathRow(TableLayoutPanel panel, int row, string label, TextBox field, bool file)
@@ -246,6 +256,7 @@ internal sealed class CheckerForm : Form
         StopBridge(); currentState = "idle"; currentReport = ""; lastRenderedRun = ""; lastHistory = "";
         reportButton.Enabled = false; findings.Rows.Clear(); countLabel.Text = "Findings"; history.Items.Clear();
         collar.SetCounts(new Dictionary<string, object>()); gas.SetCounts(new Dictionary<string, object>());
+        checklistState.Reset(currentProfile); coverage.SetState(checklistState);
         await ConnectAsync();
     }
 
@@ -291,6 +302,8 @@ internal sealed class CheckerForm : Form
     private async Task RunAsync()
     {
         if (busy || currentState == "running" || closing) return;
+        checklistState.BeginRun(currentProfile); coverage.SetState(checklistState);
+        history.ClearSelected();
         busy = true; runButton.Enabled = false;
         foreach (Control control in pathControls) control.Enabled = false;
         try
@@ -313,13 +326,14 @@ internal sealed class CheckerForm : Form
                 if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
             }
             currentState = "running"; lastRenderedRun = ""; currentReport = ""; reportButton.Enabled = false;
+            checklistState.ApplyStatus("running", false, currentProfile, 0, 0); coverage.SetState(checklistState);
             collar.SetCounts(new Dictionary<string, object>()); gas.SetCounts(new Dictionary<string, object>());
             findings.Rows.Clear(); countLabel.Text = "Findings · checking…"; history.Enabled = false;
             syncLabel.Text = syncCheck.Checked ? "Waiting for DrillOps to import this run…" : "Local run. Open DrillOps when you are ready to sync.";
             if (syncCheck.Checked) OpenDrillOps(true);
             await PollAsync();
         }
-        catch (Exception error) { ShowError("Checks could not start", error); }
+        catch (Exception error) { checklistState.Failed(currentProfile); coverage.SetState(checklistState); ShowError("Checks could not start", error); }
         finally
         {
             busy = false;
@@ -405,6 +419,7 @@ internal sealed class CheckerForm : Form
                 if ((int)response.StatusCode == 410)
                 {
                     StopBridge(); currentState = "failed"; statusLabel.Text = "This local session expired. Run again to reconnect."; syncLabel.Text = "Sync is not confirmed.";
+                    checklistState.Disconnected(); coverage.SetState(checklistState);
                     runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; return;
                 }
                 if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
@@ -414,7 +429,7 @@ internal sealed class CheckerForm : Form
         }
         catch (Exception error)
         {
-            if (!closing && Object.ReferenceEquals(client, requestClient)) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; }
+            if (!closing && Object.ReferenceEquals(client, requestClient)) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; checklistState.Disconnected(); coverage.SetState(checklistState); runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; }
         }
         finally { polling = false; }
     }
@@ -430,7 +445,10 @@ internal sealed class CheckerForm : Form
         syncCheck.Enabled = !running;
         var summary = ObjectOf(status, "summary");
         string runId = TextOf(status, "run_id");
-        if (summary.Count > 0 && !running && (runId != lastRenderedRun || lastRenderedRun == "")) { RenderSummary(summary); lastRenderedRun = runId; }
+        bool verifiedCompleted = ChecklistState.IsVerifiedCompletion(status);
+        checklistState.ApplyStatus(currentState, verifiedCompleted, ProfileOf(summary, currentProfile), NumberOf(ObjectOf(summary, "collar"), "total"), NumberOf(ObjectOf(summary, "gas"), "total"));
+        coverage.SetState(checklistState);
+        if (verifiedCompleted && !checklistState.HistorySelected && !checklistState.WaitingForNewRun && (runId != lastRenderedRun || lastRenderedRun == "")) { RenderSummary(summary); lastRenderedRun = runId; }
         var sync = ObjectOf(status, "sync");
         if (TextOf(sync, "message") != "") syncLabel.Text = TextOf(sync, "message");
         else if (currentState == "complete" && syncCheck.Checked) syncLabel.Text = "Checks complete. Keep DrillOps open to finish importing the results.";
@@ -471,6 +489,8 @@ internal sealed class CheckerForm : Form
         var item = history.SelectedItem as RunItem;
         if (item == null || currentState == "running") return;
         var summary = ObjectOf(item.Data, "summary");
+        checklistState.SelectHistory(TextOf(item.Data, "run_id") != "" && summary.Count > 0, ProfileOf(item.Data, ProfileOf(summary, currentProfile)), NumberOf(ObjectOf(summary, "collar"), "total"), NumberOf(ObjectOf(summary, "gas"), "total"));
+        coverage.SetState(checklistState);
         if (summary.Count > 0) RenderSummary(summary);
         string report = TextOf(item.Data, "report_path"); if (report != "") currentReport = report;
         reportButton.Enabled = currentReport != "" && File.Exists(currentReport);
@@ -522,6 +542,14 @@ internal sealed class CheckerForm : Form
     }
 
     private Dictionary<string, object> Parse(string input) { return json.DeserializeObject(input) as Dictionary<string, object> ?? new Dictionary<string, object>(); }
+    private static string ProfileOf(Dictionary<string, object> value, string fallback)
+    {
+        string profile = TextOf(value, "profile"); if (profile == "ironbark" || profile == "carborough") return profile;
+        string site = TextOf(value, "site_name") + " " + TextOf(value, "site");
+        if (site.IndexOf("carborough", StringComparison.OrdinalIgnoreCase) >= 0) return "carborough";
+        if (site.IndexOf("ironbark", StringComparison.OrdinalIgnoreCase) >= 0) return "ironbark";
+        return fallback;
+    }
     internal static Dictionary<string, object> ObjectOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) ? value as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>(); }
     internal static string TextOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : ""; }
     internal static int NumberOf(Dictionary<string, object> obj, string key) { double number; return Double.TryParse(TextOf(obj, key), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out number) ? (int)number : 0; }
@@ -536,6 +564,117 @@ internal sealed class CheckerForm : Form
         foreach (char c in text) { if (c == '\\') { slashes++; continue; } if (c == '"') { result.Append('\\', slashes * 2 + 1); result.Append(c); } else { result.Append('\\', slashes); result.Append(c); } slashes = 0; }
         result.Append('\\', slashes * 2); return result.Append('"').ToString();
     }
+}
+
+internal enum ChecklistMark { Empty, Performed, NotApplicable }
+
+// Tracks execution coverage only. Pass/fail findings deliberately do not enter
+// this state: an executed check can produce exceptions and is still performed.
+internal sealed class ChecklistState
+{
+    public string Profile { get; private set; }
+    public bool Verified { get; private set; }
+    public bool HistorySelected { get; private set; }
+    public bool WaitingForNewRun { get; private set; }
+    private int collarTotal, gasTotal;
+    private string lastObservedState = "idle";
+
+    public ChecklistState() { Reset("ironbark"); }
+    private void Clear(string profile) { Profile = profile == "carborough" ? "carborough" : "ironbark"; Verified = false; HistorySelected = false; WaitingForNewRun = false; collarTotal = 0; gasTotal = 0; }
+    public void Reset(string profile) { Clear(profile); lastObservedState = "idle"; }
+    public void BeginRun(string profile) { Clear(profile); WaitingForNewRun = true; lastObservedState = "starting"; }
+    public void Failed(string profile) { Clear(profile); WaitingForNewRun = true; lastObservedState = "failed"; }
+    public void Disconnected() { if (!Verified) { Clear(Profile); WaitingForNewRun = true; } }
+
+    public void ApplyStatus(string state, bool verifiedCompleted, string profile, int collars, int gases)
+    {
+        bool newFailure = state == "failed" && lastObservedState != "failed";
+        lastObservedState = state;
+        if (HistorySelected && state != "running" && !newFailure) return;
+        if (state == "running") { Clear(profile); return; }
+        if (state == "failed") { Failed(profile); return; }
+        if (WaitingForNewRun) return;
+        if (state == "complete" && verifiedCompleted) { SetCompleted(profile, collars, gases); return; }
+        Clear(profile);
+    }
+    public void SelectHistory(bool verifiedCompleted, string profile, int collars, int gases)
+    {
+        Clear(profile);
+        if (!verifiedCompleted) return;
+        SetCompleted(profile, collars, gases); HistorySelected = true;
+    }
+    private void SetCompleted(string profile, int collars, int gases) { Profile = profile == "carborough" ? "carborough" : "ironbark"; Verified = true; collarTotal = Math.Max(0, collars); gasTotal = Math.Max(0, gases); }
+    public static bool IsVerifiedCompletion(Dictionary<string, object> status)
+    {
+        object state, runId, summary;
+        return status.TryGetValue("state", out state) && Object.Equals(state, "complete") && status.TryGetValue("run_id", out runId) && !String.IsNullOrWhiteSpace(Convert.ToString(runId)) && status.TryGetValue("summary", out summary) && summary is Dictionary<string, object> && ((Dictionary<string, object>)summary).Count > 0;
+    }
+    public ChecklistMark Mark(int index)
+    {
+        if (index < 0 || index >= 12) throw new ArgumentOutOfRangeException("index");
+        if (!Verified) return ChecklistMark.Empty;
+        if (index == 0 || index == 11) return ChecklistMark.Performed;
+        return (index <= 5 ? collarTotal > 0 : gasTotal > 0) ? ChecklistMark.Performed : ChecklistMark.NotApplicable;
+    }
+    public string[] Labels
+    {
+        get { return new string[] { "Source freshness & local copies", "Final pickup details", "Master collar IDs & duplicates", "Master XYZ vs final survey", "CAD collar XYZ vs final survey", "CAD bore labels & positions", Profile == "carborough" ? "Weighted-average gas available" : "Highest gas sample available", "Gas sample coverage (minimum 3)", "Register maximum vs samples", "CAD gas value vs register", "Gas label positions & ambiguity", "Report verification & evidence" }; }
+    }
+}
+
+internal sealed class CoveragePanel : UserControl
+{
+    private readonly Button toggle = new Button();
+    private readonly Label caption = new Label();
+    private readonly TableLayoutPanel items = new TableLayoutPanel();
+    private readonly Panel itemsHost = new Panel();
+    private readonly Label[] labels = new Label[12];
+    private readonly ToolTip tips = new ToolTip();
+    private ChecklistState state;
+    public bool Expanded { get; private set; }
+    public event EventHandler ExpandedChanged;
+    public CoveragePanel()
+    {
+        DoubleBuffered = true; BackColor = Color.White; Padding = new Padding(9, 2, 9, 3);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 23)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 21)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        toggle.Dock = DockStyle.Fill; toggle.UseMnemonic = false; toggle.FlatStyle = FlatStyle.Flat; toggle.FlatAppearance.BorderSize = 0; toggle.TextAlign = ContentAlignment.MiddleLeft; toggle.Font = new Font("Segoe UI", 9F, FontStyle.Bold); toggle.ForeColor = CheckerForm.Green; toggle.Margin = new Padding(0); toggle.Padding = new Padding(0); toggle.Cursor = Cursors.Hand; toggle.BackColor = Color.White;
+        toggle.Click += delegate { Expanded = !Expanded; itemsHost.Visible = Expanded; SetState(state); if (ExpandedChanged != null) ExpandedChanged(this, EventArgs.Empty); };
+        caption.Text = "Ticks show checks performed; findings show the results."; caption.UseMnemonic = false; caption.Dock = DockStyle.Fill; caption.Margin = new Padding(2, 2, 0, 0); caption.ForeColor = CheckerForm.Muted; caption.Font = new Font("Segoe UI", 8F);
+        itemsHost.Dock = DockStyle.Fill; itemsHost.AutoScroll = true; itemsHost.Visible = false; itemsHost.Margin = new Padding(0);
+        items.Dock = DockStyle.Top; items.Height = 138; items.Margin = new Padding(0); items.ColumnCount = 2; items.RowCount = 6;
+        items.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); items.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        for (int row = 0; row < 6; row++) items.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 6));
+        for (int i = 0; i < labels.Length; i++)
+        {
+            labels[i] = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false, Margin = new Padding(2, 0, 6, 0), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 8.5F), ForeColor = CheckerForm.Ink, TabStop = false };
+            items.Controls.Add(labels[i], i < 6 ? 0 : 1, i % 6);
+        }
+        itemsHost.Controls.Add(items); layout.Controls.Add(toggle, 0, 0); layout.Controls.Add(caption, 0, 1); layout.Controls.Add(itemsHost, 0, 2); Controls.Add(layout);
+        SetState(new ChecklistState());
+    }
+    public void SetState(ChecklistState value)
+    {
+        state = value ?? new ChecklistState(); string[] text = state.Labels;
+        int performed = 0, notApplicable = 0;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            ChecklistMark mark = state.Mark(i);
+            string symbol = mark == ChecklistMark.Performed ? "✓" : mark == ChecklistMark.NotApplicable ? "—" : "□";
+            if (mark == ChecklistMark.Performed) performed++; if (mark == ChecklistMark.NotApplicable) notApplicable++;
+            labels[i].Text = symbol + "  " + text[i]; labels[i].ForeColor = mark == ChecklistMark.NotApplicable ? CheckerForm.Muted : CheckerForm.Ink;
+            string detail = mark == ChecklistMark.NotApplicable ? "Not applicable: no records in this check group." : mark == ChecklistMark.Performed ? "Check performed. Review findings for its result." : "Awaiting a verified completed run.";
+            if (i == 2) detail += " Matches recognized borehole IDs and preserves their suffixes; it does not validate every rejected identifier.";
+            if (i == 6) detail += state.Profile == "carborough" ? " Uses the stored weighted average from the 1.34 ARD block, otherwise 1.35; it is not recomputed. The highest duplicate row is used." : " Uses the highest numeric gas sample across the sample rows.";
+            if (i == 10) detail += " Checks the nearest base-map-label linkage, not surveyed absolute gas-plot accuracy.";
+            tips.SetToolTip(labels[i], text[i] + "\n" + detail);
+        }
+        string site = state.Profile == "carborough" ? "Carborough Downs" : "Ironbark";
+        toggle.Text = (Expanded ? "▾ " : "▸ ") + (state.Verified ? "Checks performed · " + site + " · " + performed + " performed" + (notApplicable > 0 ? " · " + notApplicable + " not applicable" : "") : "Checks covered · " + site);
+        toggle.AccessibleName = "Checks covered. " + (Expanded ? "Collapse checklist" : "Expand checklist");
+    }
+    protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); using (var border = new Pen(CheckerForm.Line)) e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1); }
+    protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
 }
 
 internal sealed class RunItem

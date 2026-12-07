@@ -18,6 +18,16 @@
  }
  async function api(path,options={}){const r=await fetch(API+path,{cache:'no-store',...options});const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'DrillOps could not save the audit.');return data;}
  function sameCompany(){const c=company();if(!c?.id)throw Error('Choose a company in DrillOps first.');if(companyId&&companyId!==c.id)throw Error('The selected company changed. Press Connect checker to confirm the new company before syncing.');companyId=c.id;return c;}
+ function checklist(status={}){
+  const complete=status.state==='complete'&&Boolean(status.run_id),summary=status.summary||{};
+  const profile=status.profile||summary.profile,gasReference=profile==='carborough'?'Weighted-average gas available':profile==='ironbark'?'Highest gas sample available':'Site-specific gas reference available';
+  const checks=[['Source freshness & local copies','all'],['Final pickup details','collar'],['Master collar IDs & duplicates','collar'],['Master XYZ vs final survey','collar'],['CAD collar XYZ vs final survey','collar'],['CAD bore labels & positions','collar'],[gasReference,'gas'],['Gas sample coverage (minimum 3)','gas'],['Register maximum vs samples','gas'],['CAD gas value vs register','gas'],['Gas label positions & ambiguity','gas'],['Report verification & evidence','all']];
+  el('checklist').innerHTML=checks.map(([label,group])=>{
+   const applicable=group==='all'||Number(summary[group]?.total)>0,done=complete&&applicable;
+   const state=done?'Performed':complete?'No applicable records':'Not yet completed';
+   return '<li class="'+(done?'done':'pending')+'" aria-label="'+esc(label+': '+state)+'"><span aria-hidden="true">'+(done?'✓':complete?'–':'□')+'</span>'+esc(label)+'</li>';
+  }).join('');
+ }
  function render(status){
   current=status;el('state').textContent=status.state==='complete'?'Audit complete':status.state==='running'?'Checking sources':status.state==='failed'?'Audit failed':'Checker connected';
   el('site').textContent=(status.site||status.summary?.site||'Ironbark No.1')+' · Collar coordinates and gas annotations';
@@ -27,6 +37,7 @@
    const s=summary[k],total=Number(s.total)||0,passed=Number(s.passed)||0,percent=total?Math.round(passed/total*100):0;
    return '<div class="cad-result"><div class="cad-mini-ring" style="--cad-percent:'+percent+'%"><b>'+percent+'%</b></div><div><strong>'+passed+' / '+total+'</strong><span>'+esc(k==='collar'?'Collars passed':'Gas annotations passed')+'</span><small>'+Number(s.exceptions||0)+' exceptions · '+Number(s.review||0)+' review</small></div></div>';
   }).join('');
+  checklist(status);
    if(status.state==='complete'&&status.run_id===lastSynced)el('state').textContent='Synced to DrillOps';
    else if(status.message)message(status.message,status.state==='failed');buttons();
  }
@@ -66,5 +77,5 @@
  el('sync').onclick=()=>sync().catch(()=>{});
  const previous=window.loadDataImports;window.loadDataImports=async()=>{await previous?.();await historyList();if(bridge)await poll();else{el('state').textContent='Windows checker not connected';message('Open DrillOps CAD QAQC.exe, then choose Open DrillOps.');buttons();}};
  window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);generation++;});
- buttons();
+ checklist();buttons();
 })();

@@ -22,7 +22,7 @@ function fixture(fragment='#cad-runner=56789&cad-key='+'A'.repeat(43)){
  return {w,dom,calls,raw,setCompany:v=>company=v,setState:v=>state=v,setBundle:f=>onBundle=f,setFailure:v=>failImport=v,nextPoll:async()=>{const fn=timers.shift();assert(fn,'poll must continue after completion');await fn();},refreshes:()=>refreshes};
 }
 (async()=>{
- const f=fixture();await f.w.loadDataImports();
+ const f=fixture();assert.equal(f.w.document.querySelectorAll('#cad-checklist .done').length,0);await f.w.loadDataImports();
  assert.equal(f.w.location.hash,'','connection secret must leave address bar');
  const local=f.calls.filter(c=>c.url.startsWith('http://127.0.0.1'));
  assert(local.length>=3);for(const c of local){assert.equal(c.options.headers.Authorization,'Bearer '+'A'.repeat(43));assert.equal(c.options.credentials,'omit');assert.equal(c.options.redirect,'error');assert.equal(c.options.referrerPolicy,'no-referrer');}
@@ -31,6 +31,9 @@ function fixture(fragment='#cad-runner=56789&cad-key='+'A'.repeat(43)){
  await f.nextPoll();assert.equal(f.calls.filter(c=>c.url==='https://api.drillops.com.au/project-registers/cad-audit').length,1,'one sync per completed run');
  f.setState({state:'complete',run_id:'r2',progress:100,site:'Carborough Downs',profile:'carborough',summary:{collar:{total:3,passed:2,exceptions:1,review:0}}});await f.nextPoll();assert.equal(f.refreshes(),2,'a later native run should also sync');
  assert.match(f.w.document.getElementById('cad-site').textContent,/Carborough Downs/);assert.match(f.w.document.getElementById('cad-message').textContent,/Carborough Downs/);assert.match(f.w.document.getElementById('cad-summary').textContent,/2 \/ 3/);
+ assert.equal(f.w.document.querySelectorAll('#cad-checklist li').length,12);assert.equal(f.w.document.querySelectorAll('#cad-checklist .done').length,7,'complete collar run ticks its checks even with an exception; empty gas checks are not performed');
+ assert.match(f.w.document.getElementById('cad-checklist').textContent,/Weighted-average gas available/);assert.equal(f.w.document.querySelectorAll('#cad-checklist [aria-label$="No applicable records"]').length,5);
+ f.setState({state:'running',run_id:'r3'});await f.nextPoll();assert.equal(f.w.document.querySelectorAll('#cad-checklist .done').length,0,'new run must clear previous completion ticks');
  f.setState({state:'idle'});await f.nextPoll();f.w.document.getElementById('cad-run').click();await tick();await tick();
  const run=f.calls.find(c=>c.url.endsWith('/run'));assert.equal(run.options.headers['Content-Type'],'application/json');assert.equal(run.options.body,'{}');
  f.setCompany({id:'another',name:'Other'});await f.nextPoll();assert.match(f.w.document.getElementById('cad-message').textContent,/company changed/);assert.equal(f.refreshes(),2);f.dom.window.close();
