@@ -5960,7 +5960,7 @@ if(document.getElementById('ocr-drop-zone')) {
 
 function ocrInput(value, field, rowIndex) {
   var rowAttr = rowIndex === undefined ? '' : ' data-ocr-row="' + rowIndex + '"';
-  return '<input type="text" data-ocr-field="' + field + '"' + rowAttr + ' value="' + attr(value == null ? '' : value) + '" style="width:100%;min-width:72px;padding:6px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);">';
+  return '<input type="text" data-ocr-field="' + field + '"' + rowAttr + ' value="' + attr(value == null ? '' : value) + '" style="display:block;box-sizing:border-box;width:100%;min-width:72px;padding:6px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);">';
 }
 
 function ocrIdentityDate(value) {
@@ -6193,8 +6193,8 @@ function renderOcrPreview() {
     + '<div style="overflow-x:auto;"><table style="width:100%;min-width:760px;font-size:11px;"><thead><tr><th>Hole</th><th>Comments / completion evidence</th>'+ (depcoPricing?'<th>Contract code &amp; price (ex GST)</th>':'') +'<th>From</th><th>To</th><th>Total</th><th>m From</th><th>m To</th><th>Total m</th><th>Bit / core</th><th>Diameter</th><th></th></tr></thead><tbody>';
   (data.activities || []).forEach(function(activity, index) {
     var activityHole=Object.prototype.hasOwnProperty.call(activity,'hole_num')?activity.hole_num:(/[,;/&\n]|\s+(?:and|to)\s+/i.test(data.hole_num||'')?'':data.hole_num);
-    html += '<tr data-ocr-activity="' + index + '"><td>' + ocrInput(activityHole, 'hole_num', index) + '</td><td style="min-width:220px;">'
-      +(activity.source_page?'<small data-ocr-source-reference>PDF page '+esc(activity.source_page)+(activity.source_log_number?' · Log '+esc(activity.source_log_number):'')+'</small>':'')+ocrInput(activity.comments, 'comments', index)
+    html += '<tr data-ocr-activity="' + index + '"><td>' + ocrInput(activityHole, 'hole_num', index) + '</td><td style="min-width:220px;white-space:normal;overflow:visible;text-overflow:clip;">'
+      +(activity.source_page?'<small data-ocr-source-reference style="display:block;margin-bottom:4px;overflow-wrap:anywhere;">PDF page '+esc(activity.source_page)+(activity.source_log_number?' · Log '+esc(activity.source_log_number):'')+'</small>':'')+ocrInput(activity.comments, 'comments', index)
       + '<details'+(activity.completion_note?' open':'')+'><summary>Source completion note</summary>'+ocrInput(activity.completion_note,'completion_note',index)+'</details></td>'
       + (depcoPricing?'<td style="min-width:260px;max-width:300px;white-space:normal;overflow-wrap:anywhere;"><label>Suggested code — change if needed<select aria-label="Activity '+(index+1)+' contract code" data-ocr-field="code" style="display:block;width:100%;max-width:260px;"><option value="">Suggest automatically</option>'+groupedImportCodeOptions(ocrContractRates,activity.code)+'</select></label><div data-ocr-pricing>'+renderDepcoOcrPrice(activity.pricing)+'</div>'
       + '<details><summary>Quantity (days/items)</summary>'+ocrInput(activity.quantity, 'quantity', index)+'</details></td>':'')
