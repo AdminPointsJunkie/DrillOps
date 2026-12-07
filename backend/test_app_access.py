@@ -51,3 +51,16 @@ def test_auth_outage_is_retryable(monkeypatch):
     def failed(*args,**kwargs):raise httpx.ConnectError('offline')
     monkeypatch.setattr(security.httpx,'post',failed)
     with pytest.raises(RuntimeError,match='temporarily unavailable'):security.verify_access_token('token')
+
+
+@pytest.mark.parametrize('method',['GET','HEAD'])
+def test_rig_rate_catalogue_requires_eos_read_access(method):
+    assert can_access(SimpleNamespace(owner=False,apps=['eos']),'/rig-rate-schedules',method)
+    for app in ('account','project','field','fieldmaps'):
+        assert not can_access(SimpleNamespace(owner=False,apps=[app]),'/rig-rate-schedules',method)
+
+
+@pytest.mark.parametrize('method',['POST','PUT','PATCH','DELETE'])
+def test_rig_rate_catalogue_does_not_grant_eos_management_access(method):
+    assert not can_access(SimpleNamespace(owner=False,apps=['eos']),'/rig-rate-schedules',method)
+    assert not can_access(SimpleNamespace(owner=False,apps=['eos']),'/rig-rate-schedules/2',method)

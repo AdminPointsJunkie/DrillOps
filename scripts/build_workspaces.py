@@ -90,6 +90,11 @@ for area,cfg in APPS.items():
    value=value.replace('Workspace client','Import client').replace('Workspace project','Project / program').replace('Selected workspace','Import destination')
   if area=='eos':
    value=value.replace('onclick="loadActivities()">Refresh','onclick="refreshEosPage(\'activities\')">Refresh').replace('onclick="loadCosting()">Refresh','onclick="refreshEosPage(\'costing\')">Refresh')
+   if name in ('rates','cost-contracts'):
+    key='rates' if name=='rates' else 'contracts'
+    legacy='rates-legacy' if name=='rates' else 'cost-contract-legacy'
+    value=re.sub(r'(<section\b[^>]*>)',r'\1<div id="depco-rig-'+key+'" hidden></div><div id="'+legacy+'">',value,count=1)
+    value=value.replace('</section>','</div></section>')
   return value
  s=re.sub(r'\{\{panel:([^}]+)\}\}',panel,s)
  s=s.replace('</head>','<link rel="stylesheet" href="./workspace/app-style.css?v=20261108">\n</head>')
@@ -140,7 +145,7 @@ for area,cfg in APPS.items():
  if area=='eos':
   for asset in ('navigation.js','navigation.css','runtime.js','time-register.js','day-rates.js'):
    s=re.sub(re.escape(asset)+r'\?v=[^"\s]+',asset+'?v=20261208-contractor-navigation1',s)
-  s=re.sub(r'runtime\.js\?v=[^"\s]+','runtime.js?v=20261208-ocr-comments3',s)
+  s=re.sub(r'runtime\.js\?v=[^"\s]+','runtime.js?v=20261208-depco-rig1',s)
  s=re.sub(r'<title>.*?</title>',f'<title>{title} · DrillOps</title>',s,count=1)
  if area!='account':s=s.replace('<script src="./invoice-ledger.js?v=20261108"></script>','').replace('<link rel="stylesheet" href="./invoice-ledger.css?v=20261108">','')
  if area in ('project','data'):

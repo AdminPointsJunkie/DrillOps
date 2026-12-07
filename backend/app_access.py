@@ -3,6 +3,7 @@ ALL_APPS=frozenset({'eos','account','project'})
 READ_SHARED={'/clients','/projects','/contractors','/project-contractors'}
 def route_apps(path,method):
     if path.startswith(('/eos/earthworks/','/eos/lmp/')):return frozenset({'eos'})
+    if path=='/rig-rate-schedules':return frozenset({'eos'}) if method in {'GET','HEAD'} else frozenset()
     if path.startswith("/platform/"):return ALL_APPS
     if path=='/account-accruals/project-summary' and method in {'GET','HEAD'}:return frozenset({'account','project'})
     if path in READ_SHARED and method in {'GET','HEAD'}:return ALL_APPS

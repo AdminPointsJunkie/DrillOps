@@ -51,6 +51,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   if(p==='/day-rate-tracking')data={rosters:[],days:[],projects:[],locations:[],rigs:[]};
   if(p==='/filters')data={dates:[],holes:[],sites:[],codes:[]};
   if(p==='/rates/years')data={years:[]};
+  if(p==='/rig-rate-schedules')data=[
+   {id:2,name:'ARGO DR17 approved schedule',contractor:'DEPCO Drilling',rig_no:'DR17',rig_model:'UDR650',status:'Active',pricing_available:true,start_date:'2025-01-01',source_reference:'Approved UDR650 source',rate_count:1,rates:[{cost_code:'DEPCO_A_RIG_RATE',name:'Active Rig Rate',unit:'hour',charge:630,status:'Active'}]},
+   {id:3,name:'Gas Riser copied schedule',contractor:'DEPCO Drilling',rig_no:null,rig_model:null,status:'Needs Review',pricing_available:false,rate_count:0,rates:[]}
+  ];
   if(p==='/costing')data={by_hole:[],by_date:[],grand_total:0};
   await route.fulfill({json:data});
  };
@@ -79,6 +83,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   for(const view of ['time-register','reports','activities','report-calendar','rates','cost-contracts','importer','settings']){
    await nav(view);await stable('DEPCO Drilling');assert.equal(await label(),'Drilling Activity Reports');assert.equal(await available('day-rates'),false);
   }
+  for(const view of ['cost-contracts','rates']){
+   await nav(view);
+   const host=page.locator('#depco-rig-'+(view==='rates'?'rates':'contracts'));
+   await host.locator('[data-rig-schedule="2"]').waitFor();
+   assert.match(await host.innerText(),/All Example company sites, projects and campaigns/);
+   assert.match(await host.innerText(),/DR17 · UDR650/);
+   assert.match(await host.locator('[data-rig-schedule="3"]').innerText(),/Needs Review — unavailable for pricing/);
+   assert.doesNotMatch(await host.locator('[data-rig-schedule="3"]').innerText(),/UDR1200|Approved rig schedule/);
+   await host.locator('[data-rig-schedule="2"] summary').click();
+   assert.equal(await host.getByText('Active Rig Rate',{exact:true}).isVisible(),true);
+   assert.match(await host.innerText(),/Approved UDR650 source/);
+   assert.equal(await host.locator('[contenteditable], input, select').count(),0);
+   assert.equal(await page.locator(view==='rates'?'#rates-legacy':'#cost-contract-legacy').isVisible(),false);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>closeDrawer());
+  await page.waitForFunction(()=>document.getElementById('drawer').getBoundingClientRect().right<=1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'rig schedule details stay within the mobile page');
+  if(process.env.EOS_SCREENSHOT_DIR){fs.mkdirSync(process.env.EOS_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.EOS_SCREENSHOT_DIR,'depco-rig-rates-mobile.png'),fullPage:true});}
+  await page.setViewportSize({width:1440,height:1000});
   await page.locator('.drawer-nav-item[href="./eos.html"]').click();await stable('DEPCO Drilling');
   const dayRequests=requests.filter(p=>p==='/day-rate-tracking').length;
   await page.evaluate(()=>drawerNav(document.querySelector('[data-page="day-rates"]')));

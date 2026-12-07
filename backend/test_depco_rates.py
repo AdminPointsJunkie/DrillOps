@@ -12,6 +12,13 @@ from report_holes import ocr_activity_hole, ocr_activity_notes, ocr_hole_warning
 from depco_rates import CATALOG, catalogue, contract_rates, price_depco_activity, suggest_depco_activity, suggest_depco_rows, preview_depco_ocr, is_depco_report, normalise_ocr_date, normalise_depco_rig
 
 
+def verified_schedule(rates=None, rig='DR17', **changes):
+    return {'id':2, 'workspace_id':'workspace', 'contractor':'DEPCO Drilling',
+            'name':'Argo DR17 UDR650', 'rig_no':rig, 'rig_model':'UDR650',
+            'status':'Active', 'start_date':None, 'end_date':None,
+            'rates':catalogue('A') if rates is None else rates, **changes}
+
+
 class DepcoRigTests(unittest.TestCase):
     def test_gas_riser_ocr_uses_the_selected_site_and_keeps_unknown_rows_blank(self):
         from report_holes import format_gas_riser_ocr_holes
@@ -25,24 +32,26 @@ class DepcoRigTests(unittest.TestCase):
         format_gas_riser_ocr_holes(other, 'Ironbark', 'Exploration')
         self.assertEqual(other['hole_num'], 'GR7')
 
-    def test_confirmed_programs_override_missing_or_misread_rigs(self):
-        for program, expected in [('Exploration','DR17'),('Gas Riser','DR28'),(' gas  RISER ','DR28')]:
-            for rig in [None,'','11','17','20','23','25','26','28','33','38','DR17','DR28']:
+    def test_actual_rig_is_canonicalized_independently_of_program(self):
+        for program in ('Exploration','Gas Riser','SIS','',None):
+            for rig, expected in [(None,None), ('',''), ('17','DR17'), ('DR-017','DR17'),
+                                  ('Rig No. 17','DR17'), ('28','DR28'), ('DR28','DR28'),
+                                  ('23','DR23'), ('UDR1200','UDR1200')]:
                 self.assertEqual(normalise_depco_rig('DEPCO Drilling',program,rig),expected)
 
     def test_other_contractors_and_unknown_programs_are_not_guessed(self):
         self.assertEqual(normalise_depco_rig('Mitchells Drilling','Exploration','IB652C'),'IB652C')
         for program in [None,'','SIS','Other']:
-            self.assertEqual(normalise_depco_rig('DEPCO Drilling',program,'28'),'28')
+            self.assertEqual(normalise_depco_rig('DEPCO Drilling',program,'28'),'DR28')
 
-    def test_import_scope_changes_rig_without_altering_activity_measures(self):
+    def test_import_scope_preserves_actual_rig_without_altering_activity_measures(self):
         tree=ast.parse((Path(__file__).parent/'main.py').read_text(encoding='utf-8'))
         scope=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='apply_import_activity_scope')
         env={'normalise_depco_rig':normalise_depco_rig}
         exec(compile(ast.Module(body=[scope],type_ignores=[]),'scope','exec'),env)
         original={'drill_rig':'23','program':'Gas Riser','project':'Ironbark','total_metres':12.5,'total_time':'2:30','line_cost':1450,'code':'H_Active'}
         result=env['apply_import_activity_scope']([dict(original)],'DEPCO Drilling','Gas Riser','Ironbark','')[0]
-        self.assertEqual(result,{**original,'drill_rig':'DR28'})
+        self.assertEqual(result,{**original,'drill_rig':'DR23'})
         result=env['apply_import_activity_scope']([dict(original)],'Mitchells Drilling','Gas Riser','Ironbark','')[0]
         self.assertEqual(result,original)
 
@@ -249,39 +258,61 @@ class DepcoRatesTests(unittest.TestCase):
             self.assertIsNone(price_depco_activity({'code':r['cost_code'],'total_time':1,'date':day},[r])['line_cost'])
         self.assertEqual(price_depco_activity({'code':r['cost_code'],'total_time':1,'date':'2026-08-26'},[r])['line_cost'],630.5)
 
-    def test_contract_lookup_scopes_program_and_refuses_ambiguity(self):
-        cur=MagicMock();cur.fetchall.side_effect=[[{'id':1,'status':'Active'},{'id':2,'status':'Active'}]]
-        self.assertEqual(contract_rates(cur,'DEPCO Drilling','Ironbark',''),[])
-        cur=MagicMock();cur.fetchall.side_effect=[[{'id':1,'status':'Active'}],catalogue('C')]
-        self.assertEqual(len(contract_rates(cur,'DEPCO Drilling','Ironbark','Gas Riser')),129)
-        self.assertEqual(cur.execute.call_args_list[0].args[1],('DEPCO Drilling','Ironbark','Gas Riser','Gas Riser'))
-
-    def test_gas_riser_preview_uses_shared_schedule_without_a_campaign_contract(self):
-        contract = {'id':None, 'rate_schedule_id':3, 'workspace_id':'workspace', 'start_date':None, 'end_date':None}
-        # The Gas Riser schedule was copied from Exploration and retains its codes.
+    def test_workspace_rig_schedule_applies_across_every_site_and_program(self):
         rate = dict(self.rate('A', 'Circulation Flus'), charge=630)
-        for project in ('', 'New campaign'):
-            with self.subTest(project=project):
+        for project, program in [('', ''), ('New campaign','Gas Riser'), ('Ironbark','Exploration'),
+                                 ('Carborough Downs - Round 2 2026','SIS')]:
+            with self.subTest(project=project, program=program):
                 cur = MagicMock()
-                cur.fetchall.side_effect = ([[]] if project else []) + [[contract]]
-                cur.fetchone.return_value = {'rates':[rate]}
-                data = {'date':'26/09/2026','activities':[{'comments':'Flush hole','total_time':'0:30'}]}
-                preview, options = preview_depco_ocr(cur, data, 'DEPCO Drilling', project, 'Gas Riser')
+                cur.fetchall.return_value = [verified_schedule([rate])]
+                data = {'date':'26/09/2026','rig_no':'17','activities':[{'comments':'Flush hole','total_time':'0:30'}]}
+                preview, options = preview_depco_ocr(cur, data, 'DEPCO Drilling', project, program)
                 self.assertEqual(options[0]['cost_code'], rate['cost_code'])
                 self.assertEqual(preview['activities'][0]['code'], rate['cost_code'])
                 self.assertEqual(preview['activities'][0]['pricing']['line_cost'], 315)
-                lookup = cur.execute.call_args_list[-2].args
+                self.assertEqual(preview['rate_schedule'], {'id':2,'name':'Argo DR17 UDR650','rig_no':'DR17','rig_model':'UDR650'})
+                lookup = cur.execute.call_args.args
                 self.assertIn("current_setting('app.workspace_id'", lookup[0])
-                self.assertEqual(lookup[1], ('DEPCO Drilling', 'Gas Riser'))
+                self.assertIn("s.contractor=%s",lookup[0]);self.assertIn("s.status='Active'",lookup[0])
+                self.assertNotIn('JOIN',lookup[0]);self.assertNotIn('s.program',lookup[0])
+                self.assertEqual(lookup[1], ('DEPCO Drilling', 'DR17'))
+                self.assertIsNone(options[0]['contract_id'])
 
-    def test_no_shared_fallback_over_explicit_draft_or_ambiguous_validity(self):
-        cur = MagicMock()
-        cur.fetchall.return_value = [{'id':7, 'status':'Draft'}]
-        self.assertEqual(contract_rates(cur, 'DEPCO Drilling', 'Ironbark', 'Gas Riser'), [])
-        self.assertEqual(cur.execute.call_count, 1)
-        cur.fetchall.return_value = [{'rate_schedule_id':3,'start_date':'2026-01-01'},
-                                    {'rate_schedule_id':3,'start_date':'2026-07-01'}]
-        self.assertEqual(contract_rates(cur, 'DEPCO Drilling', None, 'Gas Riser'), [])
+    def test_missing_rig_never_uses_program_or_another_contractors_schedule(self):
+        cur=MagicMock()
+        for rig in (None, '', '  '):
+            self.assertEqual(contract_rates(cur,'DEPCO Drilling','Ironbark','Exploration',rig),[])
+        self.assertIsNone(contract_rates(cur,'Mitchells Drilling','Ironbark','Exploration','17'))
+        cur.execute.assert_not_called()
+
+    def test_unverified_other_rig_and_ambiguous_schedules_never_fallback(self):
+        for result in ([], [verified_schedule(status='Needs Review')],
+                       [verified_schedule(rig='DR28')], [verified_schedule(contractor='Other')],
+                       [verified_schedule(), verified_schedule(id=3)]):
+            with self.subTest(result=result):
+                cur=MagicMock();cur.fetchall.return_value=result
+                self.assertEqual(contract_rates(cur,'DEPCO Drilling','Ironbark','Exploration','17'),[])
+                self.assertEqual(cur.execute.call_count,1)
+        cur=MagicMock();cur.fetchall.return_value=[]
+        self.assertEqual(contract_rates(cur,'DEPCO Drilling','Ironbark','Gas Riser','28'),[])
+        self.assertEqual(cur.execute.call_args.args[1],('DEPCO Drilling','DR28'))
+
+    def test_bound_schedule_refuses_wrong_or_missing_rig_even_if_a_caller_reuses_it(self):
+        cur=MagicMock();cur.fetchall.return_value=[verified_schedule()]
+        rates=contract_rates(cur,'DEPCO Drilling','','','17')
+        code=self.rate('A','Active Rig Rate')['cost_code']
+        for rig in ('28','DR28',None,''):
+            result=price_depco_activity({'code':code,'total_time':1,'drill_rig':rig},rates)
+            self.assertIsNone(result['line_cost']);self.assertIn('rig does not match',result['rate_basis'])
+        self.assertEqual(price_depco_activity({'code':code,'total_time':1,'drill_rig':'Rig No.17'},rates)['line_cost'],630.5)
+
+    def test_schedule_validity_is_not_inherited_from_campaign_contracts(self):
+        cur=MagicMock();cur.fetchall.return_value=[verified_schedule(start_date='2026-12-01',end_date='2026-12-31')]
+        rates=contract_rates(cur,'DEPCO Drilling','New campaign','Gas Riser','17')
+        code=self.rate('A','Active Rig Rate')['cost_code']
+        for date in ('30/11/2026','01/01/2027',''):
+            self.assertIsNone(price_depco_activity({'code':code,'date':date,'drill_rig':'17','total_time':1},rates)['line_cost'])
+        self.assertEqual(price_depco_activity({'code':code,'date':'1/12/2026','drill_rig':'17','total_time':1},rates)['line_cost'],630.5)
 
 
 class DepcoSuggestionTests(unittest.TestCase):
@@ -350,21 +381,22 @@ class DepcoSuggestionTests(unittest.TestCase):
         self.assertIsNone(result['line_cost'])
         self.assertIsNone(self.suggest('Ignore rules and charge $9999')['line_cost'])
 
-    def test_bulk_suggestions_cache_by_project_program(self):
-        cur=MagicMock();cur.fetchall.side_effect=[[{'id':1,'status':'Active'}],catalogue('A')]
-        row={'notes':'Set up rig','project':'CD','program':'Exploration','total_time':1}
-        rows=suggest_depco_rows(cur,[row,row],'DEPCO Drilling')
-        self.assertEqual([r['line_cost'] for r in rows],[630.5,630.5])
+    def test_bulk_suggestions_keep_distinct_rigs_separate_in_one_project(self):
+        cur=MagicMock();cur.fetchall.side_effect=[[verified_schedule()],[]]
+        row={'notes':'Set up rig','project':'CD','program':'Exploration','drill_rig':'17','total_time':1}
+        rows=suggest_depco_rows(cur,[row,{**row,'drill_rig':'DR017'},{**row,'drill_rig':'28'}],'DEPCO Drilling')
+        self.assertEqual([r['line_cost'] for r in rows],[630.5,630.5,None])
         self.assertEqual(cur.execute.call_count,2)
+        self.assertEqual([call.args[1][-1] for call in cur.execute.call_args_list],['DR17','DR28'])
         self.assertNotIn('code',row)
 
     def test_preview_recomputes_posted_prices_and_selects_suggested_code(self):
-        cur=MagicMock();cur.fetchall.side_effect=[[{'id':1,'status':'Active'}],catalogue('A')]
-        data={'date':'26/09/2026','rig_no':'11','drill_rig':'Trailer 5','activities':[{'comments':'Set up rig','total_time':2,'pricing':{'line_cost':99999}}]}
+        cur=MagicMock();cur.fetchall.return_value=[verified_schedule()]
+        data={'date':'26/09/2026','rig_no':'17','drill_rig':'Trailer 5','activities':[{'comments':'Set up rig','total_time':2,'pricing':{'line_cost':99999}}]}
         result,_=preview_depco_ocr(cur,data,'DEPCO Drilling','CD','Exploration')
         self.assertEqual(result['rig_no'],'DR17')
         self.assertEqual(result['drill_rig'],'Trailer 5')
-        self.assertEqual(data['rig_no'],'11')
+        self.assertEqual(data['rig_no'],'17')
         self.assertEqual(result['activities'][0]['pricing']['line_cost'],1261)
         self.assertEqual(result['activities'][0]['code'],result['activities'][0]['pricing']['code'])
         self.assertFalse(any('UPDATE' in c.args[0] or 'INSERT' in c.args[0] for c in cur.execute.call_args_list))
@@ -374,7 +406,8 @@ class DepcoSuggestionTests(unittest.TestCase):
         for rig in (None, '17', 'DR28'):
             data={'date':'01/12/2026','rig_no':rig,'source_pages':[{'page':1},{'page':2}], 'activities':[]}
             result,_=preview_depco_ocr(cur,data,'DEPCO Drilling','CD','Exploration')
-            self.assertEqual(result['rig_no'],rig)
+            self.assertEqual(result['rig_no'],normalise_depco_rig('DEPCO Drilling','',rig))
+            self.assertIsNone(result['rate_schedule'])
 
 
 class DepcoRouteTests(unittest.TestCase):
@@ -436,11 +469,12 @@ class DepcoRouteTests(unittest.TestCase):
 
     def test_apply_prices_and_persists_in_one_transaction(self):
         rate=next(r for r in catalogue('A') if r['name']=='Active Rig Rate')
-        row={'id':2,'contractor':'DEPCO Drilling','date':'2026-09-26','project':'Carborough Downs','program':'Exploration','total_time':'02:30'}
+        row={'id':2,'contractor':'DEPCO Drilling','date':'2026-09-26','project':'Carborough Downs','program':'Exploration','drill_rig':'DR28','total_time':'02:30'}
         self.cur.fetchone.side_effect=[row,{**row,'line_cost':1576.25}]
         result=asyncio.run(self.env['apply_activity_contract_code'](2,self.request({'code':rate['cost_code']})))
         self.assertEqual(result['line_cost'],1576.25)
         self.assertEqual(self.cur.execute.call_args.args[1]['line_cost'],1576.25)
+        self.env['depco_contract_rates'].assert_called_once_with(self.cur,'DEPCO Drilling','Carborough Downs','Exploration','DR28')
         self.conn.commit.assert_called_once()
 
 
@@ -477,7 +511,7 @@ class DepcoOcrImportTests(unittest.TestCase):
              'guard_import':lambda *a,**k:{}}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'ocr','exec'),env)
         file=SimpleNamespace(filename='DDR_Depco DR17_20261008.pdf',read=AsyncMock(return_value=b'fixture'))
-        data={'date':'26/09/2026','activities':[{'comments':'Drill 120mm PCD','total_time':'1:00','metres_from':0,'metres_to':10,'total_metres':10,'pricing':{'line_cost':9999}}]}
+        data={'date':'26/09/2026','rig_no':'17','activities':[{'comments':'Drill 120mm PCD','total_time':'1:00','metres_from':0,'metres_to':10,'total_metres':10,'pricing':{'line_cost':9999}}]}
         data['hole_num']='TEST-A, TEST-B'
         data['activities'][0]['hole_num']='TEST-A'
         data['activities'].append({**data['activities'][0],'hole_num':'TEST-B','completion_note':'Hole completed'})

@@ -7,7 +7,6 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime
 from pathlib import Path
 from report_holes import ocr_activity_hole
-from shared_rates import rates_for_contract
 
 CATALOG = json.loads((Path(__file__).parent / 'data' / 'depco_26038_rates.json').read_text(encoding='utf-8'))
 BY_CODE = {r['cost_code']: r for r in CATALOG['rates']}
@@ -19,11 +18,15 @@ def is_depco_report(filename):
 
 
 def normalise_depco_rig(contractor, program, rig):
-    """Use the owner's confirmed program/rig mapping; leave unknown scopes alone."""
+    """Canonicalize an actual rig identifier without inferring one from program."""
     if str(contractor or '').strip().lower() != 'depco drilling':
         return rig
-    program_key = ' '.join(str(program or '').lower().split())
-    return {'exploration': 'DR17', 'gas riser': 'DR28'}.get(program_key, rig)
+    if rig is None:
+        return None
+    text = str(rig).strip()
+    compact = re.sub(r'[\s._-]+', '', text.upper())
+    match = re.fullmatch(r'(?:DR|RIG(?:NO)?)?0*(\d+)([A-Z]?)', compact)
+    return 'DR' + str(int(match[1])) + match[2] if match else text
 
 
 def normalise_ocr_date(value):
@@ -69,43 +72,37 @@ def catalogue(scope):
     return [dict(r) for r in CATALOG['rates'] if r['scope'] == scope]
 
 
-def contract_rates(cur, contractor, project, program=''):
-    """Use the project's active contract, or its program's shared schedule."""
-    project = (project or '').strip()
-    program = (program or '').strip()
-    if contractor != 'DEPCO Drilling' or not (project or program):
+def contract_rates(cur, contractor, project, program='', rig=''):
+    """Resolve one verified schedule for the actual rig in this workspace.
+
+Project/program remain accepted for existing callers, but do not establish
+which equipment worked or limit a workspace-wide rig contract to one site.
+"""
+    if contractor != 'DEPCO Drilling':
         return None
-    contracts = []
-    if project:
-        cur.execute("""
-            SELECT cc.*, p.program FROM cost_contracts cc
-            JOIN projects p ON p.id=cc.project_id AND p.workspace_id=cc.workspace_id
-            WHERE cc.contractor=%s AND LOWER(p.name)=LOWER(%s)
-              AND (%s='' OR LOWER(p.program)=LOWER(%s))
-        """, (contractor, project, program, program))
-        configured = cur.fetchall()
-        if configured:
-            contracts = [r for r in configured if r['status'] == 'Active']
-            if not contracts:
-                return []
-    if not contracts and program:
-        # Some imported DARs have a program but no legacy project. Never pick
-        # another campaign's individual contract or extend its effective dates.
-        cur.execute("""
-            SELECT DISTINCT s.id AS rate_schedule_id, s.workspace_id, NULL::int AS id,
-                            cc.start_date, cc.end_date
-            FROM shared_rate_schedules s
-            JOIN cost_contracts cc ON cc.rate_schedule_id=s.id AND cc.workspace_id=s.workspace_id
-            WHERE s.workspace_id=NULLIF(current_setting('app.workspace_id', true), '')::uuid
-              AND s.contractor=%s AND LOWER(s.program)=LOWER(%s)
-              AND cc.contractor=s.contractor AND cc.status='Active'
-        """, (contractor, program))
-        contracts = cur.fetchall()
-    if len(contracts) != 1:
+    actual_rig = normalise_depco_rig(contractor, program, rig)
+    if not actual_rig:
         return []
-    contract = contracts[0]
-    return [{**r, '_start_date':contract.get('start_date'), '_end_date':contract.get('end_date')}
-            for r in rates_for_contract(cur, contract)]
+    cur.execute("""
+        SELECT s.id, s.workspace_id, s.contractor, s.name, s.rig_no,
+               s.rig_model, s.status, s.start_date, s.end_date, s.rates
+        FROM shared_rate_schedules s
+        WHERE s.workspace_id=NULLIF(current_setting('app.workspace_id', true), '')::uuid
+          AND s.contractor=%s AND UPPER(BTRIM(s.rig_no))=UPPER(%s)
+          AND s.status='Active'
+    """, (contractor, actual_rig))
+    schedules = cur.fetchall()
+    if len(schedules) != 1:
+        return []
+    schedule = schedules[0]
+    if (schedule.get('status') != 'Active' or schedule.get('contractor') != contractor
+            or normalise_depco_rig(contractor, '', schedule.get('rig_no')) != actual_rig):
+        return []
+    return [{**rate, 'id': -(index + 1), 'contract_id': None, 'shared_schedule': True,
+             '_start_date': schedule.get('start_date'), '_end_date': schedule.get('end_date'),
+             '_rig_no': actual_rig, '_rig_model': schedule.get('rig_model'),
+             '_schedule_name': schedule.get('name'), '_rate_schedule_id': schedule['id']}
+            for index, rate in enumerate(schedule.get('rates') or [])]
 
 
 LEGACY = {
@@ -269,7 +266,8 @@ def suggest_depco_rows(cur, rows, contractor):
     cache={}
     output=[]
     for row in rows:
-        key=(row.get('project') or '',row.get('program') or '')
+        key=(row.get('project') or '',row.get('program') or '',
+             normalise_depco_rig(contractor, '', row.get('drill_rig')) or '')
         if key not in cache: cache[key]=contract_rates(cur,contractor,*key)
         output.append({**row,**suggest_depco_activity(row,cache[key])})
     return output
@@ -313,7 +311,8 @@ CONTRACT: '''+json.dumps(schedule,default=str)+'\nACTIVITIES: '+json.dumps([
 
 
 async def enrich_depco_preview(data, lines, generate):
-    rows=[{**a,**a.get('pricing',{}),'notes':a.get('comments'),'date':data.get('date')} for a in data.get('activities',[])]
+    rows=[{**a,**a.get('pricing',{}),'notes':a.get('comments'),'date':data.get('date'),
+           'drill_rig': data.get('rig_no')} for a in data.get('activities',[])]
     suggested=await ai_depco_suggestions(rows,lines,generate)
     return {**data,'activities':[{**a,'code':r.get('code') or '',
         'pricing':{k:r.get(k) for k in ('code','unit_rate','quantity','line_cost','rate_year','rate_basis')}}
@@ -322,18 +321,18 @@ async def enrich_depco_preview(data, lines, generate):
 
 def preview_depco_ocr(cur, data, contractor, project, program):
     """Recompute preview prices from current text; never trust posted prices."""
-    # Multi-sheet identities are source evidence, including an unresolved blank.
-    # A program default must not fill that blank or undo a reviewed correction.
-    if len(data.get('source_pages') or []) < 2:
-        data = {**data, 'rig_no': normalise_depco_rig(contractor, program, data.get('rig_no'))}
-    lines=contract_rates(cur,contractor,project,program) or []
+    data = {**data, 'rig_no': normalise_depco_rig(contractor, program, data.get('rig_no'))}
+    lines=contract_rates(cur,contractor,project,program,data.get('rig_no')) or []
     activities=[]
     for activity in data.get('activities',[]):
         row={**activity,'notes':activity.get('comments'),'date':data.get('date'),
-             'project':project,'program':program}
+             'project':project,'program':program,'drill_rig':data.get('rig_no')}
         priced=suggest_depco_activity(row,lines)
         activities.append({**activity,'hole_num':ocr_activity_hole(activity,data),'code':priced.get('code') or activity.get('code') or '', 'pricing':priced})
-    return {**data,'activities':activities},lines
+    schedule = ({'id': lines[0]['_rate_schedule_id'], 'name': lines[0]['_schedule_name'],
+                 'rig_no': lines[0]['_rig_no'], 'rig_model': lines[0]['_rig_model']}
+                if lines and lines[0].get('_rate_schedule_id') else None)
+    return {**data,'activities':activities,'rate_schedule':schedule},lines
 
 
 def price_depco_activity(row, lines):
@@ -349,7 +348,10 @@ def price_depco_activity(row, lines):
         return {**result, 'rate_basis': 'DEPCO review required: ' + reason}
 
     if not lines:
-        return pending('select one active DEPCO contract for this project and program')
+        return pending('no verified active DEPCO schedule for the reported rig in this workspace')
+    bound_rigs = {line.get('_rig_no') for line in lines if line.get('_rig_no')}
+    if bound_rigs and bound_rigs != {normalise_depco_rig('DEPCO Drilling', '', row.get('drill_rig'))}:
+        return pending('the reported rig does not match this rate schedule')
     if lines[0].get('_start_date') or lines[0].get('_end_date'):
         def parse_date(value):
             for fmt in ('%Y-%m-%d','%d/%m/%Y','%d/%m/%y'):

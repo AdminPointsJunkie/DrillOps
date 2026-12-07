@@ -5632,6 +5632,7 @@ function buildRateYearSelector(years){
 
 let rateRequest=0;
 async function initRatesTab(){
+  if(setDepcoRigCatalogView('rates'))return loadDepcoRigSchedules('rates');
   const scopeVersion=typeof eosScopeVersion==='undefined'?0:eosScopeVersion,contractor=activeContractor;
   if(WORKSPACE_APP==='eos'){drillingRatesData=[];hourlyRatesData=[];consumableRatesData=[];renderDrillingRates([]);renderHourlyRates([]);renderConsumableRates([]);}
   try{
@@ -6104,9 +6105,9 @@ function depcoOcrContractWarning(data,rates){
   if(rates.length)return '';
   if(!items.length)return '';
   return '<div role="alert" style="margin:8px 0 12px;padding:12px;background:#fff7e6;border:1px solid #e9bd65;color:#805000;border-radius:6px;font-size:12px;">'
-    +'<strong>DEPCO code suggestions unavailable for this project.</strong> No active contract rate lines were found for '
-    +esc(ocrImportScope.project)+' / '+esc(ocrImportScope.program)
-    +'. Open Cost Contracts and link an active DEPCO contract with its approved rates to this exact project and program. Do not use another project\'s rates. Then refresh suggestions.</div>';
+    +'<strong>DEPCO code suggestions unavailable for rig '+esc(data.rig_no||'not yet identified')+'.</strong> '
+    +'No approved rig schedule matches this report in the current workspace. Check the report rig, date and approved schedule in Contracts, then refresh suggestions. '
+    +'Rig contracts apply across the workspace\'s sites, projects and campaigns.</div>';
 }
 
 async function refreshDepcoOcrPrices(){
@@ -8914,8 +8915,70 @@ function populateCostContractProjectOptions(){
   }
 }
 
+let depcoRigSchedulesData=[],depcoRigScheduleRequest=0;
+function isDepcoRigCatalog(){
+  return WORKSPACE_APP==='eos'&&activeContractor==='DEPCO Drilling';
+}
+function setDepcoRigCatalogView(page){
+  const depco=isDepcoRigCatalog(),key=page==='rates'?'rates':'contracts';
+  const catalog=document.getElementById('depco-rig-'+key),legacy=document.getElementById(key==='rates'?'rates-legacy':'cost-contract-legacy');
+  if(catalog)catalog.hidden=!depco;
+  if(legacy)legacy.hidden=depco;
+  return depco;
+}
+function depcoRigWorkspace(){
+  if(typeof dataCompany==='function'){
+    const company=dataCompany();if(company)return company;
+  }
+  return typeof clientById==='function'&&typeof activeClientId!=='undefined'?(clientById(activeClientId)||{}):{};
+}
+function renderDepcoRigSchedules(view){
+  const host=document.getElementById('depco-rig-'+view);if(!host)return;
+  const workspace=depcoRigWorkspace().name||'this workspace';
+  const scope='All '+workspace+' sites, projects and campaigns';
+  host.innerHTML='<div class="management-head"><div><h2 class="section-title">DEPCO '+(view==='rates'?'rig rate library':'rig contracts')+'</h2>'
+    +'<p>'+esc(scope)+'. Rates follow the approved rig; campaign changes do not require another contract.</p></div>'
+    +'<button class="btn-secondary" type="button" onclick="loadDepcoRigSchedules(\''+view+'\')">Refresh</button></div>'
+    +(depcoRigSchedulesData.length?depcoRigSchedulesData.map(function(schedule){
+      const available=schedule.pricing_available===true;
+      const rig=[schedule.rig_no,schedule.rig_model].filter(Boolean).join(' · ')||'Rig not verified';
+      const rates=schedule.rates||[];
+      const dates=[schedule.start_date?'From '+contractDateDisplay(schedule.start_date):'',schedule.end_date?'Until '+contractDateDisplay(schedule.end_date):''].filter(Boolean).join(' · ')||'Effective dates not recorded';
+      return '<article class="chart-card" data-rig-schedule="'+Number(schedule.id)+'" style="margin-bottom:16px">'
+        +'<h3 style="margin-bottom:8px">'+esc(rig)+'</h3><p>'+esc(schedule.name)+'</p>'
+        +'<p data-rig-pricing-status style="font-weight:700;color:'+(available?'var(--green)':'#805000')+'">'
+        +(available?'Approved rig schedule':esc(schedule.status||'Needs Review')+' — unavailable for pricing')+'</p>'
+        +(!available?'<p>The rig assignment and source rates must be verified before this schedule can price reports.</p>':'')
+        +'<p>'+esc(scope)+'</p>'
+        +'<p>'+esc(dates)+'. Report dates determine which approved rates apply.</p>'
+        +'<details><summary style="cursor:pointer">View '+Number(schedule.rate_count==null?rates.length:schedule.rate_count)+' rate lines and source</summary>'
+        +'<p style="white-space:normal;overflow-wrap:anywhere"><strong>Source reference:</strong> '+esc(schedule.source_reference||'Source reference not recorded')+'</p>'
+        +'<div class="tbl-scroll" style="max-height:520px"><table style="width:100%"><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Rate (ex GST)</th><th>Status</th></tr></thead><tbody>'
+        +rates.map(function(rate){return '<tr><td style="max-width:280px;white-space:normal;overflow-wrap:anywhere">'+esc(rate.cost_code)+'</td><td style="max-width:none;min-width:240px;white-space:normal">'+esc(rate.name||rate.description)+'</td><td>'+esc(rate.unit)+'</td><td>'+(rate.charge==null?'Price needs review':cur(rate.charge))+'</td><td>'+esc(rate.status||'')+'</td></tr>';}).join('')
+        +(!rates.length?'<tr><td colspan="5">No rate lines recorded.</td></tr>':'')+'</tbody></table></div></details></article>';
+    }).join(''):'<p>No DEPCO rig schedules are recorded for this workspace.</p>');
+}
+async function loadDepcoRigSchedules(view){
+  const request=++depcoRigScheduleRequest,workspace=depcoRigWorkspace().id;
+  const host=document.getElementById('depco-rig-'+view);if(!host)return;
+  host.innerHTML='<p role="status">Loading DEPCO rig schedules...</p>';
+  try{
+    const response=await fetch(API+'/rig-rate-schedules?_='+Date.now(),{cache:'no-store'});
+    if(!response.ok)throw new Error('Could not load rig schedules');
+    const schedules=await response.json();
+    if(request!==depcoRigScheduleRequest||!isDepcoRigCatalog()||workspace!==depcoRigWorkspace().id)return;
+    depcoRigSchedulesData=schedules.filter(function(schedule){return schedule.contractor==='DEPCO Drilling';})
+      .sort(function(a,b){return Number(b.pricing_available===true)-Number(a.pricing_available===true)||String(a.rig_no||a.name||'').localeCompare(String(b.rig_no||b.name||''),undefined,{numeric:true});});
+    renderDepcoRigSchedules(view);
+  }catch(error){
+    if(request!==depcoRigScheduleRequest||!isDepcoRigCatalog()||workspace!==depcoRigWorkspace().id)return;
+    depcoRigSchedulesData=[];host.innerHTML='<p role="alert">DEPCO rig schedules could not be loaded. Try refreshing.</p>';
+  }
+}
+
 let costContractsRequest=0;
 async function loadCostContracts(){
+  if(setDepcoRigCatalogView('cost-contracts'))return loadDepcoRigSchedules('contracts');
   const request=++costContractsRequest,scopeVersion=typeof eosScopeVersion==='undefined'?0:eosScopeVersion;
   const body=document.getElementById('cost-contract-body');
   if(body)body.innerHTML='<tr><td colspan="8" class="contract-empty">Loading cost contracts...</td></tr>';
@@ -9192,17 +9255,17 @@ function historicalDepcoReview(row){
 
 async function chooseDepcoCode(id){
   try{
+    const row=activitiesData.find(item=>String(item.id)===String(id));
     const response=await fetch(API+'/activities/'+id+'/contract-codes');
     if(!response.ok)throw new Error(await response.text());
     const rates=await response.json();
-    if(!rates.length){toast('Add DEPCO codes to an active contract for this project and program first.','err');return;}
+    if(!rates.length){toast('No approved DEPCO schedule matches rig '+(row?.drill_rig||'not yet identified')+' in this workspace for the report date. Check the rig schedule in Contracts.','err');return;}
     document.getElementById('depco-code-dialog')?.remove();
     const dialog=document.createElement('dialog');
     dialog.id='depco-code-dialog';dialog.className='contract-dialog';
     dialog.style.cssText='margin:auto;max-height:85vh;overflow:auto;width:min(800px,calc(100vw - 32px));';
     dialog.innerHTML='<div style="padding:24px"><h2>Choose contract activity</h2><p>Select the drilling size or activity. Drilling prices split across depth bands. Daily and item charges use the activity quantity.</p><input id="depco-code-search" class="management-search" placeholder="Search activity or code" aria-label="Search contract codes"><select id="depco-code-choice" size="12" style="display:block;width:100%;margin:12px 0"></select><label id="depco-quantity-label" hidden>Quantity <input id="depco-code-quantity" type="number" min="0" step="any"></label><p id="depco-code-note" style="white-space:pre-wrap"></p><button class="btn-secondary" id="depco-code-cancel">Cancel</button> <button class="btn-primary" id="depco-code-save">Apply code and price</button></div>';
     document.body.appendChild(dialog);
-    const row=activitiesData.find(item=>String(item.id)===String(id));
     const review=historicalDepcoReview(row);
     const suggested=(review?.codes||[]).map(code=>rates.find(rate=>rate.cost_code===code&&rate.status!=='Inactive')).filter(Boolean);
     if(review?.reason){

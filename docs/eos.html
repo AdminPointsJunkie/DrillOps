@@ -443,7 +443,7 @@
 
 
     <!-- Cost Contracts -->
-    <section class="page management-page" id="page-cost-contracts">
+    <section class="page management-page" id="page-cost-contracts"><div id="depco-rig-contracts" hidden></div><div id="cost-contract-legacy">
       <div class="management-head">
         <div>
           <div class="management-title">Cost Contracts</div>
@@ -494,7 +494,7 @@
         </div>
       </div>
       <div id="cost-contract-detail"></div>
-    </section>
+    </div></section>
 
     <dialog class="contract-dialog" id="cost-contract-dialog">
       <form onsubmit="saveCostContract(event)">
@@ -826,7 +826,7 @@
 
 
     <!-- Rate Library -->
-    <section class="page" id="page-rates">
+    <section class="page" id="page-rates"><div id="depco-rig-rates" hidden></div><div id="rates-legacy">
       <h2 class="section-title">Rate Library</h2>
       <p style="font-size:12px;color:var(--muted);margin:-8px 0 16px;">Reusable contractor/year schedules. Project-specific commercial rates are managed under Cost Contracts.</p>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap;">
@@ -865,7 +865,7 @@
       </div>
 
       <p style="font-size:11px;color:var(--muted);margin-top:10px;">Click any cell to edit. Changes save automatically.</p>
-    </section>
+    </div></section>
     <!-- Invoices -->
 
 
@@ -908,7 +908,7 @@
 <script src="./workspace/navigation.js?v=20261208-contractor-navigation1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/eos-production-model.js?v=20261201-report-clarity1"></script>
-<script src="./workspace/runtime.js?v=20261208-ocr-comments3"></script>
+<script src="./workspace/runtime.js?v=20261208-depco-rig1"></script>
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 <script src="./invoice-ledger.js?v=20261108-edit1"></script>
 <script src="./invoice-import.js?v=20261108-import1"></script>

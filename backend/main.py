@@ -2280,6 +2280,10 @@ def extract_year(date_str):
 
 def effective_rate_rows(cur, contractor: str, project: str = ""):
     """Return project-contract rates when available, otherwise the legacy schedule."""
+    if contractor == 'DEPCO Drilling':
+        # This legacy adapter has no actual rig identity. DEPCO uses the
+        # workspace/rig resolver; never fall back to project or generic rates.
+        return [], [], [], None
     contract = None
     if project:
         cur.execute("""
@@ -2346,7 +2350,7 @@ def effective_rate_rows(cur, contractor: str, project: str = ""):
 
 def price_activity(cur, row, contractor):
     if contractor == "DEPCO Drilling":
-        lines = depco_contract_rates(cur, contractor, row.get("project"), row.get("program"))
+        lines = depco_contract_rates(cur, contractor, row.get("project"), row.get("program"), row.get("drill_rig"))
         row.update(price_depco_activity(row, lines))
         return row
     code         = row.get("code","") or ""
@@ -3405,6 +3409,7 @@ def root():
         "depco_exploration_import": "claim-xlsx-2026-11-23-v2",
         "depco_code_suggestions": "shared-program-schedule-v2-net-metres",
         "depco_ocr_import": "sheet-identity-review-20261208",
+        "depco_rate_scope": "workspace-actual-rig-20261208",
         "drilling_import_checks": DRILLING_IMPORT_CHECKS_VERSION,
         "gas_riser_hole_names": "site-prefix-v1",
         "account_claim_reconciliation": "activity-validation-2026-11-23",
@@ -4918,6 +4923,10 @@ async def import_pdf(
 
         # Price consumables
         for c in cons:
+            if contractor == "DEPCO Drilling":
+                # Material rows have no reliable rig key. Keep source prices
+                # or leave them pending instead of borrowing another rig's rate.
+                continue
             if contractor == "Mitchells Drilling" and c.get("line_cost") is not None:
                 continue
             product = (c.get("consumable") or c.get("type") or "").strip().upper()
@@ -9152,8 +9161,11 @@ def reprice_activities(contractor: str = Query(...)):
             hr_years = sorted(set(r["year"] for r in all_hr))
             depco_rate_sets = {}
             if contractor == "DEPCO Drilling":
-                for project_name, program_name in {(r.get("project") or "", r.get("program") or "") for r in rows}:
-                    depco_rate_sets[(project_name, program_name)] = depco_contract_rates(cur, contractor, project_name, program_name)
+                for project_name, program_name, rig in {
+                    (r.get("project") or "", r.get("program") or "", normalise_depco_rig(contractor, '', r.get('drill_rig')) or '')
+                    for r in rows
+                }:
+                    depco_rate_sets[(project_name, program_name, rig)] = depco_contract_rates(cur, contractor, project_name, program_name, rig)
             project_rate_sets = {}
             for project_name in {str(row.get("project") or "").strip() for row in rows} - {""}:
                 project_hr, project_dr, _, contract = effective_rate_rows(cur, contractor, project_name)
@@ -9258,7 +9270,8 @@ def reprice_activities(contractor: str = Query(...)):
 
             # DEPCO uses explicit contract units and review states. Clear stale prices on unresolved rows.
             if contractor == "DEPCO Drilling":
-                priced = price_depco_activity(row, depco_rate_sets.get((row.get("project") or "", row.get("program") or "")))
+                priced = price_depco_activity(row, depco_rate_sets.get((row.get("project") or "", row.get("program") or "",
+                    normalise_depco_rig(contractor, '', row.get('drill_rig')) or '')))
                 updates.update(priced)
                 if priced.get("line_cost") is not None:
                     stats["priced"] += 1
@@ -9430,6 +9443,10 @@ def reprice_activities(contractor: str = Query(...)):
                 cons_priced = 0
                 cons_locked_skipped = 0
                 for crow in cons_rows:
+                    if contractor == "DEPCO Drilling":
+                        # A contractor-only material catalogue cannot establish
+                        # which rig contract applies to this source report.
+                        continue
                     if row_is_in_locked_sheet(crow, locked_keys):
                         cons_locked_skipped += 1
                         continue
@@ -10362,6 +10379,23 @@ CONTRACT_RATE_SECTIONS = {
 }
 
 
+@app.get("/rig-rate-schedules")
+def get_rig_rate_schedules():
+    """Workspace rate catalogue; campaign selection is not contract scope."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id,name,contractor,rig_no,rig_model,status,start_date,end_date,
+                       source_reference,jsonb_array_length(rates) AS rate_count,rates,
+                       (status='Active' AND rig_no<>'') AS pricing_available
+                FROM shared_rate_schedules
+                WHERE workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::uuid
+                  AND contractor='DEPCO Drilling'
+                ORDER BY (status='Active' AND rig_no<>'') DESC,rig_no,name,id
+            """)
+            return [dict(row) for row in cur.fetchall()]
+
+
 @app.get("/rate-library-summary")
 def get_rate_library_summary():
     with get_conn() as conn:
@@ -10628,7 +10662,7 @@ def get_cost_contract_rates(contract_id: int = Query(...), section: Optional[str
             contract = cur.fetchone()
             if not contract:
                 raise HTTPException(404, 'Cost contract not found')
-            return [r for r in rates_for_contract(cur, contract) if not section or r['section'] == section]
+            return [r for r in rates_for_contract(cur, contract, for_review=True) if not section or r['section'] == section]
 
 
 @app.post("/cost-contract-rates")
@@ -10703,7 +10737,7 @@ def get_activity_contract_codes(activity_id: int):
             row = cur.fetchone()
             if not row:
                 raise HTTPException(404, "Activity not found")
-            return depco_contract_rates(cur, row["contractor"], row.get("project"), row.get("program")) or []
+            return depco_contract_rates(cur, row["contractor"], row.get("project"), row.get("program"), row.get("drill_rig")) or []
 
 
 @app.post("/activities/{activity_id}/contract-code")
@@ -10720,7 +10754,7 @@ async def apply_activity_contract_code(activity_id: int, request: Request):
                 raise HTTPException(400, "Select a DEPCO activity")
             if activity_sheet_is_locked(cur, row["contractor"], row.get("date") or "", row.get("hole_num") or "", row.get("source_file") or ""):
                 raise HTTPException(409, "Unlock this report before changing its contract code")
-            lines = depco_contract_rates(cur, row["contractor"], row.get("project"), row.get("program")) or []
+            lines = depco_contract_rates(cur, row["contractor"], row.get("project"), row.get("program"), row.get("drill_rig")) or []
             if not any(r.get("cost_code") == payload.get("code") for r in lines):
                 raise HTTPException(400, "Choose a code from this activity's active contract")
             row["code"] = payload["code"]
