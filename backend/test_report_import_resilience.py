@@ -99,6 +99,7 @@ class ReportImportResilienceTests(unittest.TestCase):
             "psycopg2": _Psycopg2,
             "looks_like_site_log_csv": lambda *_args: False,
             "parse_coreplan_plod_csv": parse_coreplan,
+            "import_destination": lambda conn, program, project, client: (program, project, client),
             "get_conn": lambda: FailingConnection(),
         }
         endpoint = _load_import_endpoint(namespace)

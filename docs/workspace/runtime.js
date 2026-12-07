@@ -5970,6 +5970,10 @@ function readOcrPreviewData() {
   });
   reviewed.activities = [].slice.call(panel.querySelectorAll('tbody tr[data-ocr-activity]')).map(function(row) {
     var activity = {};
+    var source = (ocrCurrentData.activities || [])[Number(row.getAttribute('data-ocr-activity'))] || {};
+    ['source_page','source_log_number'].forEach(function(field) {
+      if(Object.prototype.hasOwnProperty.call(source,field))activity[field]=source[field];
+    });
     row.querySelectorAll('[data-ocr-field]').forEach(function(input) {
       var field = input.getAttribute('data-ocr-field');
       var value = input.value.trim();
@@ -6066,12 +6070,23 @@ function renderOcrPreview() {
     html += '<label style="font-size:10px;color:var(--muted);">' + item[1]
       + '<input type="text" data-ocr-header="' + item[0] + '"'+(item[0]==='date'?' placeholder="DD/MM/YYYY" inputmode="numeric"':'')+' value="' + attr(data[item[0]] == null ? '' : data[item[0]]) + '" style="display:block;width:100%;margin-top:3px;padding:7px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);"></label>';
   });
-  html += '</div>' + renderOcrIntegrityCheck(ocrCurrentIntegrityCheck) + (depcoPricing?depcoOcrContractWarning(data,ocrContractRates):'') + '<div style="font-size:11px;font-weight:600;margin-bottom:6px;">Activities (' + ((data.activities || []).length) + ')</div>'
+  html += '</div>';
+  var sourcePages=data.source_pages||[];
+  if(sourcePages.length){
+    html+='<div data-ocr-source-pages style="margin:0 0 12px;font-size:12px;"><strong>'+sourcePages.length+' source sheet'+(sourcePages.length===1?'':'s')+' · one daily report</strong>'
+      +'<details><summary>Source sheets &amp; notes</summary>'+sourcePages.map(function(sheet){
+        return '<div style="padding:8px 0;white-space:pre-wrap;"><strong>PDF page '+esc(sheet.page)+(sheet.log_number?' · Log '+esc(sheet.log_number):'')+'</strong> · '+esc(sheet.activity_count)+' extracted activities'
+          +(sheet.report_comments?'<div>Comments: '+esc(sheet.report_comments)+'</div>':'')
+          +(sheet.consumables_notes?'<div>Consumables noted on source: '+esc(sheet.consumables_notes)+'</div>':'')+'</div>';
+      }).join('')+'</details></div>';
+  }
+  html += renderOcrIntegrityCheck(ocrCurrentIntegrityCheck) + (depcoPricing?depcoOcrContractWarning(data,ocrContractRates):'') + '<div style="font-size:11px;font-weight:600;margin-bottom:6px;">Activities (' + ((data.activities || []).length) + ')</div>'
     + '<p style="font-size:11px;color:var(--muted);">Check the hole for each activity, especially when finishing one hole and moving to another. Completion notes must match the source.</p>'
     + '<div style="overflow-x:auto;"><table style="width:100%;min-width:760px;font-size:11px;"><thead><tr><th>Hole</th><th>Comments / completion evidence</th>'+ (depcoPricing?'<th>Contract code &amp; price (ex GST)</th>':'') +'<th>From</th><th>To</th><th>Total</th><th>m From</th><th>m To</th><th>Total m</th><th>Bit / core</th><th>Diameter</th><th></th></tr></thead><tbody>';
   (data.activities || []).forEach(function(activity, index) {
     var activityHole=Object.prototype.hasOwnProperty.call(activity,'hole_num')?activity.hole_num:(/[,;/&\n]|\s+(?:and|to)\s+/i.test(data.hole_num||'')?'':data.hole_num);
-    html += '<tr data-ocr-activity="' + index + '"><td>' + ocrInput(activityHole, 'hole_num', index) + '</td><td style="min-width:220px;">' + ocrInput(activity.comments, 'comments', index)
+    html += '<tr data-ocr-activity="' + index + '"><td>' + ocrInput(activityHole, 'hole_num', index) + '</td><td style="min-width:220px;">'
+      +(activity.source_page?'<small data-ocr-source-reference>PDF page '+esc(activity.source_page)+(activity.source_log_number?' · Log '+esc(activity.source_log_number):'')+'</small>':'')+ocrInput(activity.comments, 'comments', index)
       + '<details'+(activity.completion_note?' open':'')+'><summary>Source completion note</summary>'+ocrInput(activity.completion_note,'completion_note',index)+'</details></td>'
       + (depcoPricing?'<td style="min-width:260px;max-width:300px;white-space:normal;overflow-wrap:anywhere;"><label>Suggested code — change if needed<select aria-label="Activity '+(index+1)+' contract code" data-ocr-field="code" style="display:block;width:100%;max-width:260px;"><option value="">Suggest automatically</option>'+groupedImportCodeOptions(ocrContractRates,activity.code)+'</select></label><div data-ocr-pricing>'+renderDepcoOcrPrice(activity.pricing)+'</div>'
       + '<details><summary>Quantity (days/items)</summary>'+ocrInput(activity.quantity, 'quantity', index)+'</details></td>':'')

@@ -55,6 +55,7 @@ from borehole_collars import create_borehole_collars_router
 from exploration_metres import summarize_exploration_metres
 from geophysical_reconciliation import read_reconciliation
 from report_holes import ocr_activity_hole, ocr_activity_notes, ocr_hole_warnings, ironbark_ocr_rules, format_gas_riser_ocr_holes
+from depco_ocr_pages import merge_ocr_pages
 from depco_rates import catalogue as depco_catalogue, contract_rates as depco_contract_rates, price_depco_activity, suggest_depco_rows, preview_depco_ocr, enrich_depco_preview, is_depco_report, normalise_ocr_date, normalise_depco_rig, SCOPES as DEPCO_SCOPES
 from mcc_rates import (
     MCC_CUSTOM_RATE_CODES,
@@ -3400,6 +3401,7 @@ def root():
         "weatherford_import": "monthly-bundles-2026-11-20",
         "depco_exploration_import": "claim-xlsx-2026-11-23-v2",
         "depco_code_suggestions": "shared-program-schedule-v2-net-metres",
+        "depco_ocr_import": "all-sheets-one-shift-20261208",
         "gas_riser_hole_names": "site-prefix-v1",
         "account_claim_reconciliation": "activity-validation-2026-11-23",
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
@@ -11811,6 +11813,8 @@ Extract ALL data from this image into a JSON object with these exact fields:
   "offsider2": "Offsider 2 name",
   "rig_no": "Rig No.",
   "drill_rig": "Rod Trailer No. next to Rig No.",
+  "report_comments": "exact bottom COMMENTS and margin notes, including breakdown/standby explanations; null if empty",
+  "consumables_notes": "exact notes in the CONSUMABLES box; null if empty",
   "activities": [
     {
       "comments": "handwritten description of the activity",
@@ -11833,8 +11837,10 @@ IMPORTANT RULES:
 - Read every hole in the header, including amendments, and keep multiple header holes separated by commas. Do not silently select the last one.
 - Assign hole_num separately for EVERY activity. When a shift cements an old hole then moves to a new one, finishing/cementing belongs to the old hole; drilling after the move belongs to the new hole. Use the sequence and named moves on this page. Never put two holes in one activity's hole_num; use null if unclear.
 - Read the bottom COMMENTS and margins. Copy relevant completion wording into completion_note on the matching activity and hole only. Preserve negatives, planned work, abandonment and partial cementing. Never invent EOH or infer completion solely from logging, pack-up or a move.
+- Also preserve all footer/margin explanations in report_comments and consumables handwriting in consumables_notes, even when they refer to an activity on another sheet. Do not turn these notes into extra activity rows or invent material charges.
 - Read the DRILLING section table carefully - each row has: COMMENTS, TIME FROM, TIME TO, TOTAL TIME, METERS FROM, METERS TO, TOTAL METERS
 - Times are in 24hr format (e.g. 0530 means 05:30, 1415 means 14:15)
+- Some handwritten rows use a 12-hour clock without AM/PM. Use the stated shift and header start/finish times to read afternoon times (e.g. 3:45 during a 5:30am-5:30pm day shift is 15:45). Never change the written duration to make it match the clock interval: preserve the discrepancy for review.
 - Total Time is usually in fractions like 2, 1/2, 3/4 etc. Convert: 1/2=0:30, 1/4=0:15, 3/4=0:45
 - The handwriting may be difficult - do your best to read it
 - If a field is empty or unreadable, use null
@@ -11859,6 +11865,8 @@ OPENAI_OCR_RESPONSE_SCHEMA = {
         "offsider2": {"type": ["string", "null"]},
         "rig_no": {"type": ["string", "null"]},
         "drill_rig": {"type": ["string", "null"]},
+        "report_comments": {"type": ["string", "null"]},
+        "consumables_notes": {"type": ["string", "null"]},
         "activities": {
             "type": "array",
             "items": {
@@ -11887,34 +11895,17 @@ OPENAI_OCR_RESPONSE_SCHEMA = {
     "required": [
         "log_number", "client", "location", "hole_num", "date", "day",
         "shift", "start_time", "finish_time", "travel_hours", "driller",
-        "offsider1", "offsider2", "rig_no", "drill_rig", "activities",
+        "offsider1", "offsider2", "rig_no", "drill_rig", "report_comments", "consumables_notes", "activities",
     ],
     "additionalProperties": False,
 }
 
 
 async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '') -> dict:
-    """Send a PDF page image to OpenAI vision and extract structured data."""
+    """Read every source sheet, then combine only a verified common shift."""
     if not OPENAI_API_KEY:
         raise HTTPException(500, "OPENAI_API_KEY not configured on server")
 
-    # Convert PDF to image using pdfplumber
-    from PIL import Image
-    import io
-
-    with pdfplumber.open(BytesIO(pdf_bytes)) as pdf:
-        if not pdf.pages:
-            raise HTTPException(400, "PDF has no pages")
-        page = pdf.pages[0]
-        # Render page to image
-        img = page.to_image(resolution=300)
-        img_buffer = io.BytesIO()
-        img.original.save(img_buffer, format='PNG')
-        img_bytes = img_buffer.getvalue()
-
-    b64_image = base64.b64encode(img_bytes).decode('utf-8')
-
-    image_data_url = f"data:image/png;base64,{b64_image}"
     prompt = OPENAI_OCR_PROMPT
     if project.strip().lower() == 'ironbark':
         from datetime import datetime, timedelta, timezone
@@ -11927,22 +11918,37 @@ async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '
                    'Core holes end with C. Preserve the hole number and do not invent missing digits. '
                    'If the date or hole identity remains uncertain, return null for review. '
                    'The source filename is supporting evidence only: ' + json.dumps(filename))
-    for attempt, token_limit in enumerate((16000, 32000)):
-        try:
-            data, _ = await openai_generate_json(
-                prompt,
-                schema=OPENAI_OCR_RESPONSE_SCHEMA,
-                image_data_url=image_data_url,
-                max_output_tokens=token_limit,
-                timeout=120.0,
-            )
-            return data
-        except HTTPException as e:
-            if attempt == 0 and e.status_code == 422 and "max_output_tokens" in str(e.detail):
-                continue
-            raise
-
-    raise HTTPException(422, "OpenAI OCR did not return a complete response")
+    pages = []
+    with pdfplumber.open(BytesIO(pdf_bytes)) as pdf:
+        if not pdf.pages:
+            raise HTTPException(400, "PDF has no pages")
+        if len(pdf.pages) > 20:
+            raise HTTPException(400, "Upload one daily report with at most 20 source sheets.")
+        for page_number, page in enumerate(pdf.pages, 1):
+            img = page.to_image(resolution=300)
+            img_buffer = BytesIO()
+            img.original.save(img_buffer, format='PNG')
+            image_data_url = 'data:image/png;base64,' + base64.b64encode(img_buffer.getvalue()).decode('utf-8')
+            page_prompt = prompt + (f'\nThis is PDF page {page_number} of {len(pdf.pages)}. '
+                'Read only this sheet. The PDF may contain continuation sheets in reverse order. '
+                'Read this sheet\'s own date, rig, shift and log number; never infer those from the filename. '
+                'Extract every nonempty activity row once. Repeated header start/finish times are not extra activities.')
+            for attempt, token_limit in enumerate((16000, 32000)):
+                try:
+                    data, _ = await openai_generate_json(
+                        page_prompt, schema=OPENAI_OCR_RESPONSE_SCHEMA,
+                        image_data_url=image_data_url, max_output_tokens=token_limit, timeout=120.0,
+                    )
+                    pages.append(data)
+                    break
+                except HTTPException as exc:
+                    if attempt == 0 and exc.status_code == 422 and 'max_output_tokens' in str(exc.detail):
+                        continue
+                    raise HTTPException(exc.status_code, f'Could not read PDF page {page_number} of {len(pdf.pages)}. No pages were imported. {exc.detail}') from exc
+    try:
+        return merge_ocr_pages(pages)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/import/ocr")
@@ -11988,6 +11994,11 @@ async def import_ocr_pdf(
             raise HTTPException(400, "Reviewed OCR data contains too many activities")
         if any(not isinstance(activity, dict) for activity in data["activities"]):
             raise HTTPException(400, "Each reviewed OCR activity must be an object")
+        from depco_ocr_pages import validate_reviewed_pdf_pages
+        try:
+            validate_reviewed_pdf_pages(content, data)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     else:
         # Keep direct API compatibility, but the UI normally previews and reviews first.
         try:
@@ -12020,7 +12031,7 @@ async def import_ocr_pdf(
         {**activity, "date": date_str, "site_name": data.get("location", ""), "location": data.get("location", "")}
         for activity in activities
     ]
-    integrity_warnings = activity_integrity_qa(integrity_rows, filename) + ocr_hole_warnings(data) + rule_warnings
+    integrity_warnings = activity_integrity_qa(integrity_rows, filename) + ocr_hole_warnings(data) + rule_warnings + data.get('page_warnings', [])
 
     rows = []
     for act in activities:
@@ -12038,6 +12049,10 @@ async def import_ocr_pdf(
         metres_to = act.get("metres_to")
         total_metres = act.get("total_metres")
         comments = ocr_activity_notes(act)
+        if len(data.get('source_pages') or []) > 1 and act.get('source_page'):
+            comments += '\nSource sheet: PDF page ' + str(act['source_page'])
+            if act.get('source_log_number'):
+                comments += ', log ' + str(act['source_log_number'])
 
         rows.append({
             "source_file": filename, "contractor": contractor,
@@ -12090,7 +12105,8 @@ async def import_ocr_pdf(
                 client=str(data.get("client") or ""),
                 project=str(rows[0].get("project") or "") if rows else "",
                 row_counts={"activities": len(rows)},
-                details={"hole_num": hole_num, "report_date": date_str, "integrity_warnings": integrity_warnings},
+                details={"hole_num": hole_num, "report_date": date_str, "integrity_warnings": integrity_warnings,
+                         "source_pages": data.get('source_pages', [])},
             )
         conn.commit()
 
@@ -12140,7 +12156,7 @@ async def preview_ocr_pdf(
     project: str = Form(default=""),
     program: str = Form(default=""),
 ):
-    """Preview OCR results without saving — for testing."""
+    """Read every PDF sheet and preview one verified date/rig/shift without saving."""
     program, project, client = import_destination(get_conn, program, project, '')
     content = await file.read()
     data = await ocr_with_openai(content, project, file.filename)
@@ -12154,7 +12170,7 @@ async def preview_ocr_pdf(
         {**activity, "date": data.get("date", ""), "site_name": data.get("location", ""), "location": data.get("location", "")}
         for activity in data.get("activities", [])
     ]
-    warnings = activity_integrity_qa(preview_rows, file.filename) + ocr_hole_warnings(data) + ironbark_ocr_rules(data, project, file.filename)
+    warnings = activity_integrity_qa(preview_rows, file.filename) + ocr_hole_warnings(data) + ironbark_ocr_rules(data, project, file.filename) + data.get('page_warnings', [])
     if date_warning:
         warnings.append(date_warning)
     rates = []
