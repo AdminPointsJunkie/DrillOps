@@ -104,6 +104,7 @@ class DepcoExplorationTests(unittest.TestCase):
             'get_conn': Connection, 'import_marker_blocks_reimport': lambda *_: imported,
             'psycopg2': SimpleNamespace(Binary=lambda b: b, extras=SimpleNamespace(execute_batch=lambda cur, sql, rows: self.saved.append((sql, rows)))),
             'record_import_batch': lambda cur, **kw: self.batches.append(kw),
+            'guard_import': lambda *args, **kwargs: {},
         }
         return _load_import_endpoint(namespace)
 

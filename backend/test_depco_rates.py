@@ -464,7 +464,8 @@ class DepcoOcrImportTests(unittest.TestCase):
              'apply_import_activity_scope':scope,'suggest_depco_rows':suggest,
              'ocr_resource_rows':__import__('depco_ocr_resources').ocr_resource_rows,
              'psycopg2':SimpleNamespace(extras=SimpleNamespace(execute_batch=batch),Binary=lambda x:x),
-             'record_import_batch':lambda *a,**k:None,'is_depco_report':is_depco_report,'normalise_ocr_date':normalise_ocr_date}
+             'record_import_batch':lambda *a,**k:None,'is_depco_report':is_depco_report,'normalise_ocr_date':normalise_ocr_date,
+             'guard_import':lambda *a,**k:{}}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'ocr','exec'),env)
         file=SimpleNamespace(filename='DDR_Depco DR17_20261008.pdf',read=AsyncMock(return_value=b'fixture'))
         data={'date':'26/09/2026','activities':[{'comments':'Drill 120mm PCD','total_time':'1:00','metres_from':0,'metres_to':10,'total_metres':10,'pricing':{'line_cost':9999}}]}

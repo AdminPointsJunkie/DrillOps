@@ -74,3 +74,13 @@ test('source text is escaped in editable people and consumables fields',()=>{
  assert.equal(document.querySelectorAll('img,[onfocus],[onerror]').length,0);
  assert.equal(context.readOcrPreviewData().crew[0].name,'<img src=x onerror=alert(1)>');
 });
+test('correcting printed DAR numbers updates only their own page references and preserves the source',()=>{
+ const {context,document}=setup();
+ document.querySelector('[data-ocr-page-dar="2"]').value='101788';
+ const data=context.readOcrPreviewData();
+ assert.equal(data.source_pages[1].log_number,'101788');
+ assert.equal(data.activities[0].source_log_number,'101788');
+ assert.equal(data.activities[1].source_log_number,'101799');
+ assert.equal(data.crew[0].source_log_number,'101788');
+ assert.equal(context.ocrCurrentData.source_pages[1].log_number,'101798');
+});

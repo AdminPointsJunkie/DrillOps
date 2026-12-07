@@ -69,6 +69,7 @@ from mcc_rates import (
 from mcc_site_services import is_mcc_site_services_report, parse_mcc_site_services
 from mcc_weekly import MCC_WORKSTREAM_LABELS, build_mcc_daily_weekly_audit, parse_mcc_weekly_xlsx
 from depco_exploration import parse_depco_exploration_xlsx
+from drilling_import_checks import guard_import, VERSION as DRILLING_IMPORT_CHECKS_VERSION
 from mcc_invoice import (
     mcc_rate_by_code,
     mcc_service_dates,
@@ -2492,6 +2493,7 @@ def parse_header(text):
         "site_name": r"SITE NAME:\s*(\S+)",
         "location":  r"LOCATION:\s*(\S+)",
         "drill_rig": r"DRILL RIG #\s*(\S+)",
+        "dar_number": r"\bDAR\s*(?:NUMBER|NO\.?)?\s*[#:]\s*([A-Z0-9-]*\d[A-Z0-9-]*)",
     }
     return {k: (re.search(p, text, re.IGNORECASE).group(1).strip()
                 if re.search(p, text, re.IGNORECASE) else "") for k, p in patterns.items()}
@@ -3403,6 +3405,7 @@ def root():
         "depco_exploration_import": "claim-xlsx-2026-11-23-v2",
         "depco_code_suggestions": "shared-program-schedule-v2-net-metres",
         "depco_ocr_import": "all-sheets-one-shift-20261208",
+        "drilling_import_checks": DRILLING_IMPORT_CHECKS_VERSION,
         "gas_riser_hole_names": "site-prefix-v1",
         "account_claim_reconciliation": "activity-validation-2026-11-23",
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
@@ -4536,6 +4539,7 @@ async def import_pdf(
                     cur.execute("SELECT pg_advisory_xact_lock(hashtext('depco-exploration-import'))")
                 if import_marker_blocks_reimport(cur, filename, contractor):
                     return {"status":"skipped","filename":filename,"rows":0,"contractor":contractor}
+                import_evidence = guard_import(cur, acts, filename, content, contractor, header)
                 if depco_claim:
                     cur.execute("""
                         SELECT source_file FROM activities
@@ -4579,6 +4583,7 @@ async def import_pdf(
                     client=client,
                     project=project,
                     row_counts={"activities": len(acts), "consumables": 0, "crew": len(crew)},
+                    details=import_evidence,
                 )
             conn.commit()
 
@@ -4616,6 +4621,7 @@ async def import_pdf(
 
             with get_conn() as conn:
                 with conn.cursor() as cur:
+                    import_evidence = guard_import(cur, acts, filename, content, contractor, header)
                     if acts:
                         psycopg2.extras.execute_batch(cur, """
                             INSERT INTO activities
@@ -4658,6 +4664,7 @@ async def import_pdf(
                             "consumables": len(cons),
                             "crew": len(crew),
                         },
+                        details=import_evidence,
                     )
                 conn.commit()
         except (psycopg2.Error, RuntimeError) as exc:
@@ -4961,6 +4968,7 @@ async def import_pdf(
                     duplicates = [r["source_file"] for r in cur.fetchall()]
                     if duplicates:
                         raise HTTPException(409, "E-tickets already imported in: " + ", ".join(duplicates))
+            import_evidence = guard_import(cur, acts, filename, content, contractor, header)
             if acts:
                 psycopg2.extras.execute_batch(cur, """
                     INSERT INTO activities
@@ -5003,7 +5011,7 @@ async def import_pdf(
                     "consumables": len(cons),
                     "crew": len(crew),
                 },
-                details={"cost_contract_id": applied_contract["id"] if applied_contract else None,
+                details={**import_evidence, "cost_contract_id": applied_contract["id"] if applied_contract else None,
                          "import_check": import_check},
             )
         conn.commit()
@@ -12107,6 +12115,7 @@ async def import_ocr_pdf(
     with get_conn() as conn:
         with conn.cursor() as cur:
             rows = suggest_depco_rows(cur, rows, contractor)
+            import_evidence = guard_import(cur, rows, filename, content, contractor, data)
             if rows:
                 psycopg2.extras.execute_batch(cur, """
                     INSERT INTO activities
@@ -12145,7 +12154,7 @@ async def import_ocr_pdf(
                 client=str(data.get("client") or ""),
                 project=str(rows[0].get("project") or "") if rows else "",
                 row_counts={"activities": len(rows), "crew": len(crew), "consumables": len(consumables)},
-                details={"hole_num": hole_num, "report_date": date_str, "integrity_warnings": integrity_warnings,
+                details={**import_evidence, "hole_num": hole_num, "report_date": date_str, "integrity_warnings": integrity_warnings,
                          "crew": data.get('crew', []), "consumables": data.get('consumables', []),
                          "source_pages": data.get('source_pages', [])},
             )
@@ -12202,6 +12211,10 @@ async def preview_ocr_pdf(
     """Read every PDF sheet and preview one verified date/rig/shift without saving."""
     program, project, client = import_destination(get_conn, program, project, '')
     content = await file.read()
+    # Reject a renamed copy before paying for OCR. Commit rechecks under a lock.
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            guard_import(cur, [], file.filename, content, contractor, preview=True)
     data = await ocr_with_openai(content, project, file.filename)
     format_gas_riser_ocr_holes(data, project, program)
     date_warning = None
@@ -12225,6 +12238,22 @@ async def preview_ocr_pdf(
                 data, rates = preview_depco_ocr(cur, data, "DEPCO Drilling", project, program)
     if rates and OPENAI_API_KEY:
         data = await enrich_depco_preview(data, rates, openai_generate_json)
+    reviewed_rows = [
+        {**activity, 'contractor': contractor, 'project': project,
+         'site_name': data.get('location', ''), 'date': data.get('date', ''),
+         'hole_num': ocr_activity_hole(activity, data), 'drill_rig': data.get('rig_no', ''),
+         'notes': ocr_activity_notes(activity)}
+        for activity in data.get('activities', [])
+    ]
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                guard_import(cur, reviewed_rows, file.filename, contractor=contractor, header=data, preview=True)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        warnings.append({'severity': 'error', 'blocking': True, 'issue': exc.detail,
+                         'recommendation': 'Review the source and correct the report before importing.'})
     return {
         "contractor": contractor,
         "contract_rates": rates,

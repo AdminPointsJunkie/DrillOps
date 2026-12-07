@@ -1538,6 +1538,7 @@ function syncReportImporter(){
   if(!title)return;
   title.textContent=weatherford?'Weatherfords logging reports':depco?'Depco Exploration':activeContractor+' operational reports';
   document.getElementById('operational-import-help').textContent=weatherford?'Upload Weatherford GDB logging PDFs, including scanned reports. Each page is read separately; scans can take several minutes.':depco?'Upload a Package A Exploration claim workbook (.xlsx) into the selected Exploration campaign. Source rates and charges are preserved; shift totals are excluded. Existing reports for the same rig and dates must be reviewed before importing a claim. Use the handwritten report card for scanned daily PDFs.':'Upload operational PDFs or CorePlan CSV exports for the selected contractor.';
+  if(!weatherford)document.getElementById('operational-import-help').textContent+=' All drillers, including Mitchells: duplicate reports and overlapping borehole intervals are blocked. Reaming an interval requires a documented change in bit size or drilling method.';
   document.getElementById('handwritten-import-card').hidden=weatherford;
   document.getElementById('ocr-preview-panel').hidden=weatherford;
   fileInput.accept=weatherford?'.pdf':'.pdf,.csv,.xlsx';
@@ -5968,12 +5969,19 @@ function readOcrPreviewData() {
   panel.querySelectorAll('[data-ocr-header]').forEach(function(input) {
     reviewed[input.getAttribute('data-ocr-header')] = input.value.trim();
   });
+  reviewed.source_pages=(ocrCurrentData.source_pages||[]).map(function(sheet){
+    var input=panel.querySelector('[data-ocr-page-dar="'+Number(sheet.page)+'"]');
+    return Object.assign({},sheet,{log_number:input?input.value.trim():sheet.log_number,rig_no:reviewed.rig_no});
+  });
+  if(reviewed.source_pages.length)reviewed.log_number=reviewed.source_pages[0].log_number;
   reviewed.activities = [].slice.call(panel.querySelectorAll('tbody tr[data-ocr-activity]')).map(function(row) {
     var activity = {};
     var source = (ocrCurrentData.activities || [])[Number(row.getAttribute('data-ocr-activity'))] || {};
     ['source_page','source_log_number'].forEach(function(field) {
       if(Object.prototype.hasOwnProperty.call(source,field))activity[field]=source[field];
     });
+    var sourceSheet=reviewed.source_pages.find(function(sheet){return Number(sheet.page)===Number(activity.source_page);});
+    if(sourceSheet)activity.source_log_number=sourceSheet.log_number;
     row.querySelectorAll('[data-ocr-field]').forEach(function(input) {
       var field = input.getAttribute('data-ocr-field');
       var value = input.value.trim();
@@ -5988,6 +5996,8 @@ function readOcrPreviewData() {
   ['crew','consumables'].forEach(function(section){
     reviewed[section]=[].slice.call(panel.querySelectorAll('[data-ocr-resource="'+section+'"]')).map(function(row){
       var item=Object.assign({},((ocrCurrentData||{})[section]||[])[Number(row.dataset.resourceIndex)]||{});
+      var sourceSheet=reviewed.source_pages.find(function(sheet){return Number(sheet.page)===Number(item.source_page);});
+      if(sourceSheet)item.source_log_number=sourceSheet.log_number;
       row.querySelectorAll('[data-ocr-resource-field]').forEach(function(input){
         var field=input.dataset.ocrResourceField,value=input.value.trim();
         if(section==='crew'&&field==='hours'&&String(item.hours==null?'':item.hours)!==value)item.hours_basis='Reviewed hours';
@@ -6086,6 +6096,7 @@ function renderOcrPreview() {
     ['hole_num', 'Hole(s) on source report'], ['date', 'Date (DD/MM/YYYY)'], ['client', 'Client'],
     ['location', 'Location'], ['rig_no', 'Rig'], ['shift', 'Shift']
   ];
+  if(!(data.source_pages||[]).length)fields.push(['log_number','Printed DAR number']);
   var html = '<div style="border:1.5px solid var(--accent);border-radius:var(--radius-sm);padding:14px;background:#fff;">'
     + '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;">'
     + '<div><strong>Review before import</strong><div style="font-size:11px;color:var(--muted);margin-top:3px;">' + esc(ocrCurrentFile ? ocrCurrentFile.name : '') + ' \u00b7 File ' + (ocrPreviewIndex + 1) + ' of ' + ocrPendingFiles.length + '</div></div>'
@@ -6099,8 +6110,9 @@ function renderOcrPreview() {
   var sourcePages=data.source_pages||[];
   if(sourcePages.length){
     html+='<div data-ocr-source-pages style="margin:0 0 12px;font-size:12px;"><strong>'+sourcePages.length+' source sheet'+(sourcePages.length===1?'':'s')+' · one daily report</strong>'
-      +'<details><summary>Source sheets &amp; notes</summary>'+sourcePages.map(function(sheet){
+      +'<details open><summary>Source sheets &amp; notes — verify each printed DAR number</summary>'+sourcePages.map(function(sheet){
         return '<div style="padding:8px 0;white-space:pre-wrap;"><strong>PDF page '+esc(sheet.page)+(sheet.log_number?' · Log '+esc(sheet.log_number):'')+'</strong> · '+esc(sheet.activity_count)+' extracted activities'
+          +'<label style="display:block;">Printed DAR number <input type="text" data-ocr-page-dar="'+Number(sheet.page)+'" value="'+attr(sheet.log_number||'')+'" style="padding:6px;border:1px solid var(--border);border-radius:4px;"></label>'
           +(sheet.report_comments?'<div>Comments: '+esc(sheet.report_comments)+'</div>':'')
           +(sheet.consumables_notes?'<div>Consumables noted on source: '+esc(sheet.consumables_notes)+'</div>':'')+'</div>';
       }).join('')+'</details></div>';

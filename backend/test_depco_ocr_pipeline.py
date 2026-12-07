@@ -125,7 +125,7 @@ class ReviewedImportTests(unittest.TestCase):
              'apply_import_activity_scope':lambda rows,*a:[{**r,'project':'Carborough Downs','program':'Exploration'} for r in rows],
              'suggest_depco_rows':lambda cur,rows,contractor:rows,
              'psycopg2':SimpleNamespace(extras=SimpleNamespace(execute_batch=batch),Binary=lambda x:x),
-             'record_import_batch':audit}
+             'record_import_batch':audit,'guard_import':lambda *a,**k:{}}
         return function('import_ocr_pdf',env),batch,audit,cur
 
     def test_one_import_keeps_both_pages_source_pdf_and_activity_provenance(self):
