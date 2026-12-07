@@ -331,7 +331,8 @@ function contractorInProgram(c, program) {
 }
 
 function filteredContractors() {
-  if(WORKSPACE_APP==='eos')return contractorsForApp(CONTRACTORS,'name',eosContractorListing(eosContractorPage));
+  // Navigation changes the page, never the selected contractor or its options.
+  if(WORKSPACE_APP==='eos')return contractorsForApp(CONTRACTORS);
   const programContractors=CONTRACTORS.filter(function(c){ return contractorInProgram(c, activeProgram); });
   if(!activeProjectName||!projectContractorsData.length)return programContractors;
   const linkedNames=new Set(projectContractorsData.map(function(row){return String(row.contractor||'').toLowerCase();}));
@@ -1371,6 +1372,7 @@ function sortDailyReportsFromKey(event,key){
 function buildContractorSwitcher(){
   if(['project','data'].includes(WORKSPACE_APP))return;
   ensureActiveContractorInProgram();
+  syncEosContractorNavigation();
   setProgramControls();
   const label=document.getElementById('active-contractor-label');
   if(label)label.textContent=activeContractor;
@@ -1464,11 +1466,11 @@ document.querySelectorAll('.nav-item').forEach(btn=>{
 
 function triggerPageLoad(page){
   if(WORKSPACE_APP==='eos'){
-    eosContractorPage=page;
     const previous=activeContractor;
     ensureActiveContractorInProgram();
     if(previous!==activeContractor)eosScopeVersion++;
     buildContractorSwitcher();renderEosScopeControls();
+    if(routeWorkspacePage(page))return;
     if(window.loadLmpContractorPage?.(page)){updateContractorSwitcherVisibility(page);syncContractorReportLabels();return;}
   }
   if(page==='app-home'&&WORKSPACE_APP==='eos'){loadEosOverview();return;}

@@ -1,4 +1,5 @@
 body[data-workspace-area=eos]{--app-color:#245b75;--app-tint:#eaf3f8}
+body[data-workspace-area=eos] .drawer-nav-item[hidden],body[data-workspace-area=eos] .app-local-nav a[hidden]{display:none!important}
 body[data-workspace-area=account]{--app-color:#173b36;--app-tint:#edf5f0}
 body[data-workspace-area=project]{--app-color:#78552e;--app-tint:#faf1e5}
 body[data-workspace-area=home]{--app-color:#273a35;--app-tint:#f0f4f2}

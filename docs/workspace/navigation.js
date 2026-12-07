@@ -3,7 +3,6 @@ const WORKSPACE_APP = document.body.dataset.workspaceArea || 'eos';
 // Data retains existing Project access grants; page ownership is independent.
 const WORKSPACE_PERMISSION_APP = WORKSPACE_APP==='data'?'project':WORKSPACE_APP;
 let eosRawLogsEnabled=false;
-let eosContractorPage='app-home';
 function eosContractorListing(page){
  if(page==='day-rates')return 'day-rates';
  return ['importer','activities','report-calendar'].includes(page)?'imports':['app-home','reports','production'].includes(page)?'reports':'any';
@@ -15,6 +14,19 @@ function contractorsForApp(rows, field='name',listing='any'){
   const imports=row.eos_imports_enabled!==false,reports=row.eos_reports_enabled!==false,dayRates=row.eos_day_rates_enabled===true;
   return listing==='imports'?imports:listing==='reports'?reports:listing==='day-rates'?dayRates:imports||reports||dayRates;
  }):list;
+}
+function eosPageAvailable(page,contractor=contractorByName(activeContractor)){
+ const listing=eosContractorListing(page);
+ return listing==='any'||contractorsForApp([contractor],'name',listing).some(c=>c.name===activeContractor);
+}
+function eosDefaultPage(){return ['app-home','day-rates','activities','settings'].find(page=>eosPageAvailable(page));}
+function syncEosContractorNavigation(){
+ if(WORKSPACE_APP!=='eos')return;
+ syncContractorReportLabels();
+ document.querySelectorAll('.drawer-nav-item,.app-local-nav a').forEach(el=>{
+  const page=el.dataset.page||(el.getAttribute('href')?new URL(el.href).searchParams.get('view')||'app-home':'');
+  if(page)el.hidden=!eosPageAvailable(page);
+ });
 }
 const WORKSPACE_PAGES = {
  eos:['workspace-settings','reports','activities','report-calendar','time-register','day-rates','costing','rates','cost-contracts','importer','settings'],
@@ -29,12 +41,18 @@ if(WORKSPACE_APP==='project'&&WORKSPACE_PAGES.data.includes(new URLSearchParams(
 function workspacePageStorageKey(){return 'drillops_'+WORKSPACE_APP+'_page';}
 function routeWorkspacePage(page){
  if(page==='production'){if(WORKSPACE_APP==='eos')drawerNav(document.querySelector('.drawer-nav-item[data-page="reports"]'));else window.location.assign('./eos.html?view=reports');return true;}
+ if(WORKSPACE_APP==='eos'&&!eosPageAvailable(page)){
+  const target=eosDefaultPage();
+  if(target==='app-home')showAppHome();else drawerNav(document.querySelector('.drawer-nav-item[data-page="'+target+'"]'));
+  return true;
+ }
  if(page==='app-home'||WORKSPACE_PAGES[WORKSPACE_APP].includes(page))return false;
  const owner=Object.keys(WORKSPACE_PAGES).find(app=>WORKSPACE_PAGES[app].includes(page));
  if(owner){window.location.assign('./'+owner+'.html?view='+encodeURIComponent(page));return true;}
  return false;
 }
 function showAppHome(){
+ if(routeWorkspacePage('app-home'))return;
  document.querySelectorAll('.page').forEach(node=>node.classList.toggle('active',node.id==='page-app-home'));
  document.getElementById('workspace-gate').classList.remove('open');
  document.body.classList.remove('workspace-locked');
