@@ -8953,9 +8953,9 @@ function renderDepcoRigSchedules(view){
         +'<p>'+esc(dates)+'. Report dates determine which approved rates apply.</p>'
         +'<details><summary style="cursor:pointer">View '+Number(schedule.rate_count==null?rates.length:schedule.rate_count)+' rate lines and source</summary>'
         +'<p style="white-space:normal;overflow-wrap:anywhere"><strong>Source reference:</strong> '+esc(schedule.source_reference||'Source reference not recorded')+'</p>'
-        +'<div class="tbl-scroll" style="max-height:520px"><table style="width:100%"><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Rate (ex GST)</th><th>Status</th></tr></thead><tbody>'
-        +rates.map(function(rate){return '<tr><td style="max-width:280px;white-space:normal;overflow-wrap:anywhere">'+esc(rate.cost_code)+'</td><td style="max-width:none;min-width:240px;white-space:normal">'+esc(rate.name||rate.description)+'</td><td>'+esc(rate.unit)+'</td><td>'+(rate.charge==null?'Price needs review':cur(rate.charge))+'</td><td>'+esc(rate.status||'')+'</td></tr>';}).join('')
-        +(!rates.length?'<tr><td colspan="5">No rate lines recorded.</td></tr>':'')+'</tbody></table></div></details></article>';
+        +'<div class="tbl-scroll" style="max-height:520px"><table style="width:100%"><thead><tr><th>Code</th><th>Description</th><th>Depth from (m)</th><th>Depth to (m)</th><th>Unit</th><th>Rate (ex GST)</th><th>Status</th></tr></thead><tbody>'
+        +rates.map(function(rate){return '<tr><td style="max-width:280px;white-space:normal;overflow-wrap:anywhere">'+esc(rate.cost_code)+'</td><td style="max-width:none;min-width:240px;white-space:normal">'+esc(rate.name||rate.description)+'</td><td>'+(rate.depth_from==null?'—':esc(rate.depth_from))+'</td><td>'+(rate.depth_to==null?'—':esc(rate.depth_to))+'</td><td>'+esc(rate.unit)+'</td><td>'+(rate.charge==null?'Price needs review':cur(rate.charge))+'</td><td>'+esc(rate.status||'')+'</td></tr>';}).join('')
+        +(!rates.length?'<tr><td colspan="7">No rate lines recorded.</td></tr>':'')+'</tbody></table></div></details></article>';
     }).join(''):'<p>No DEPCO rig schedules are recorded for this workspace.</p>');
 }
 async function loadDepcoRigSchedules(view){

@@ -6,8 +6,10 @@ const source=runtime.slice(runtime.indexOf('let depcoRigSchedulesData='),runtime
   +runtime.slice(runtime.indexOf('async function initRatesTab('),runtime.indexOf('async function loadRates('))
   +runtime.slice(runtime.indexOf('function depcoOcrContractWarning('),runtime.indexOf('async function refreshDepcoOcrPrices('));
 const schedules=[
- {id:2,name:'Argo DR17 schedule',contractor:'DEPCO Drilling',rig_no:'DR17',rig_model:'UDR650',status:'Active',pricing_available:true,start_date:'2025-01-01',source_reference:'Approved UDR650 rate schedule',rate_count:1,
-  rates:[{cost_code:'DEPCO_A_RIG_RATE',name:'Active Rig Rate',unit:'hour',charge:630,status:'Active'}]},
+ {id:2,name:'Argo DR17 schedule',contractor:'DEPCO Drilling',rig_no:'DR17',rig_model:'UDR650',status:'Active',pricing_available:true,start_date:'2025-01-01',source_reference:'Approved UDR650 rate schedule',rate_count:3,
+  rates:[{cost_code:'DEPCO_A_RIG_RATE',name:'Active Rig Rate',unit:'hour',charge:630,status:'Active',depth_from:null,depth_to:null},
+   {cost_code:'DEPCO_A_PCD_90_125',name:'PCD 90–125 mm',unit:'metre',charge:45,status:'Active',depth_from:0,depth_to:50},
+   {cost_code:'DEPCO_A_PCD_90_125',name:'PCD 90–125 mm',unit:'metre',charge:51,status:'Active',depth_from:50,depth_to:100}]},
  {id:3,name:'Gas Riser copied schedule',contractor:'DEPCO Drilling',rig_no:null,rig_model:null,status:'Needs Review',pricing_available:false,rate_count:1,
   rates:[{cost_code:'DEPCO_C_RIG_RATE',name:'Copied rate requiring verification',unit:'hour',charge:630,status:'Active'}]},
 ];
@@ -36,6 +38,9 @@ test('DEPCO contracts and rate library show the approved rig across campaigns wi
   assert.match(host.textContent,/All ARGO sites, projects and campaigns/);
   assert.match(host.textContent,/DR17 · UDR650/);assert.match(host.textContent,/Approved rig schedule/);
   assert.match(host.textContent,/DEPCO_A_RIG_RATE/);assert.match(host.textContent,/\$630/);
+  const rateRows=host.querySelectorAll('[data-rig-schedule="2"] tbody tr');
+  assert.match(host.textContent,/Depth from \(m\)/);assert.match(host.textContent,/Depth to \(m\)/);
+  assert.deepEqual([...rateRows].map(row=>[row.cells[2].textContent,row.cells[3].textContent,row.cells[5].textContent]),[['—','—','$630'],['0','50','$45'],['50','100','$51']], 'identical PCD descriptions show their distinct depth bands; missing depths never become zero');
   assert.equal(host.querySelectorAll('[contenteditable],input,select').length,0,'source rates are read-only');
  }
  await context.initRatesTab();
