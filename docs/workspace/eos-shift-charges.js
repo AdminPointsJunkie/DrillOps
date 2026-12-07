@@ -61,5 +61,42 @@
   const metres=methods.reduce((total,g)=>total+g.metres,0);
   return methods.map(g=>({...g,share:metres>0?g.metres/metres*100:null,partial:!!(g.unpriced||g.excluded),perMetre:g.pricedMetres>0?g.charges/g.pricedMetres:null}));
  }
- const api={key,summarise,periodCost,periodTotals,methodCosts};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EosShiftCharges=api;
+ // Full-period reporting allocation: direct metre-row charges stay with their
+ // method; the remaining recorded cost (including zero-drilling shifts) follows
+ // recorded drilling hours. This does not change source prices or quantities.
+ function fullCostByMethod(rows,groups,production){
+  const clean=production.cleanRows(rows).rows,totals=periodTotals(clean,groups);
+  const methods=['core','chip','other'].map(method=>({method,metres:0,share:null,directCost:0,drillingHours:0,sharedCost:null,total:null,perMetre:null,partial:totals.partial}));
+  let missingDrillingTime=0;
+  for(const row of clean){
+   const metres=amount(row.total_metres);if(!(metres>0))continue;
+   const g=methods.find(g=>g.method===production.method(row));g.metres+=metres;
+   const hours=production.hours(row);if(Number.isFinite(hours)&&hours>0)g.drillingHours+=hours;else missingDrillingTime++;
+   if(row.is_cost_source===false||row.is_cost_source==='false')continue;
+   const value=amount(row.line_cost);if(value===null)continue;
+   const allocation=amount(row.allocation_percent),factor=row.contractor==='MCC Group'&&allocation!==null?Math.min(100,Math.max(0,allocation))/100:1;
+   g.directCost+=value*factor;
+  }
+  const metres=methods.reduce((sum,g)=>sum+g.metres,0),producing=methods.filter(g=>g.metres>0);
+  const directCost=methods.reduce((sum,g)=>sum+g.directCost,0),sharedCost=totals.total-directCost;
+  const drillingHours=methods.reduce((sum,g)=>sum+g.drillingHours,0);
+  // Ignore only floating-point summation noise when deciding if hours are needed.
+  const hasSharedCost=Math.abs(sharedCost)>1e-9;
+  const allocationBasis=!metres?'no_metres':!totals.priced?'unpriced':producing.length===1?'single_method':!hasSharedCost?'no_shared_cost':missingDrillingTime?'missing_drilling_time':'drilling_hours';
+  const allocated=['single_method','no_shared_cost','drilling_hours'].includes(allocationBasis);
+  for(const g of methods)g.share=metres>0?g.metres/metres*100:null;
+  if(allocated){
+   let remainder=totals.total;
+   producing.forEach((g,index)=>{
+    const last=index===producing.length-1;
+    const shared=producing.length===1?sharedCost:hasSharedCost?sharedCost*g.drillingHours/drillingHours:0;
+    // Keep the final residual on the final method so the displayed allocation is
+    // based on the complete source total, without rounding intermediate charges.
+    g.total=last?remainder:g.directCost+shared;g.sharedCost=g.total-g.directCost;
+    g.perMetre=g.total/g.metres;remainder-=g.total;
+   });
+  }
+  return {total:totals.total,partial:totals.partial,perMetre:metres>0&&totals.priced?totals.total/metres:null,metres,sharedCost,allocated,allocationBasis,missingDrillingTime,methods};
+ }
+ const api={key,summarise,periodCost,periodTotals,methodCosts,fullCostByMethod};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EosShiftCharges=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

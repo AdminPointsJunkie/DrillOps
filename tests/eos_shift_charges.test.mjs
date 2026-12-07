@@ -53,3 +53,48 @@ test('period cost counts selected shifts once and handles no metres and partial 
  assert.equal(m.periodCost([],groups,0).perMetre,null);
  const missing=row({id:5,line_cost:null});assert.equal(m.periodCost([missing],m.summarise([missing]),10).partial,true);
 });
+
+test('full method costs allocate standby-only days, travel and supplies by drilling hours, not metres',()=>{
+ const rows=[row({id:1,code:'Drill_Core',total_metres:10,total_time:'3:00',line_cost:2000}),row({id:2,code:'Drill_Chip_or_Open_hole',total_metres:100,total_time:'1:00',line_cost:4000}),row({id:3,code:'H_Travel',total_time:'1:00',line_cost:400}),row({id:4,date:'2026-10-02',source_file:'standby.pdf',code:'H_Standby_Weather',total_time:'2:00',line_cost:1000})];
+ const supplies=[row({id:10,date:'2026-10-02',source_file:'standby.pdf',line_cost:200})];
+ const cost=m.fullCostByMethod([...rows,rows[0]],m.summarise(rows,supplies),production),[core,chip,other]=cost.methods;
+ assert.equal(cost.total,7600);assert.equal(cost.metres,110);assert.equal(cost.perMetre,7600/110);assert.equal(cost.sharedCost,1600);
+ assert.equal(cost.allocated,true);assert.equal(cost.allocationBasis,'drilling_hours');assert.equal(core.drillingHours,3);assert.equal(chip.drillingHours,1);
+ assert.equal(core.sharedCost,1200);assert.equal(chip.sharedCost,400);assert.equal(core.total,3200);assert.equal(chip.total,4400);
+ assert.equal(core.perMetre,320);assert.equal(chip.perMetre,44);assert.equal(core.total+chip.total,cost.total);assert.equal(other.perMetre,null);
+ const drillingOnly=m.fullCostByMethod(rows.slice(0,3),m.summarise(rows,supplies),production);assert.equal(drillingOnly.total,6400,'filtered-out standby shift and its supplies stay outside the total');
+});
+
+test('mixed methods need complete positive drilling times when shared costs exist',()=>{
+ const a=row({id:1,code:'Drill_Core',total_metres:10,total_time:'1:00',line_cost:1000}),b=row({id:2,code:'Drill_Chip_or_Open_hole',total_metres:100,total_time:'0:00',line_cost:2000}),standby=row({id:3,line_cost:300});
+ const result=m.fullCostByMethod([a,b,standby],m.summarise([a,b,standby]),production);
+ assert.equal(result.total,3300);assert.equal(result.perMetre,30);assert.equal(result.allocated,false);assert.equal(result.allocationBasis,'missing_drilling_time');assert.equal(result.missingDrillingTime,1);
+ assert.equal(result.methods[0].total,null);assert.equal(result.methods[1].perMetre,null);
+ const noShared=m.fullCostByMethod([a,b],m.summarise([a,b]),production);assert.equal(noShared.allocated,true);assert.equal(noShared.allocationBasis,'no_shared_cost');assert.equal(noShared.methods[0].total,1000);assert.equal(noShared.methods[1].total,2000);
+ const validClock={...b,total_time:null,time_from:'06:00',time_to:'07:00'};
+ assert.equal(m.fullCostByMethod([a,validClock,standby],m.summarise([a,validClock,standby]),production).allocated,true);
+});
+
+test('one producing method carries the complete cost even without drilling times, while zero metres have no rate',()=>{
+ const core=row({id:1,code:'Drill_Core',total_metres:20,line_cost:4000}),standby=row({id:2,date:'2026-10-02',line_cost:1000});
+ const cost=m.fullCostByMethod([core,standby],m.summarise([core,standby]),production);
+ assert.equal(cost.total,5000);assert.equal(cost.perMetre,250);assert.equal(cost.methods[0].total,5000);assert.equal(cost.methods[0].perMetre,250);assert.equal(cost.allocationBasis,'single_method');assert.equal(cost.missingDrillingTime,1);
+ const noMetres=m.fullCostByMethod([standby],m.summarise([standby]),production);assert.equal(noMetres.total,1000);assert.equal(noMetres.perMetre,null);assert.equal(noMetres.allocationBasis,'no_metres');assert.equal(noMetres.allocated,false);
+ const empty=m.fullCostByMethod([],m.summarise([]),production);assert.equal(empty.total,0);assert.equal(empty.perMetre,null);
+});
+
+test('full allocation preserves credits, source precision, cost-source exclusions and missing-price status',()=>{
+ const rows=[row({id:1,code:'Drill_Core',total_metres:12,total_time:'2:00',line_cost:2398.131}),row({id:2,code:'Drill_Chip_or_Open_hole',total_metres:32.8,total_time:'1:00',line_cost:1336.272}),row({id:3,line_cost:-75.01}),row({id:4,code:'Drill_Core',total_metres:5,total_time:'1:00',line_cost:900,is_cost_source:false})];
+ const cost=m.fullCostByMethod(rows,m.summarise(rows,[row({id:10,line_cost:148.82})]),production);
+ assert.ok(Math.abs(cost.total-3808.213)<1e-9);assert.ok(Math.abs(cost.sharedCost-73.81)<1e-9);assert.equal(cost.partial,true);assert.equal(cost.methods[0].directCost,2398.131);assert.equal(cost.methods[0].partial,true);assert.equal(cost.methods[1].partial,true);
+ assert.ok(Math.abs(cost.methods[0].total+cost.methods[1].total-cost.total)<1e-9);
+ assert.ok(Math.abs(cost.methods[0].sharedCost-73.81*.75)<1e-9,'the excluded charge does not remove recorded production hours');
+ const unknown=row({id:8,code:'Drill_Core',total_metres:10,total_time:'1:00',line_cost:null}),unpriced=m.fullCostByMethod([unknown],m.summarise([unknown]),production);
+ assert.equal(unpriced.partial,true);assert.equal(unpriced.perMetre,null);assert.equal(unpriced.methods[0].total,null);assert.equal(unpriced.allocationBasis,'unpriced');
+ const zero={...unknown,line_cost:0},knownZero=m.fullCostByMethod([zero],m.summarise([zero]),production);assert.equal(knownZero.perMetre,0);assert.equal(knownZero.methods[0].perMetre,0);assert.equal(knownZero.partial,false);
+});
+
+test('full allocation keeps shared credits negative and retains the MCC allocation factor',()=>{
+ const rows=[row({id:1,contractor:'MCC Group',code:'Drill_Core',total_metres:10,total_time:'1:00',line_cost:400,allocation_percent:25}),row({id:2,contractor:'MCC Group',code:'Drill_Chip_or_Open_hole',total_metres:20,total_time:'1:00',line_cost:800,allocation_percent:25}),row({id:3,contractor:'MCC Group',line_cost:-80,allocation_percent:25})];
+ const cost=m.fullCostByMethod(rows,m.summarise(rows),production);assert.equal(cost.total,280);assert.equal(cost.sharedCost,-20);assert.equal(cost.methods[0].directCost,100);assert.equal(cost.methods[0].total,90);assert.equal(cost.methods[1].total,190);
+});

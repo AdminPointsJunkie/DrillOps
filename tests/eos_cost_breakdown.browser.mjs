@@ -37,12 +37,14 @@ try{
  await page.locator('#eos-period-preset').selectOption('all');
  await page.locator('#eos-project-filter').selectOption('Alpha',{force:true});
  await page.waitForFunction(()=>document.getElementById('eos-period-narrative').textContent.startsWith('600.0 m'));
- assert.match(await text('eos-cost-time-insights'),/Coring[\s\S]*50.0%[\s\S]*\$200.00/);
- assert.match(await text('eos-cost-time-insights'),/Chipping[\s\S]*50.0%[\s\S]*\$40.00/);
- assert.match(await text('eos-cost-time-insights'),/All-in period cost \/ m · mixed work[\s\S]*\$122.00/);
- assert.match(await text('eos-cost-time-insights'),/Not adjusted for the drilling mix/);
+ assert.match(await text('eos-cost-time-insights'),/Total cost per metre[\s\S]*\$122.00[\s\S]*\$73,200.00 ÷ 600 m/);
+ assert.match(await text('eos-cost-time-insights'),/Coring[\s\S]*50.0%[\s\S]*\$60,900.00[\s\S]*\$203.00/);
+ assert.match(await text('eos-cost-time-insights'),/Chipping[\s\S]*50.0%[\s\S]*\$12,300.00[\s\S]*\$41.00/);
+ assert.match(await text('eos-cost-time-insights'),/Shared costs, including days with no drilling, allocated by recorded drilling hours/);
  const panel=await page.locator('#eos-cost-time-insights').boundingBox(),bar=await page.locator('#eos-cost-time-insights .eos-utilisation-bar').boundingBox(),comparison=await page.locator('.eos-method-comparison').boundingBox();
  assert.ok(bar.width>panel.width*.9,'active drilling bar uses the full panel width');assert.ok(bar.y>comparison.y+comparison.height,'bar sits below the cost breakdown');
+ assert.ok(panel.height<330,'cost panel stays compact');
+ const headline=await page.locator('.eos-cost-summary').boundingBox();assert.ok(headline.y<comparison.y,'entire period cost is shown before method allocation');
  assert.equal(await page.locator('#eos-period-charge-totals').isVisible(),false);
  const previous=requests;await page.locator('#eos-period-show-charges').check();assert.equal(requests,previous);
  const totalText=await text('eos-period-charge-totals');
@@ -53,7 +55,8 @@ try{
  assert.match(await text('eos-period-charge-totals'),/\$55,200.00/);
  await page.locator('#eos-period-preset').selectOption('all');await page.locator('#eos-project-filter').selectOption('',{force:true});
  await page.waitForFunction(()=>document.getElementById('eos-period-narrative').textContent.startsWith('690.0 m'));
- assert.match(await text('eos-cost-time-insights'),/300.0 m priced of 390.0 m/);assert.match(await text('eos-period-charge-totals'),/Partial total/);
+ assert.match(await text('eos-cost-time-insights'),/Total cost per metre · partial[\s\S]*\$106.09/);assert.match(await text('eos-period-charge-totals'),/Partial total/);
+ await page.locator('#eos-period-rig').selectOption('Rig 2');assert.match(await text('eos-cost-time-insights'),/Charges not yet priced · 90 m/);assert.doesNotMatch(await text('eos-cost-time-insights'),/\$0.00 ÷/);
  await page.locator('#eos-period-rig').selectOption('Rig 1');assert.doesNotMatch(await text('eos-period-charge-totals'),/Partial total/);
  await page.locator('#eos-period-include-nonchargeable').check();assert.match(await text('eos-period-charge-totals'),/\$73,200.00/);
  if(process.env.CAPTURE_EOS){
@@ -65,6 +68,7 @@ try{
  if(process.env.CAPTURE_EOS)await page.pdf({path:process.env.CAPTURE_EOS+'/report.pdf',preferCSSPageSize:true,printBackground:true});
  await page.emulateMedia({media:'screen'});
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>closeDrawer());assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.locator('#drawer').evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
  assert.equal(await page.locator('#eos-cost-time-insights').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'method costs must fit inside their mobile panel');
  if(process.env.CAPTURE_EOS)await page.locator('#eos-cost-time-insights').screenshot({path:process.env.CAPTURE_EOS+'/method-costs-mobile.png'});
  await page.setViewportSize({width:1440,height:1050});
@@ -76,7 +80,11 @@ try{
   assert.equal(await page.locator('#eos-period-register tr').count(),12);
   assert.match(await text('eos-period-charge-totals'),/\$58,573.70[\s\S]*\$4,831.13[\s\S]*\$63,404.83/);
   assert.doesNotMatch(await text('eos-period-charge-totals'),/Partial/);
+  assert.match(await text('eos-cost-time-insights'),/Total cost per metre[\s\S]*\$209.62[\s\S]*\$63,404.83 ÷ 302.48 m/);
+  assert.match(await text('eos-cost-time-insights'),/Coring[\s\S]*\$37,011.08[\s\S]*\$881.64/);
+  assert.match(await text('eos-cost-time-insights'),/Chipping[\s\S]*\$26,393.75[\s\S]*\$101.32/);
   if(process.env.CAPTURE_EOS)await page.locator('.eos-period-register').screenshot({path:process.env.CAPTURE_EOS+'/dr17-reconciled-totals.png'});
+  if(process.env.CAPTURE_EOS)await page.locator('#eos-cost-time-insights').screenshot({path:process.env.CAPTURE_EOS+'/dr17-full-costs.png'});
  }
- assert.deepEqual(errors,[]);console.log('PASS method mix, direct rates, price coverage, totals, dates, rig/project filters, standby independence, print, mobile and empty data'+(real?' plus reconciled DR17 claim':''));
+ assert.deepEqual(errors,[]);console.log('PASS whole-period cost, shared-cost allocation, compact layout, totals, filters, standby independence, print, mobile and empty data'+(real?' plus reconciled DR17 claim':''));
 }catch(error){console.error('Page errors:',errors);console.error('Page state:',await page.locator('body').innerText());throw error;}finally{await browser.close();}

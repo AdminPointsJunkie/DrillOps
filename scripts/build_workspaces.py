@@ -138,8 +138,8 @@ for area,cfg in APPS.items():
  if area=='eos':s=s.replace('<script src="./workspace/start.js','<script src="./workspace/geophysical-model.js?v=20261120-reconciliation1"></script>\n<script src="./workspace/geophysical.js?v=20261120-reconciliation1"></script>\n<script src="./workspace/start.js')
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"></head>')
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/lmp.css?v=20261207-addrow1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/lmp-staging.js?v=20261207-addrow1"></script>\n<script src="./workspace/lmp-weather.js?v=20261205-visual1"></script>\n<script src="./workspace/lmp-report.js?v=20261205-visual1"></script>\n<script src="./workspace/lmp.js?v=20261207-addrow1"></script>\n<script src="./workspace/start.js')
- s=s.replace('eos-period.js?v=20261201-completion-note','eos-period.js?v=20261208-method-costs1')
- s=s.replace('eos-production.css?v=20261117-visible1','eos-production.css?v=20261208-method-costs1').replace('eos-shift-charges.js?v=20261108-insights1','eos-shift-charges.js?v=20261208-method-costs1')
+ s=s.replace('eos-period.js?v=20261201-completion-note','eos-period.js?v=20261208-full-costs2')
+ s=s.replace('eos-production.css?v=20261117-visible1','eos-production.css?v=20261208-full-costs2').replace('eos-shift-charges.js?v=20261108-insights1','eos-shift-charges.js?v=20261208-full-costs2')
  s=s.replace('navigation.js?v=20261204-imports1','navigation.js?v=20261205-lmp-contractor1').replace('runtime.js?v=20261204-data1','runtime.js?v=20261205-lmp-contractor1')
  for asset in ('business-platform.js','business-platform.css','navigation.js','lmp.js'):
   s=re.sub(re.escape(asset)+r'\?v=[^"\s]+',asset+'?v=20261207-contractor-scope1',s)
