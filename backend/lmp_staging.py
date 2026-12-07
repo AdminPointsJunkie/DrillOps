@@ -90,19 +90,21 @@ def create_staging_router(get_conn):
 
     @router.post('/staging/save')
     async def save(request:Request):
-        """Save draft edits, including reversible removal of unimported rows."""
+        """Save draft edits, appended activities and reversible removal of unimported rows."""
         scope=scope_required(); items=page_requests(await body(request)); auth=current_auth_user(request)
         actor=auth.canonical_id or auth.user_id
         with get_conn() as conn,conn.cursor() as cur:
             prepared=[]
             for item in items:
                 page=locked_page(cur,scope,item); source=copy.deepcopy(item.get('document'))
-                if not isinstance(source,dict) or not isinstance(source.get('rows'),list) or len(source['rows'])!=len(page['document']['rows']):
-                    raise HTTPException(400,'Keep source rows in their original order and count')
+                previous_rows=page['document']['rows']
+                if not isinstance(source,dict) or not isinstance(source.get('rows'),list) or len(source['rows'])<len(previous_rows):
+                    raise HTTPException(400,'Keep existing rows in their original positions; append new rows at the end')
                 # Import state is server-owned. Ordinary edits cannot bypass Import selected rows.
-                for old,row in zip(page['document']['rows'],source['rows']):
+                # Existing indices stay reserved, including removed rows. Added activities start staged.
+                for index,row in enumerate(source['rows']):
                     if not isinstance(row,dict): raise HTTPException(400,'Invalid activity row')
-                    row['imported']=old.get('imported',False)
+                    row['imported']=previous_rows[index].get('imported',False) if index<len(previous_rows) else False
                     if row['imported'] and row.get('removed',False):
                         raise HTTPException(400,'Imported rows cannot be removed from staging')
                 try: document=normalized(source)

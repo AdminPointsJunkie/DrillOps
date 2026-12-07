@@ -18,6 +18,11 @@ previews and column changes; **Save draft edits** does not import. Only **Import
 selected rows** includes a selected row in activity and production reports. Unknown
 dates, rates and quantities remain visible as unresolved issues. **Include imported
 rows** enables later corrections without importing the same row again.
+To enter an activity missed during extraction, choose its source page above the
+grid and select **Add row**. The new row is appended to that page and shares its
+report date and default operator. Enter the activity details, then save the draft
+or select the row and import it. Adding or saving does not import it automatically.
+Pages can contain up to 100 rows, including removed rows.
 Existing company/project/campaign access still applies. No workstream or site
 classification is required. Imports require a selected campaign and editor access;
 reads can combine all permitted campaigns in the selected scope.
@@ -83,8 +88,11 @@ unresolved until quantities and transcription are reviewed.
 Extracted rows are staged (`imported=false`, also the default for older documents).
 Only the explicit staging import endpoint may set imported=true. Production
 `/report` excludes staged rows, preserving original source row numbers, and staged
-overlaps cannot affect imported costs. Ordinary page saves preserve existing import
-status and source row count. Importing a row does not approve its costs.
+overlaps cannot affect imported costs. Staging saves may append activities while
+preserving existing row positions and import status; added rows always start staged.
+Existing rows cannot be physically deleted, and removed rows retain their positions.
+Original OCR remains unchanged and the prior document is retained in audit history.
+Importing a row does not approve its costs.
 
 Fleet routes: `GET /eos/lmp/fleet`, `GET/PUT /eos/lmp/fleet/{call_sign}`,
 `POST /eos/lmp/fleet/apply`. PUT requires revision0 for a new mapping and the

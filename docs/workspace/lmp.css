@@ -43,6 +43,9 @@ body.lmp-staging-mode .lmp-tabs{padding:4px 0}
 body.lmp-staging-mode .lmp-tabs button{padding:6px 10px}
 .lmp-stage-toolbar{margin:8px 0 6px;gap:8px}.lmp-stage-toolbar h2{font-size:18px}.lmp-stage-toolbar p{margin:3px 0;font-size:11px}
 .lmp-stage-actions{gap:5px}.lmp-stage-actions button,.lmp-stage-groups button{padding:6px 9px;font-size:11px}
+.lmp-add-row-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:12px}
+.lmp-add-row-controls label{font-weight:600}.lmp-add-row-controls select{flex:1;min-width:180px;max-width:520px;width:100%;padding:7px;border:1px solid #cad9d2;border-radius:4px;background:white;color:#172c34}
+.lmp-add-row-controls small{color:#567066;font-size:11px}.lmp-add-row-controls button{white-space:nowrap}
 .lmp-stage-groups{gap:6px}.lmp-stage-groups label{margin-left:8px;font-size:11px}#lmp-draft-status{margin:4px 0;font-size:11px}
 .lmp-grid-scroll{margin:5px 0;max-height:calc(100dvh - 260px);min-height:240px}
 .lmp-edit-grid{table-layout:auto;width:max-content;min-width:100%;font-size:12px}

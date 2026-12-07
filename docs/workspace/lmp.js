@@ -13,7 +13,7 @@
  }
  const json=(method,data)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
  const table=(heads,rows)=>rows.length?'<div class="lmp-table-scroll"><table><thead><tr>'+heads.map(h=>'<th>'+e(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<div class="lmp-empty">No matching records. Import a PDF or adjust the filters.</div>';
- const staging=window.createLmpStaging({api,encode:e,status,source:open,setBusy,reload:load,refreshView:render,rates:()=>catalog.rates,activityCodes:()=>catalog.activity_codes||[]});
+ const staging=window.createLmpStaging({api,encode:e,status,source:open,setBusy,reload:load,refreshView:render,clearSearch:()=>{$('lmp-search').value='';},rates:()=>catalog.rates,activityCodes:()=>catalog.activity_codes||[]});
  function activity(row){const code=row.activity_code||'';return code?{code,label:row.activity_label||code,category:row.activity_category||'unclassified',...(catalog.activity_codes||[]).find(item=>item.code===code)}:{code:'',label:'Unclassified',category:'unclassified'};}
  const categoryLabel=value=>value.charAt(0).toUpperCase()+value.slice(1);
  const hours=value=>Number(value).toLocaleString('en-AU',{maximumFractionDigits:2});

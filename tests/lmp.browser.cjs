@@ -31,7 +31,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
 await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
-let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null;
+let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null,saveFailure='';
 let weatherFail=false,holdWeather=true,releaseWeather=null,weatherRequests=[];
 fixture.record.document.rows[0].imported=true;
 const staged=structuredClone(fixture.record);staged.id='22222222-2222-4222-8222-222222222222';staged.page_number=3;
@@ -56,7 +56,7 @@ await context.route('http://localhost:8000/**',async route=>{
  if(path==='/eos/lmp/fleet/apply'&&request.method()==='POST'){applied=true;data={pages_updated:1,rows_updated:1};}
  if(path==='/eos/lmp/report'){if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Example failure'})});data={...fixture.report,page_states:[]};}
  if(path==='/eos/lmp/staging')data={pages:[staged,fixture.record],next:null};
- if(path==='/eos/lmp/staging/save'){saved=JSON.parse(request.postData());await new Promise(resolve=>{releaseSave=resolve;});assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
+ if(path==='/eos/lmp/staging/save'){if(saveFailure)return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({detail:saveFailure})});saved=JSON.parse(request.postData());await new Promise(resolve=>{releaseSave=resolve;});assert.equal(saved.pages[0].revision,staged.revision);staged.document=saved.pages[0].document;staged.revision++;data={pages:[staged],saved_pages:1};}
  if(path==='/eos/lmp/staging/import'){importPayload=JSON.parse(request.postData());assert.equal(importPayload.pages[0].revision,staged.revision);for(const index of importPayload.pages[0].row_indices)staged.document.rows[index].imported=true;staged.revision++;data={pages:[staged],imported_rows:importPayload.pages[0].row_indices.length};}
  if(path==='/eos/lmp/pages')data={pages:[fixture.record,staged],next:null};
  if(path==='/eos/lmp/pages/'+staged.id)data=staged;
@@ -193,6 +193,84 @@ try{
  await page.locator('#lmp-include-imported').check();assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),3);
  assert.deepEqual(await page.locator('[data-lmp-source]').allTextContents(),['Page 2 · row 1','Page 3 · row 1','Page 3 · row 2'],'staging pages follow PDF source order despite unordered API results');
  await page.screenshot({path:'tmp/lmp-staging-grid.png',fullPage:true});
+ // A missing activity can be added even when its source page is already imported.
+ await page.locator('#lmp-include-imported').uncheck();
+ assert.equal(await page.locator('#lmp-add-row').isVisible(),true,'Add row is discoverable above the grid');
+ assert.equal(await page.locator('#lmp-add-page option[value="'+fixture.record.id+'"]').count(),1,'fully imported pages remain available as an addition destination');
+ await page.locator('#lmp-add-page').selectOption(fixture.record.id);
+ await page.locator('#lmp-add-row').click();
+ const discardedTask=page.getByRole('textbox',{name:'Page 2 row 2 Task',exact:true});
+ assert.equal(await discardedTask.isVisible(),true,'a new staged row is visible without including imported rows');
+ await discardedTask.fill('This unsaved addition will be discarded');
+ await page.getByRole('checkbox',{name:'Select page 2 row 2',exact:true}).check();
+ await page.locator('#lmp-discard-drafts').click();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Discarded unsaved'));
+ assert.equal(await discardedTask.count(),0,'discard removes an unsaved appended row');
+ assert.equal(fixture.record.document.rows.length,1,'discard never changes the saved source document');
+ assert.equal(await page.locator('#lmp-import-selection').isDisabled(),true,'discard clears the appended row selection');
+ const originalRows=structuredClone(staged.document.rows),originalRevision=staged.revision;
+ await page.locator('[data-lmp-group=raw]').click();
+ await page.locator('#lmp-search').fill('no-existing-activity-matches-this');
+ assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),0);
+ await page.locator('#lmp-add-page').selectOption(staged.id);
+ await page.locator('#lmp-add-row').click();
+ const newTask=page.getByRole('textbox',{name:'Page 3 row 3 Task',exact:true});
+ assert.equal(await page.locator('#lmp-search').inputValue(),'','adding clears a search that would hide the blank row');
+ assert.equal(await page.locator('[data-lmp-group=essentials]').getAttribute('aria-pressed'),'true','adding opens editable work columns');
+ assert.equal(await newTask.evaluate(el=>document.activeElement===el),true,'adding focuses the new Task cell');
+ assert.equal(await newTask.inputValue(),'','a new activity does not copy another task');
+ assert.equal(await page.getByRole('checkbox',{name:'Select page 3 row 3',exact:true}).isChecked(),false,'adding does not implicitly select a row for import');
+ assert.equal(await page.getByRole('checkbox',{name:'Page 3 row 3 Reviewed',exact:true}).isChecked(),false,'a new activity remains unreviewed');
+ assert.equal(await page.getByRole('textbox',{name:'Page 3 row 3 Start',exact:true}).inputValue(),'','times are not copied from an existing activity');
+ await newTask.fill('Added missing water delivery');
+ await page.getByRole('textbox',{name:'Page 3 row 3 Start',exact:true}).fill('10:00');
+ await page.getByRole('textbox',{name:'Page 3 row 3 Finish',exact:true}).fill('11:00');
+ await page.locator('[data-lmp-group=raw]').click();await page.locator('[data-lmp-group=essentials]').click();
+ assert.equal(await newTask.inputValue(),'Added missing water delivery','new row edits survive changing columns');
+ await page.locator('[data-lmp-source="'+staged.id+'"]').last().click();await page.waitForSelector('#lmp-review[open]');
+ await page.locator('#lmp-close').click();
+ assert.equal(await newTask.inputValue(),'Added missing water delivery','new row edits survive viewing the source');
+ saveFailure='A source page changed. Refresh before saving.';
+ await page.locator('#lmp-save-drafts').click();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.includes('Your grid entries have been kept'));
+ assert.equal(await newTask.inputValue(),'Added missing water delivery','failed saves retain the appended draft');
+ assert.equal(staged.document.rows.length,2,'failed saves leave server rows unchanged');
+ saveFailure='';releaseSave=null;
+ await page.locator('#lmp-save-drafts').click();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Saving draft edits…');
+ assert.equal(await page.locator('#lmp-add-row').isDisabled(),true,'cannot append rows while saving');
+ assert.equal(await page.locator('#lmp-add-page').isDisabled(),true,'cannot switch the addition destination while saving');
+ while(!releaseSave)await new Promise(resolve=>setTimeout(resolve,10));releaseSave();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Draft edits saved'));
+ assert.equal(staged.document.rows.length,3,'save appends the new activity');
+ assert.deepEqual(staged.document.rows.slice(0,2),originalRows,'adding leaves original rows and their indices intact');
+ assert.equal(staged.revision,originalRevision+1);
+ assert.equal(staged.document.rows[2].imported,false,'saving a new row does not import it');
+ assert.equal(staged.document.rows[2].reviewed,false);
+ assert.equal(staged.document.rows[2].removed,false);
+ assert.equal(staged.document.rows[2].chargeable,true);
+ assert.equal(await newTask.inputValue(),'Added missing water delivery','appended row survives the save reload');
+ await page.getByRole('checkbox',{name:'Select page 3 row 3',exact:true}).check();
+ await page.locator('#lmp-import-selection').click();
+ await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('1 rows imported'));
+ assert.deepEqual(importPayload.pages[0].row_indices,[2],'only the explicitly selected appended row is imported');
+ assert.equal(staged.document.rows[2].imported,true);
+ assert.equal(staged.document.rows[1].imported,false,'other staged activities remain unimported');
+ assert.equal(await newTask.count(),0,'the imported addition follows the existing imported-row filter');
+ // Addition availability follows permission and the total retained row count.
+ fixture.record.can_edit=false;staged.can_edit=false;
+ await page.locator('#lmp-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('[data-field=task]')?.disabled===true);
+ assert.equal(await page.locator('#lmp-add-row').isDisabled(),true,'read-only source pages cannot receive rows');
+ const savedRows=structuredClone(staged.document.rows);staged.can_edit=true;
+ staged.document.rows=Array.from({length:100},()=>({...structuredClone(savedRows[0]),imported:true}));
+ await page.locator('#lmp-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('#lmp-add-page option[value="22222222-2222-4222-8222-222222222222"]')?.disabled===true);
+ assert.equal(await page.locator('#lmp-add-row').isDisabled(),true,'100 retained source rows prevent another addition');
+ staged.document.rows=savedRows;fixture.record.can_edit=true;
+ await page.locator('#lmp-refresh').click();await page.waitForSelector('.lmp-edit-grid tbody tr');
+ await page.locator('#lmp-include-imported').check();
+ await page.screenshot({path:'tmp/lmp-add-row.png',fullPage:true});
  await page.locator('[data-lmp-tab=pages]').click();await page.locator('#lmp-content [data-lmp-open]').first().click();
  await page.waitForSelector('#lmp-review[open]');
  for(const [id,name]of [['lmp-page-pdf','Example LMP-page-2.pdf'],['lmp-original-pdf','Example LMP.pdf']]){const downloading=page.waitForEvent('download');await page.locator('#'+id).click();const file=await downloading;assert.equal(file.suggestedFilename(),name);assert.deepEqual(fs.readFileSync(await file.path()),Buffer.from(fixture.pdf,'base64'));}
@@ -287,6 +365,6 @@ print(json.dumps({'pages':len(report.pages),'a4':True,'repeated_header':True}))
  assert.equal(await page.locator('.lmp-weather-status').filter({hasText:'Loading historical'}).count(),0,'returning to the same contractor does not leave stale loading state');
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
  assert.equal(await chartRows('activity-cost').count(),0,'failed load clears stale amounts');
- assert.deepEqual(errors,[]);console.log('PASS: activity grid/save/import, explicit suggestions, filtered activity reports and CSV, contractor routing, importer, Production Report, source PDFs, register, 52 rates, fleet save/apply/read-only, review/save, CSV, contractor isolation, mobile, failure state');
+ assert.deepEqual(errors,[]);console.log('PASS: add/discard/save/reload/import rows, add permissions/limits, activity grid/save/import, explicit suggestions, filtered activity reports and CSV, contractor routing, importer, Production Report, source PDFs, register, 52 rates, fleet save/apply/read-only, review/save, CSV, contractor isolation, mobile, failure state');
 }catch(error){console.error('Page errors:',errors);console.error('UI status:',await page.locator('body').innerText());await page.screenshot({path:'tmp/lmp-test-failure.png',fullPage:true});throw error;}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -97,6 +97,76 @@ def test_import_selected_rows_does_not_approve_cost_or_other_rows(monkeypatch):
     assert store.rows[P1]['revision']==2
 
 
+def test_append_save_reload_and_import_preserves_existing_rows_and_source(monkeypatch):
+    page=fixture_page(raw_ocr=raw())
+    page['document']['rows'][0]['imported']=True
+    page['document']['rows'].append({**copy.deepcopy(page['document']['rows'][0]),'imported':False,'removed':True})
+    original=copy.deepcopy(page)
+    store=Store([page]);client=client_for(monkeypatch,store)
+    page['document']['rows'].append({'task':'Missing activity entered by reviewer',
+                                    'chargeable':True,'reviewed':False,'removed':False,'imported':True})
+    result=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert result.status_code==200 and result.json()['saved_pages']==1
+    saved=result.json()['pages'][0]
+    assert saved['revision']==2 and len(saved['document']['rows'])==3
+    assert saved['document']['rows'][2]['imported'] is False, 'Appending cannot bypass explicit import'
+    assert saved['document']['rows'][2]['reviewed'] is False and saved['document']['rows'][2]['cost'] is None
+    assert saved['document']['date']==original['document']['date']
+    from lmp_model import EDIT_FIELDS, summary
+    for index in range(2):
+        assert {k:saved['document']['rows'][index][k] for k in EDIT_FIELDS}=={k:original['document']['rows'][index][k] for k in EDIT_FIELDS}
+    reloaded=client.get('/eos/lmp/staging').json()['pages'][0]
+    assert reloaded['document']==saved['document'] and reloaded['revision']==2
+    assert len(summary([store.rows[P1]],imported_only=True)['rows'])==1
+    assert store.rows[P1]['raw_ocr']==original['raw_ocr']
+    assert store.rows[P1]['history'][0]['document']==original['document']
+    assert store.rows[P1]['history'][0]['actor']=='reviewer'
+    imported=client.post('/eos/lmp/staging/import',json={'pages':[{'id':P1,'revision':2,'row_indices':[2]}]})
+    assert imported.status_code==200 and imported.json()['imported_rows']==1
+    rows=store.rows[P1]['document']['rows']
+    assert [row['imported'] for row in rows]==[True,False,True]
+    assert rows[1]['removed'] is True and rows[2]['reviewed'] is False
+    assert [row['row_number'] for row in summary([store.rows[P1]],imported_only=True)['rows']]==[1,3]
+    assert store.rows[P1]['history'][1]['row_indices']==[2]
+    assert store.rows[P1]['raw_ocr']==original['raw_ocr']
+
+
+def test_append_limit_counts_removed_rows_and_rejects_overflow_atomically(monkeypatch):
+    page=fixture_page();page['document']['rows'][0]['removed']=True
+    store=Store([page,fixture_page(P2)]);client=client_for(monkeypatch,store)
+    blank={'chargeable':True,'reviewed':False,'imported':False,'removed':False}
+    page['document']['rows'].extend(copy.deepcopy(blank) for _ in range(99))
+    result=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert result.status_code==200 and len(store.rows[P1]['document']['rows'])==100
+    page['document']['rows'].append(copy.deepcopy(blank))
+    next_page=copy.deepcopy(store.rows[P2]);next_page['document']['rows'].append(copy.deepcopy(blank))
+    result=client.post('/eos/lmp/staging/save',json={'pages':[
+        {'id':P2,'revision':1,'document':next_page['document']},
+        {'id':P1,'revision':2,'document':page['document']} ]})
+    assert result.status_code==400 and result.json()['detail']=='Up to 100 rows per page'
+    assert store.writes==1 and store.commits==1
+    assert len(store.rows[P1]['document']['rows'])==100 and len(store.rows[P2]['document']['rows'])==1
+
+
+@pytest.mark.parametrize('added',[None,'invalid',{'chargeable':True}])
+def test_append_rejects_invalid_rows_without_writing(monkeypatch,added):
+    page=fixture_page();store=Store([page]);client=client_for(monkeypatch,store)
+    page['document']['rows'].append(added)
+    result=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert result.status_code==400 and store.writes==0 and store.commits==0
+
+
+@pytest.mark.parametrize('case',['viewer','stale'])
+def test_append_respects_edit_permission_and_revision(monkeypatch,case):
+    page=fixture_page(revision=2 if case=='stale' else 1)
+    store=Store([page]);scope=BusinessScope('w','p','c',write_campaigns=() if case=='viewer' else ('c',))
+    client=client_for(monkeypatch,store,scope)
+    page['document']['rows'].append({'chargeable':True,'reviewed':False})
+    result=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert result.status_code=={'viewer':403,'stale':409}[case]
+    assert store.writes==0 and store.commits==0 and len(store.rows[P1]['document']['rows'])==1
+
+
 @pytest.mark.parametrize('endpoint',['save','import'])
 def test_bulk_conflict_is_atomic_and_keeps_prior_pages_unchanged(monkeypatch,endpoint):
     store=Store([fixture_page(),fixture_page(P2,revision=2)]);client=client_for(monkeypatch,store)
