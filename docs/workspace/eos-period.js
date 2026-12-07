@@ -68,7 +68,7 @@ function renderEosPeriodReport(){
  }
  const n=productionNumber,showTables=document.getElementById('eos-period-show-tables').checked,showCharges=document.getElementById('eos-period-show-charges').checked;
  const charges=EosShiftCharges.summarise(eosPeriodSourceRows,eosPeriodConsumables);
- document.getElementById('eos-period-charges-heading').hidden=!showCharges;document.getElementById('eos-period-charges-note').hidden=!showCharges;
+ document.querySelectorAll('[data-shift-charge-heading]').forEach(el=>el.hidden=!showCharges);document.getElementById('eos-period-charges-note').hidden=!showCharges;
  productionSet('eos-period-contractor',activeContractor);
  productionSet('eos-period-context',eosScopeLabel());
  productionSet('eos-period-dates',from||to?[from?productionDisplayDate(from,false):'Start',to?productionDisplayDate(to,false):'Latest'].join(' – '):'No dated records');
@@ -97,7 +97,8 @@ function renderEosPeriodReport(){
  document.getElementById('eos-period-projects').innerHTML=showTables?productionSummaryRows(s.projects):'';
  productionSet('eos-period-standby-summary',n(s.standbyHours)+' hours'+(s.standbyPercent===null?'':', '+n(s.standbyPercent)+'% of displayed activity time')+'.'+(s.missingStandbyTime?' '+s.missingStandbyTime+' standby entries have no usable duration.':''));
  document.getElementById('eos-period-standby').innerHTML=!showTables?'':s.reasons.map(r=>'<tr><td>'+esc(r.label)+(r.missing?' · '+r.missing+' missing duration':'')+'</td><td class="num">'+n(r.hours)+'</td><td class="num">'+r.rows+'</td></tr>').join('')||'<tr><td colspan="3">No standby recorded.</td></tr>';
- document.getElementById('eos-period-register').innerHTML=eosPeriodRegister(rows,options).map(({row:r,summary:s,holes})=>'<tr><td>'+esc(productionDisplayDate(r.date,true))+'<small>'+esc(r.shift||'Shift not recorded')+'</small></td><td>'+esc(r.project||'Unassigned project')+'<small>'+esc(r.drill_rig||'Rig not recorded')+'</small></td><td>'+esc(r.source_file||'Manual entry')+'<small>'+esc(holes||'Hole not recorded')+'</small></td>'+['core','chip','other','standbyHours','hours'].map(k=>'<td class="num">'+n(s[k])+(k==='hours'&&s.missingTime?' *':'')+'</td>').join('')+(showCharges?eosShiftChargeCell(charges.get(EosShiftCharges.key(r))):'')+'</tr>').join('')||'<tr><td colspan="'+(showCharges?9:8)+'">No shifts recorded.</td></tr>';
+ document.getElementById('eos-period-register').innerHTML=eosPeriodRegister(rows,options).map(({row:r,summary:s,holes})=>'<tr><td>'+esc(productionDisplayDate(r.date,true))+'<small>'+esc(r.shift||'Shift not recorded')+'</small></td><td>'+esc(r.project||'Unassigned project')+'<small>'+esc(r.drill_rig||'Rig not recorded')+'</small></td><td>'+esc(r.source_file||'Manual entry')+'<small>'+esc(holes||'Hole not recorded')+'</small></td>'+['core','chip','other','standbyHours','hours'].map(k=>'<td class="num">'+n(s[k])+(k==='hours'&&s.missingTime?' *':'')+'</td>').join('')+(showCharges?eosShiftChargeCells(charges.get(EosShiftCharges.key(r))):'')+'</tr>').join('')||'<tr><td colspan="'+(showCharges?11:8)+'">No shifts recorded.</td></tr>';
+ renderEosRegisterTotals(rows,charges,s,showCharges);
  productionSet('eos-period-generated','Prepared '+new Date().toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',timeZone:'Australia/Brisbane'})+' AEST');
 }
 printPeriodReport=function(){if(!eosPeriodSummary)return;prepareEosPrint();window.print();};
@@ -120,6 +121,22 @@ function eosShiftChargeCell(charge){
  const notes=[charge.unpriced?charge.unpriced+' unpriced lines':'',charge.sharedMaterials?'Shared materials not allocated':'',charge.excluded?'Weekly-billed lines excluded':''].filter(Boolean);
  return '<td class="num eos-shift-charge">'+value+(notes.length?'<small>'+esc(notes.join(' · '))+'</small>':'')+'</td>';
 }
+function eosChargeAmount(charge,component){
+ if(!charge)return '—';
+ const priced=component==='total'?charge.priced:charge[component+'Priced'];
+ const incomplete=component==='total'?charge.unpriced||charge.sharedMaterials||charge.excluded:charge[component+'Unpriced']||(component==='activity'?charge.excluded:charge.sharedMaterials);
+ const value=component==='total'?charge.total:charge[component+'Total'];
+ // An absent supply entry means no recorded supply charge; missing prices stay unknown.
+ return (priced||!incomplete?cur(value):'—')+(incomplete?' *':'');
+}
+function eosShiftChargeCells(charge){
+ return '<td class="num">'+eosChargeAmount(charge,'activity')+'</td><td class="num">'+eosChargeAmount(charge,'material')+'</td>'+eosShiftChargeCell(charge);
+}
+function renderEosRegisterTotals(rows,charges,summary,showCharges){
+ const totals=EosShiftCharges.periodTotals(rows,charges),el=document.getElementById('eos-period-charge-totals');el.hidden=!showCharges;
+ el.innerHTML=showCharges?['activity','material','total'].map((component,i)=>'<div'+(component==='total'?' class="eos-register-grand-total"':'')+'><span>'+['Activity charges','Supplies','Total charges'][i]+'</span><strong>'+eosChargeAmount(totals,component)+'</strong><small>'+(component==='total'?totals.shifts+' displayed shifts · ex GST':'AUD · ex GST')+'</small></div>').join('')+(totals.partial?'<p class="eos-document-note">Partial total: some charges are unpriced, shared or billed separately. See the marked shifts below.</p>':''):'';
+ document.getElementById('eos-period-register-total').innerHTML=rows.length?'<tr><th colspan="3" scope="row">Total · '+totals.shifts+' shifts</th>'+['core','chip','other','standbyHours','hours'].map(k=>'<td class="num">'+productionNumber(summary[k])+(k==='hours'&&summary.missingTime?' *':'')+'</td>').join('')+(showCharges?['activity','material','total'].map(k=>'<td class="num">'+eosChargeAmount(totals,k)+'</td>').join(''):'')+'</tr>':'';
+}
 
 // Repeat the actual branded HTML header through the print table's header group.
 // Page margins reserve paper space only; the header keeps its screen typography and layout.
@@ -132,7 +149,9 @@ function renderEosCostTimeInsights(s,rows,charges,drilling){
  const el=document.getElementById('eos-cost-time-insights');el.hidden=!drilling;if(!drilling)return;
  const cost=EosShiftCharges.periodCost(rows,charges,s.metres),active=s.drillingHours,inactive=Math.max(0,s.displayedHours-active),pct=s.displayedHours>0?active/s.displayedHours*100:null;
  const money=v=>v==null?'—':v.toLocaleString('en-AU',{style:'currency',currency:'AUD'}),n=productionNumber;
- el.innerHTML='<div class="eos-cost-per-m"><span>Cost per metre'+(cost.partial?' · partial':'')+'</span><strong>'+money(cost.perMetre)+' <small>/ m</small></strong><small>EOS charges + consumables · ex GST</small></div><div class="eos-drilling-time"><div class="eos-time-labels"><strong>Active drilling '+(pct==null?'—':n(pct)+'%')+'</strong><span>Inactive '+(pct==null?'—':n(100-pct)+'%')+'</span></div><div class="eos-utilisation-bar" role="img" aria-label="'+(pct==null?'No recorded activity time':'Active drilling '+n(pct)+' percent; inactive '+n(100-pct)+' percent')+'"><i style="width:'+(pct||0)+'%"></i></div><div class="eos-time-labels"><span>'+n(active)+' h drilling</span><span>'+n(inactive)+' h other included activity</span></div></div>'+(cost.partial?'<p class="eos-document-note">Cost per metre is partial: some charges are missing or cannot be uniquely allocated.</p>':'');
+ const methods=EosShiftCharges.methodCosts(rows,EosProduction),labels={core:'Coring',chip:'Chipping / open hole',other:'Other / unclassified'};
+ const methodTable='<table class="eos-method-costs"><caption>Drilling cost by method · AUD ex GST</caption><thead><tr><th>Method / mix</th><th class="num">Metres</th><th class="num">Drilling charges</th><th class="num">Drilling $ / m</th></tr></thead><tbody>'+methods.filter(m=>m.method!=='other'||m.metres>0).map(m=>'<tr><th scope="row">'+labels[m.method]+'<small>'+(m.share==null?'No metres':n(m.share)+'% of metres')+'</small></th><td class="num">'+n(m.metres)+'</td><td class="num">'+(m.pricedMetres?money(m.charges):'—')+(m.partial?' *':'')+'</td><td class="num"><strong>'+money(m.perMetre)+(m.partial?' *':'')+'</strong>'+(m.partial?'<small>'+n(m.pricedMetres)+' m priced of '+n(m.metres)+' m</small>':'')+'</td></tr>').join('')+'</tbody></table>';
+ el.innerHTML='<div class="eos-method-comparison">'+methodTable+'<p class="eos-document-note">Compare coring with coring and chipping with chipping. These rates use each method\'s priced drilling metres; they exclude standby, travel and supplies. Depth, bit size and ground conditions can also affect rates.</p><div class="eos-cost-per-m"><span>All-in period cost / m · mixed work'+(cost.partial?' · partial':'')+'</span><strong>'+money(cost.perMetre)+' <small>/ m</small></strong><small>Activities + supplies / all recorded metres. Not adjusted for the drilling mix.</small></div></div><div class="eos-drilling-time"><div class="eos-time-labels"><strong>Active drilling '+(pct==null?'—':n(pct)+'%')+'</strong><span>Inactive '+(pct==null?'—':n(100-pct)+'%')+'</span></div><div class="eos-utilisation-bar" role="img" aria-label="'+(pct==null?'No recorded activity time':'Active drilling '+n(pct)+' percent; inactive '+n(100-pct)+' percent')+'"><i style="width:'+(pct||0)+'%"></i></div><div class="eos-time-labels"><span>'+n(active)+' h drilling</span><span>'+n(inactive)+' h other included activity</span></div></div>'+(cost.partial?'<p class="eos-document-note">All-in cost is partial: some charges are missing or cannot be uniquely allocated. Method rates marked * cover priced metres only.</p>':'');
 }
 
 function renderEosRigAvailability(rows,drilling){

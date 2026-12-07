@@ -10,14 +10,14 @@
    const id=row.id==null?null:JSON.stringify([row.contractor,row.id]);if(id&&seen.has(id))continue;if(id)seen.add(id);
    const k=key(row);
    if(!groups.has(k)){
-    const g={row,holes:new Set(),programs:new Set(),total:0,priced:0,unpriced:0,excluded:0,sharedMaterials:0};groups.set(k,g);
+    const g={row,holes:new Set(),programs:new Set(),total:0,activityTotal:0,materialTotal:0,activityPriced:0,materialPriced:0,activityUnpriced:0,materialUnpriced:0,priced:0,unpriced:0,excluded:0,sharedMaterials:0};groups.set(k,g);
     const d=text(row.date);if(!dates.has(d))dates.set(d,[]);dates.get(d).push(g);
    }
    const g=groups.get(k);g.holes.add(text(row.hole_num));g.programs.add(text(row.program));
    if(row.is_cost_source===false||row.is_cost_source==='false'){g.excluded++;continue;}
-   const value=amount(row.line_cost);if(value===null){g.unpriced++;continue;}
+   const value=amount(row.line_cost);if(value===null){g.unpriced++;g.activityUnpriced++;continue;}
    const allocation=amount(row.allocation_percent),factor=row.contractor==='MCC Group'&&allocation!==null?Math.min(100,Math.max(0,allocation))/100:1;
-   g.total+=value*factor;g.priced++;
+   g.total+=value*factor;g.activityTotal+=value*factor;g.priced++;g.activityPriced++;
   }
   const seenMaterials=new Set();
   for(const row of consumables){
@@ -29,14 +29,37 @@
      &&(!row.drill_rig||row.drill_rig===r.drill_rig)&&(!row.shift||row.shift===r.shift);
    });
    if(candidates.length!==1){for(const g of candidates)g.sharedMaterials++;continue;}
-   const g=candidates[0],value=amount(row.line_cost);if(value===null)g.unpriced++;else{g.total+=value;g.priced++;}
+   const g=candidates[0],value=amount(row.line_cost);if(value===null){g.unpriced++;g.materialUnpriced++;}else{g.total+=value;g.materialTotal+=value;g.priced++;g.materialPriced++;}
   }
   return groups;
  }
  function periodCost(rows,groups,metres){
-  let total=0,partial=false,priced=0;
-  for(const k of new Set(rows.map(key))){const g=groups.get(k);if(!g){partial=true;continue;}total+=g.total;priced+=g.priced;partial=partial||!!(g.unpriced||g.sharedMaterials||g.excluded);}
+  const {total,partial,priced}=periodTotals(rows,groups);
   return {total,partial,perMetre:metres>0&&priced?total/metres:null};
  }
- const api={key,summarise,periodCost};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EosShiftCharges=api;
+ function periodTotals(rows,groups){
+  const result={total:0,activityTotal:0,materialTotal:0,activityPriced:0,materialPriced:0,activityUnpriced:0,materialUnpriced:0,priced:0,unpriced:0,excluded:0,sharedMaterials:0,shifts:0,partial:false};
+  for(const k of new Set(rows.map(key))){
+   result.shifts++;const g=groups.get(k);if(!g){result.partial=true;continue;}
+   for(const field of ['total','activityTotal','materialTotal','activityPriced','materialPriced','activityUnpriced','materialUnpriced','priced','unpriced','excluded','sharedMaterials'])result[field]+=g[field];
+   result.partial=result.partial||!!(g.unpriced||g.sharedMaterials||g.excluded);
+  }
+  return result;
+ }
+ // Compare like drilling methods using their own priced metre rows. Never allocate
+ // standby, travel or materials to a method by guessing from the production mix.
+ function methodCosts(rows,production){
+  const methods=['core','chip','other'].map(method=>({method,metres:0,pricedMetres:0,charges:0,unpriced:0,excluded:0}));
+  for(const row of production.cleanRows(rows).rows){
+   const metres=amount(row.total_metres);if(!(metres>0))continue;
+   const g=methods.find(g=>g.method===production.method(row));g.metres+=metres;
+   if(row.is_cost_source===false||row.is_cost_source==='false'){g.excluded++;continue;}
+   const value=amount(row.line_cost);if(value===null){g.unpriced++;continue;}
+   const allocation=amount(row.allocation_percent),factor=row.contractor==='MCC Group'&&allocation!==null?Math.min(100,Math.max(0,allocation))/100:1;
+   g.charges+=value*factor;g.pricedMetres+=metres;
+  }
+  const metres=methods.reduce((total,g)=>total+g.metres,0);
+  return methods.map(g=>({...g,share:metres>0?g.metres/metres*100:null,partial:!!(g.unpriced||g.excluded),perMetre:g.pricedMetres>0?g.charges/g.pricedMetres:null}));
+ }
+ const api={key,summarise,periodCost,periodTotals,methodCosts};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EosShiftCharges=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
