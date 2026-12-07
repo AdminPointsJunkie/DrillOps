@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from pypdf import PdfWriter
 from depco_ocr_pages import merge_ocr_pages
+from depco_ocr_resources import ocr_resource_rows
 from depco_rates import normalise_ocr_date
 from report_holes import ocr_activity_hole, ocr_activity_notes
 
@@ -120,6 +121,7 @@ class ReviewedImportTests(unittest.TestCase):
              'format_gas_riser_ocr_holes':lambda *a:None,'ironbark_ocr_rules':lambda *a:[],
              'normalise_ocr_date':normalise_ocr_date,'canonical_site_name':lambda s:s,'activity_integrity_qa':lambda *a:[],
              'ocr_hole_warnings':lambda *a:[],'ocr_activity_hole':ocr_activity_hole,'ocr_activity_notes':ocr_activity_notes,
+             'ocr_resource_rows':ocr_resource_rows,
              'apply_import_activity_scope':lambda rows,*a:[{**r,'project':'Carborough Downs','program':'Exploration'} for r in rows],
              'suggest_depco_rows':lambda cur,rows,contractor:rows,
              'psycopg2':SimpleNamespace(extras=SimpleNamespace(execute_batch=batch),Binary=lambda x:x),
@@ -154,5 +156,35 @@ class ReviewedImportTests(unittest.TestCase):
         upload=SimpleNamespace(filename='two-sheets.pdf',read=AsyncMock(return_value=pdf_bytes()))
         result=asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Carborough Downs','Argo','{}'))
         self.assertEqual(result['status'],'skipped');batch.assert_not_called();audit.assert_not_called()
+
+    def test_people_and_materials_saved_with_activities_and_audit(self):
+        endpoint,batch,audit,cur=self.endpoint()
+        data=merge_ocr_pages([sheet('101797','05:30','17:30', date='30/11/2026',
+            driller='D. Neil',offsider1='B. Wilson',offsider2='M. Valler',
+            consumables=[{'consumable':'Cement','quantity':2.5,'unit':'m3','hole_num':'IB676C','notes':'2.5 CUBE cement #C19053 docket'}])])
+        upload=SimpleNamespace(filename='report.pdf',read=AsyncMock(return_value=pdf_bytes(1)))
+        result=asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Ironbark','Argo',json.dumps(data)))
+        self.assertEqual((result['rows'],result['crew'],result['consumables']),(1,3,1))
+        calls={call.args[1].split('INSERT INTO ')[1].split()[0]:call.args[2] for call in batch.call_args_list}
+        self.assertEqual([r['name'] for r in calls['crew']],['D. Neil','B. Wilson','M. Valler'])
+        self.assertEqual([r['hours'] for r in calls['crew']],['12']*3)
+        self.assertEqual(calls['consumables'][0]['quantity'],'2.5')
+        self.assertIsNone(calls['consumables'][0]['line_cost'])
+        self.assertIn('C19053',calls['consumables'][0]['type'])
+        self.assertEqual(audit.call_args.kwargs['row_counts'],{'activities':1,'crew':3,'consumables':1})
+        self.assertEqual(audit.call_args.kwargs['details']['crew'],data['crew'])
+        self.assertEqual({r['source_file'] for rows in calls.values() for r in rows},{'report.pdf'})
+
+    def test_invalid_resource_rejected_before_any_rows_are_saved(self):
+        for invalid in ({'crew':[{'name':'D. Neil','hours':'NaN'}]},
+                        {'consumables':[{'consumable':'Cement','quantity':-1}]},
+                        {'crew':{}}, {'consumables':[None]}):
+            endpoint,batch,audit,_=self.endpoint()
+            data=sheet('101797','05:30','17:30',**invalid)
+            upload=SimpleNamespace(filename='report.pdf',read=AsyncMock(return_value=pdf_bytes(1)))
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Ironbark','Argo',json.dumps(data)))
+            self.assertEqual(error.exception.status_code,400)
+            batch.assert_not_called();audit.assert_not_called()
 
 if __name__=='__main__':unittest.main()

@@ -462,6 +462,7 @@ class DepcoOcrImportTests(unittest.TestCase):
              'format_gas_riser_ocr_holes':__import__('report_holes').format_gas_riser_ocr_holes,
              'ocr_activity_hole':ocr_activity_hole,'ocr_activity_notes':ocr_activity_notes,'ocr_hole_warnings':ocr_hole_warnings,
              'apply_import_activity_scope':scope,'suggest_depco_rows':suggest,
+             'ocr_resource_rows':__import__('depco_ocr_resources').ocr_resource_rows,
              'psycopg2':SimpleNamespace(extras=SimpleNamespace(execute_batch=batch),Binary=lambda x:x),
              'record_import_batch':lambda *a,**k:None,'is_depco_report':is_depco_report,'normalise_ocr_date':normalise_ocr_date}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'ocr','exec'),env)

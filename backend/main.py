@@ -56,6 +56,7 @@ from exploration_metres import summarize_exploration_metres
 from geophysical_reconciliation import read_reconciliation
 from report_holes import ocr_activity_hole, ocr_activity_notes, ocr_hole_warnings, ironbark_ocr_rules, format_gas_riser_ocr_holes
 from depco_ocr_pages import merge_ocr_pages
+from depco_ocr_resources import ocr_resource_rows
 from depco_rates import catalogue as depco_catalogue, contract_rates as depco_contract_rates, price_depco_activity, suggest_depco_rows, preview_depco_ocr, enrich_depco_preview, is_depco_report, normalise_ocr_date, normalise_depco_rig, SCOPES as DEPCO_SCOPES
 from mcc_rates import (
     MCC_CUSTOM_RATE_CODES,
@@ -11815,6 +11816,8 @@ Extract ALL data from this image into a JSON object with these exact fields:
   "drill_rig": "Rod Trailer No. next to Rig No.",
   "report_comments": "exact bottom COMMENTS and margin notes, including breakdown/standby explanations; null if empty",
   "consumables_notes": "exact notes in the CONSUMABLES box; null if empty",
+  "crew": [{"role": "Driller, Offsider, Cementer, Geo, Supervisor or other written role", "name": "name exactly as written, preserving initials", "hours": "person-specific hours only if written, otherwise null"}],
+  "consumables": [{"consumable": "material name", "quantity": "written quantity as a number or null", "unit": "written unit, e.g. m3, bags, lengths, or null", "hole_num": "single hole explicitly linked to this material, otherwise null", "notes": "exact wording including docket/reference and size"}],
   "activities": [
     {
       "comments": "handwritten description of the activity",
@@ -11834,6 +11837,8 @@ Extract ALL data from this image into a JSON object with these exact fields:
 
 IMPORTANT RULES:
 - Rig No. and Rod Trailer No. are separate fields. Never use the trailer number as the rig number.
+- Read EVERY named person, including all three offsiders, cementer, geo and supervisor, into crew. Omit blank names. Do not expand initials or invent person hours. Normalize header start_time and finish_time to 24-hour HH:MM, using written AM/PM and shift.
+- Read each material in the CONSUMABLES box into consumables, preserving quantity, unit, size and docket. For example, '2.5 CUBE cement #C19053 docket' is Cement, quantity 2.5, unit m3, with the exact wording in notes. A docket number is never a quantity. Keep unknown quantities/units null. Do not infer materials from generic activity descriptions or create prices. Return [] when the box is empty.
 - Read every hole in the header, including amendments, and keep multiple header holes separated by commas. Do not silently select the last one.
 - Assign hole_num separately for EVERY activity. When a shift cements an old hole then moves to a new one, finishing/cementing belongs to the old hole; drilling after the move belongs to the new hole. Use the sequence and named moves on this page. Never put two holes in one activity's hole_num; use null if unclear.
 - Read the bottom COMMENTS and margins. Copy relevant completion wording into completion_note on the matching activity and hole only. Preserve negatives, planned work, abandonment and partial cementing. Never invent EOH or infer completion solely from logging, pack-up or a move.
@@ -11867,6 +11872,26 @@ OPENAI_OCR_RESPONSE_SCHEMA = {
         "drill_rig": {"type": ["string", "null"]},
         "report_comments": {"type": ["string", "null"]},
         "consumables_notes": {"type": ["string", "null"]},
+        "crew": {
+            "type": "array", "items": {
+                "type": "object", "properties": {
+                    "role": {"type": ["string", "null"]},
+                    "name": {"type": "string"},
+                    "hours": {"type": ["string", "number", "null"]},
+                }, "required": ["role", "name", "hours"], "additionalProperties": False,
+            },
+        },
+        "consumables": {
+            "type": "array", "items": {
+                "type": "object", "properties": {
+                    "consumable": {"type": "string"},
+                    "quantity": {"type": ["number", "null"]},
+                    "unit": {"type": ["string", "null"]},
+                    "hole_num": {"type": ["string", "null"]},
+                    "notes": {"type": ["string", "null"]},
+                }, "required": ["consumable", "quantity", "unit", "hole_num", "notes"], "additionalProperties": False,
+            },
+        },
         "activities": {
             "type": "array",
             "items": {
@@ -11895,7 +11920,7 @@ OPENAI_OCR_RESPONSE_SCHEMA = {
     "required": [
         "log_number", "client", "location", "hole_num", "date", "day",
         "shift", "start_time", "finish_time", "travel_hours", "driller",
-        "offsider1", "offsider2", "rig_no", "drill_rig", "report_comments", "consumables_notes", "activities",
+        "offsider1", "offsider2", "rig_no", "drill_rig", "report_comments", "consumables_notes", "crew", "consumables", "activities",
     ],
     "additionalProperties": False,
 }
@@ -11960,7 +11985,7 @@ async def import_ocr_pdf(
     client: str = Form(default=""),
     ocr_data: Optional[str] = Form(default=None),
 ):
-    """Import reviewed OCR with per-activity holes and source completion evidence.
+    """Import reviewed OCR activities, people and consumables with source evidence.
 
     Dates outside the last 14 Brisbane calendar days are flagged, not blocked.
     Ironbark reports must agree with any explicit filename date and use IB
@@ -12073,6 +12098,11 @@ async def import_ocr_pdf(
 
     rows = apply_import_activity_scope(rows, contractor, program, project, client)
 
+    try:
+        crew, consumables = ocr_resource_rows(data, filename, contractor, site_name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
     # Save to database
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -12091,6 +12121,16 @@ async def import_ocr_pdf(
                      %(metres_from)s,%(metres_to)s,%(total_metres)s,%(code)s,%(notes)s,
                      %(rate_year)s,%(unit_rate)s,%(quantity)s,%(line_cost)s,%(rate_basis)s,%(po_id)s)
                 """, rows)
+            if crew:
+                psycopg2.extras.execute_batch(cur, """
+                    INSERT INTO crew (source_file,contractor,date,hole_num,site_name,role,name,hours)
+                    VALUES (%(source_file)s,%(contractor)s,%(date)s,%(hole_num)s,%(site_name)s,%(role)s,%(name)s,%(hours)s)
+                """, crew)
+            if consumables:
+                psycopg2.extras.execute_batch(cur, """
+                    INSERT INTO consumables (source_file,contractor,date,hole_num,site_name,consumable,type,quantity,unit,unit_price,line_cost)
+                    VALUES (%(source_file)s,%(contractor)s,%(date)s,%(hole_num)s,%(site_name)s,%(consumable)s,%(type)s,%(quantity)s,%(unit)s,%(unit_price)s,%(line_cost)s)
+                """, consumables)
             cur.execute("INSERT INTO imported_files (filename,contractor) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                         (filename, contractor))
             cur.execute("""
@@ -12104,8 +12144,9 @@ async def import_ocr_pdf(
                 contractor=contractor,
                 client=str(data.get("client") or ""),
                 project=str(rows[0].get("project") or "") if rows else "",
-                row_counts={"activities": len(rows)},
+                row_counts={"activities": len(rows), "crew": len(crew), "consumables": len(consumables)},
                 details={"hole_num": hole_num, "report_date": date_str, "integrity_warnings": integrity_warnings,
+                         "crew": data.get('crew', []), "consumables": data.get('consumables', []),
                          "source_pages": data.get('source_pages', [])},
             )
         conn.commit()
@@ -12115,6 +12156,8 @@ async def import_ocr_pdf(
         "filename": filename,
         "ocr_data": data,
         "rows": len(rows),
+        "crew": len(crew),
+        "consumables": len(consumables),
         "pricing_summary": {"priced":sum(r.get("line_cost") is not None for r in rows), "review":sum(r.get("line_cost") is None for r in rows)},
         "hole_num": hole_num,
         "date": date_str,

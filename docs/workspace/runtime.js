@@ -5985,7 +5985,32 @@ function readOcrPreviewData() {
     });
     return activity;
   });
+  ['crew','consumables'].forEach(function(section){
+    reviewed[section]=[].slice.call(panel.querySelectorAll('[data-ocr-resource="'+section+'"]')).map(function(row){
+      var item=Object.assign({},((ocrCurrentData||{})[section]||[])[Number(row.dataset.resourceIndex)]||{});
+      row.querySelectorAll('[data-ocr-resource-field]').forEach(function(input){
+        var field=input.dataset.ocrResourceField,value=input.value.trim();
+        if(section==='crew'&&field==='hours'&&String(item.hours==null?'':item.hours)!==value)item.hours_basis='Reviewed hours';
+        item[field]=value;
+      });
+      return item;
+    });
+  });
   return reviewed;
+}
+
+function renderOcrResources(data){
+  return ['crew','consumables'].map(function(section){
+    var people=section==='crew', rows=data[section]||[];
+    var fields=people?[['name','Name as written'],['role','Role'],['hours','Hours']]:[['consumable','Material'],['quantity','Quantity'],['unit','Unit'],['hole_num','Hole'],['notes','Source wording / docket']];
+    return '<section style="margin:16px 0" data-ocr-resource-section="'+section+'"><strong>'+(people?'People':'Consumables')+' ('+rows.length+')</strong>'
+      +'<p style="font-size:11px;color:var(--muted)">'+(people?'Check each name and hours. Hours derived from shift start/finish include travel; continuation sheets do not add another shift.':'Check quantities, units and the material’s hole. Imported materials remain unpriced until a rate is confirmed.')+'</p>'
+      +(!rows.length?'<p>No '+(people?'people':'consumables')+' extracted. Add any shown on the source report.</p>':'')
+      +'<div style="overflow-x:auto"><table style="width:100%;font-size:12px"><thead><tr>'+fields.map(function(f){return '<th>'+f[1]+'</th>';}).join('')+'<th>Source</th><th></th></tr></thead><tbody>'
+      +rows.map(function(item,index){return '<tr data-ocr-resource="'+section+'" data-resource-index="'+index+'">'+fields.map(function(field){return '<td><input type="text" aria-label="'+attr((people?'Person':'Consumable')+' '+(index+1)+' '+field[1])+'" data-ocr-resource-field="'+field[0]+'" value="'+attr(item[field[0]]==null?'':item[field[0]])+'" style="width:100%;min-width:80px;padding:6px"></td>';}).join('')
+        +'<td style="min-width:140px">'+(item.source_page?'PDF page '+esc(item.source_page)+(item.source_log_number?' · Log '+esc(item.source_log_number):''):'Added in review')+(people&&item.hours_basis?'<small style="display:block">'+esc(item.hours_basis)+'</small>':'')+'</td><td><button type="button" data-remove-ocr-resource="'+section+'" data-resource-index="'+index+'" aria-label="Remove '+(people?'person':'consumable')+' '+(index+1)+'">×</button></td></tr>';}).join('')
+      +'</tbody></table></div><button type="button" data-add-ocr-resource="'+section+'" style="margin-top:8px">+ Add '+(people?'person':'consumable')+'</button></section>';
+  }).join('');
 }
 
 function renderOcrIntegrityCheck(check) {
@@ -6059,7 +6084,7 @@ function renderOcrPreview() {
   var depcoPricing = (ocrPreviewContractor||ocrImportScope.contractor)==='DEPCO Drilling' || /(^|[^a-z0-9])depco(?=$|[^a-z0-9])/i.test(ocrCurrentFile.name);
   var fields = [
     ['hole_num', 'Hole(s) on source report'], ['date', 'Date (DD/MM/YYYY)'], ['client', 'Client'],
-    ['location', 'Location'], ['rig_no', 'Rig'], ['shift', 'Shift'], ['driller', 'Driller']
+    ['location', 'Location'], ['rig_no', 'Rig'], ['shift', 'Shift']
   ];
   var html = '<div style="border:1.5px solid var(--accent);border-radius:var(--radius-sm);padding:14px;background:#fff;">'
     + '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;">'
@@ -6096,7 +6121,7 @@ function renderOcrPreview() {
       + '<td>' + ocrInput(activity.bit_type, 'bit_type', index) + '</td><td>' + ocrInput(activity.diameter, 'diameter', index) + '</td>'
       + '<td><button type="button" data-remove-ocr-row="' + index + '" title="Remove row" style="border:none;background:none;color:var(--red);cursor:pointer;font-size:16px;">\u00d7</button></td></tr>';
   });
-  html += '</tbody></table></div><div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap;">'
+  html += '</tbody></table></div>'+renderOcrResources(data)+'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap;">'
     + '<button type="button" id="ocr-add-row" style="padding:7px 10px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;">+ Add activity</button>'
     + '<div style="display:flex;gap:8px;"><button type="button" style="display:'+(depcoPricing?'inline-block':'none')+'" id="ocr-refresh-prices" onclick="refreshDepcoOcrPrices()">Refresh code suggestions</button><button type="button" id="ocr-skip-preview" style="padding:8px 12px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;">Skip file</button>'
     + '<button type="button" id="ocr-confirm-import" style="padding:8px 12px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:600;cursor:pointer;">Import reviewed data</button></div></div></div>';
@@ -6106,6 +6131,14 @@ function renderOcrPreview() {
   panel.onchange = function(e){if(depcoPricing&&e.target.matches('select[data-ocr-field="code"]'))refreshDepcoOcrPrices();};
 
   panel.onclick = function(e) {
+    var resourceButton=e.target.closest('[data-add-ocr-resource],[data-remove-ocr-resource]');
+    if(resourceButton){
+      ocrCurrentData=readOcrPreviewData();
+      var section=resourceButton.dataset.addOcrResource||resourceButton.dataset.removeOcrResource;
+      if(resourceButton.dataset.addOcrResource)ocrCurrentData[section].push({});
+      else ocrCurrentData[section].splice(Number(resourceButton.dataset.resourceIndex),1);
+      renderOcrPreview();return;
+    }
     var removeButton = e.target.closest('[data-remove-ocr-row]');
     if (removeButton) {
       ocrCurrentData = readOcrPreviewData();
@@ -6151,7 +6184,7 @@ async function importReviewedOcrFile() {
     var d = await res.json();
     if (!res.ok) throw new Error(d.detail || 'Import failed');
     if (d.status === 'imported') {
-      log.innerHTML += '<div style="color:var(--green);">\u2713 ' + esc(d.hole_num || ocrCurrentFile.name) + ' \u2014 ' + esc(d.date) + ' \u2014 ' + d.rows + ' reviewed activities imported</div>';
+      log.innerHTML += '<div style="color:var(--green);">\u2713 ' + esc(d.hole_num || ocrCurrentFile.name) + ' \u2014 ' + esc(d.date) + ' \u2014 ' + d.rows + ' activities, '+(d.crew||0)+' people and '+(d.consumables||0)+' consumables imported</div>';
       if(d.pricing_summary)log.innerHTML+='<div>'+d.pricing_summary.priced+' lines priced; '+d.pricing_summary.review+' need code/rate review.</div>';
       (d.integrity_check && d.integrity_check.warnings || []).forEach(function(w) {
         log.innerHTML += '<div style="color:#8a5600;margin-left:10px;">• ' + esc(w.issue || '') + '</div>';

@@ -12,6 +12,7 @@ import math
 import re
 
 from report_holes import single_hole
+from depco_ocr_resources import prepare_page_resources, merge_resources
 
 
 def validate_reviewed_pdf_pages(pdf_bytes, data):
@@ -37,11 +38,15 @@ removed without making a page appear unreviewed.
         if (any(type(number) is not int for number in numbers)
                 or sorted(numbers) != list(range(1, count + 1))):
             raise ValueError(f'This PDF has {count} sheets. Read and preview every sheet again before importing.')
-    for index, activity in enumerate(data.get('activities') or [], 1):
-        if 'source_page' in activity:
-            number = activity['source_page']
-            if type(number) is not int or not 1 <= number <= count:
-                raise ValueError(f'Activity {index}: source page must be between 1 and {count}. Read and preview every sheet again before importing.')
+    for section in ('activities', 'crew', 'consumables'):
+        items = data.get(section, [])
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise ValueError(f'{section}: expected a list of rows.')
+        for index, item in enumerate(items, 1):
+            if 'source_page' in item:
+                number = item['source_page']
+                if type(number) is not int or not 1 <= number <= count:
+                    raise ValueError(f'{section.capitalize()} {index}: source page must be between 1 and {count}. Read and preview every sheet again before importing.')
 
 
 def _text(value):
@@ -117,6 +122,7 @@ All activity values are preserved; warnings never rewrite or remove evidence.
                 or any(not isinstance(row, dict) for row in page['activities'])):
             raise ValueError(f'Page {number}: the activity data could not be read. Read the complete PDF again before importing.')
 
+    pages = [prepare_page_resources(page) for page in pages]
     identities = []
     if len(pages) > 1:
         for number, page in enumerate(pages, 1):
@@ -141,7 +147,7 @@ All activity values are preserved; warnings never rewrite or remove evidence.
             'page': number,
             **{field: deepcopy(page.get(field)) for field in (
                 'log_number', 'date', 'rig_no', 'shift', 'start_time', 'finish_time',
-                'hole_num', 'report_comments', 'consumables_notes')},
+                'hole_num', 'report_comments', 'consumables_notes', 'crew', 'consumables')},
             'activity_count': len(page['activities']),
         })
         if not page['activities']:
@@ -212,5 +218,7 @@ All activity values are preserved; warnings never rewrite or remove evidence.
     for field in ('report_comments', 'consumables_notes'):
         notes = list(dict.fromkeys(_text(page.get(field)) for page in pages if _text(page.get(field))))
         merged[field] = '\n\n'.join(notes) or None
-    merged.update(activities=rows, source_pages=metadata, page_warnings=warnings)
+    crew, consumables, resource_warnings = merge_resources(pages)
+    merged.update(activities=rows, crew=crew, consumables=consumables,
+                  source_pages=metadata, page_warnings=warnings + resource_warnings)
     return merged
