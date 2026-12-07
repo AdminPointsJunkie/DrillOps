@@ -73,6 +73,71 @@ class DepcoOcrPagesTests(unittest.TestCase):
             with self.subTest(overrides=overrides), self.assertRaisesRegex(ValueError, message):
                 merge_ocr_pages([sheet(), sheet(**overrides)])
 
+    def test_conflicting_date_preview_preserves_all_rows_and_original_headers(self):
+        pages = [sheet('101799', date='1/12/2026', activities=[activity('15:45', '16:00', '0:15')]),
+                 sheet('101798', date='1/2/2026', activities=[activity('05:30', '06:00', '0:30')])]
+        original = deepcopy(pages)
+        merged = merge_ocr_pages(pages, allow_identity_review=True)
+        self.assertTrue(merged['identity_review_required'])
+        self.assertIsNone(merged['date'], 'a conflicting date cannot default to the first sheet')
+        self.assertEqual(merged['rig_no'], 'DR17')
+        self.assertEqual(merged['shift'], 'Day')
+        self.assertEqual([row['source_page'] for row in merged['activities']], [1, 2])
+        self.assertEqual([page['date'] for page in merged['source_pages']], ['1/12/2026', '1/2/2026'])
+        self.assertEqual(merged['identity_issues'][0]['source_page'], 2)
+        self.assertEqual(merged['identity_issues'][0]['field'], 'date')
+        self.assertEqual(merged['identity_issues'][0]['value'], '1/2/2026')
+        self.assertEqual(merged['identity_issues'][0]['page_1_value'], '1/12/2026')
+        self.assertTrue(any(w.get('identity_review') for w in merged['page_warnings']))
+        self.assertEqual(pages, original)
+        with self.assertRaisesRegex(ValueError, 'date differs'):
+            merge_ocr_pages(pages)
+
+    def test_review_blanks_only_unresolved_identity_fields_on_any_sheet(self):
+        for page_index in (0, 1):
+            for field, value in [('date', None), ('date', '31/11/2026'), ('rig_no', ''),
+                                 ('rig_no', 'Rig 28'), ('shift', 'unreadable'), ('shift', 'Night')]:
+                pages = [sheet(), sheet()]
+                pages[page_index][field] = value
+                with self.subTest(page_index=page_index, field=field, value=value):
+                    merged = merge_ocr_pages(pages, allow_identity_review=True)
+                    self.assertTrue(merged['identity_review_required'])
+                    self.assertIsNone(merged[field])
+                    self.assertTrue(any(issue['field'] == field for issue in merged['identity_issues']))
+                    for other in {'date', 'rig_no', 'shift'} - {field}:
+                        self.assertIsNotNone(merged[other])
+
+    def test_successful_header_reread_keeps_first_read_evidence(self):
+        first_read = {'date': '1/2/2026', 'rig_no': '17', 'shift': 'Day'}
+        reread = {'date': '1/12/26', 'rig_no': 'Rig 17', 'shift': 'Day'}
+        page = sheet(date='1/12/26', identity_original=first_read, identity_reread=reread)
+        merged = merge_ocr_pages([page, sheet()], allow_identity_review=True)
+        self.assertFalse(merged['identity_review_required'])
+        self.assertEqual(merged['identity_issues'], [])
+        self.assertEqual(merged['source_pages'][0]['date'], '1/12/26')
+        self.assertEqual(merged['source_pages'][0]['identity_original'], first_read)
+        self.assertEqual(merged['source_pages'][0]['identity_reread'], reread)
+        reread_warnings = [w for w in merged['page_warnings'] if w.get('identity_reread')]
+        self.assertEqual(len(reread_warnings), 1, 'equivalent rig formats are not reported as identity changes')
+        self.assertIn('from 1/2/2026 to 1/12/26', reread_warnings[0]['issue'])
+        self.assertEqual(reread_warnings[0]['source_page'], 1)
+        merged['source_pages'][0]['identity_original']['date'] = 'changed'
+        self.assertEqual(first_read['date'], '1/2/2026', 'audit evidence is copied')
+        merged['source_pages'][0]['identity_reread']['date'] = 'changed'
+        self.assertEqual(reread['date'], '1/12/26')
+
+    def test_failed_header_reread_retains_evidence_and_all_activities(self):
+        original = {'date': None, 'rig_no': '17', 'shift': 'Day'}
+        page = sheet(date=None, identity_original=original, identity_reread_error='The header read timed out.',
+                     activities=[activity('15:45', '16:00', '0:15')])
+        merged = merge_ocr_pages([page, sheet(activities=[activity('05:30', '06:00', '0:30')])], allow_identity_review=True)
+        self.assertTrue(merged['identity_review_required'])
+        self.assertIsNone(merged['date'])
+        self.assertEqual(len(merged['activities']), 2)
+        self.assertEqual(merged['source_pages'][0]['identity_original'], original)
+        self.assertEqual(merged['source_pages'][0]['identity_reread_error'], 'The header read timed out.')
+        self.assertTrue(any('could not be reread' in w['issue'] for w in merged['page_warnings']))
+
     def test_every_page_needs_readable_identity_including_first(self):
         for index in (0, 1):
             for field in ('date', 'rig_no', 'shift'):
@@ -158,6 +223,10 @@ class DepcoOcrPagesTests(unittest.TestCase):
 
 class ReviewedPdfPageCoverageTests(unittest.TestCase):
     @staticmethod
+    def merged():
+        return merge_ocr_pages([sheet(), sheet()])
+
+    @staticmethod
     def pdf(count):
         from pypdf import PdfWriter
         writer = PdfWriter()
@@ -177,10 +246,63 @@ class ReviewedPdfPageCoverageTests(unittest.TestCase):
                 validate_reviewed_pdf_pages(self.pdf(2), {'source_pages': [{'page': n} for n in numbers], 'activities': []})
 
     def test_all_pages_reviewed_can_have_removed_rows_and_manual_rows(self):
-        data = {'source_pages': [{'page': 2}, {'page': 1}], 'activities': [{'source_page': 2}, {'comments': 'Manually added'}]}
+        data = self.merged()
+        data['source_pages'].reverse()
+        data['activities'] = [{'source_page': 2}, {'comments': 'Manually added'}]
         validate_reviewed_pdf_pages(self.pdf(2), data)
         data['activities'] = []
         validate_reviewed_pdf_pages(self.pdf(2), data)
+
+    def test_matching_original_headers_accept_normalized_report_identity(self):
+        data = merge_ocr_pages([sheet(date='1/12/26', rig_no='17', shift='d'),
+                                sheet(date='2026-12-01', rig_no='Rig 017', shift='Day shift')])
+        data.update(date='01/12/2026', rig_no='DR17', shift='Day')
+        validate_reviewed_pdf_pages(self.pdf(2), data)
+
+    def test_unresolved_preview_cannot_be_imported(self):
+        data = merge_ocr_pages([sheet(), sheet(date='1/2/2026')], allow_identity_review=True)
+        with self.assertRaisesRegex(ValueError, 'valid report date'):
+            validate_reviewed_pdf_pages(self.pdf(2), data)
+        data['date'] = '01/12/2026'
+        with self.assertRaisesRegex(ValueError, 'confirm the reviewed date'):
+            validate_reviewed_pdf_pages(self.pdf(2), data)
+
+    def test_each_source_sheet_must_confirm_matching_reviewed_identity(self):
+        data = merge_ocr_pages([sheet(), sheet(date='1/2/2026')], allow_identity_review=True)
+        data['date'] = '01/12/2026'
+        final = {'date': '1/12/26', 'rig_no': '17', 'shift': 'day shift'}
+        for page in data['source_pages']:
+            page.update(identity_confirmed=True, reviewed_identity=deepcopy(final))
+        original_pages = deepcopy(data['source_pages'])
+        validate_reviewed_pdf_pages(self.pdf(2), data)
+        self.assertEqual(data['source_pages'], original_pages, 'review does not replace original OCR evidence')
+        self.assertEqual(data['source_pages'][1]['date'], '1/2/2026')
+        for index in (0, 1):
+            for confirmation in (None, False, 'true', 1):
+                changed = deepcopy(data)
+                changed['source_pages'][index]['identity_confirmed'] = confirmation
+                with self.subTest(index=index, confirmation=confirmation), self.assertRaisesRegex(ValueError, 'confirm the reviewed date'):
+                    validate_reviewed_pdf_pages(self.pdf(2), changed)
+            for reviewed in (None, {}, {'date': '1/12/2026'},
+                             {**final, 'date': '2/12/2026'}, {**final, 'date': '31/11/2026'},
+                             {**final, 'rig_no': 'DR28'}, {**final, 'shift': 'Night'}):
+                changed = deepcopy(data)
+                changed['source_pages'][index]['reviewed_identity'] = reviewed
+                with self.subTest(index=index, reviewed=reviewed), self.assertRaisesRegex(ValueError, 'reviewed date, rig and shift must match'):
+                    validate_reviewed_pdf_pages(self.pdf(2), changed)
+
+    def test_editing_common_report_header_requires_every_sheet_review(self):
+        data = self.merged()
+        data['date'] = '02/12/2026'
+        with self.assertRaisesRegex(ValueError, 'confirm the reviewed date'):
+            validate_reviewed_pdf_pages(self.pdf(2), data)
+
+    def test_incomplete_source_identity_cannot_bypass_confirmation(self):
+        data = self.merged()
+        for page in data['source_pages']:
+            del page['date']
+        with self.assertRaisesRegex(ValueError, 'confirm the reviewed date'):
+            validate_reviewed_pdf_pages(self.pdf(2), data)
 
     def test_invalid_activity_page_references_are_rejected(self):
         for number in (0, 3, None, '1', True, 1.0):

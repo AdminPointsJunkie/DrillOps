@@ -5963,15 +5963,74 @@ function ocrInput(value, field, rowIndex) {
   return '<input type="text" data-ocr-field="' + field + '"' + rowAttr + ' value="' + attr(value == null ? '' : value) + '" style="width:100%;min-width:72px;padding:6px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);">';
 }
 
+function ocrIdentityDate(value) {
+  var text=String(value == null?'':value).trim(), match, year, month, day;
+  if((match=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text))){year=Number(match[1]);month=Number(match[2]);day=Number(match[3]);}
+  else if((match=/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(text))){
+    day=Number(match[1]);month=Number(match[2]);year=Number(match[3]);
+    if(match[3].length===2)year+=year<=68?2000:1900;
+  }else return null;
+  var check=new Date(0);check.setUTCFullYear(year,month-1,day);check.setUTCHours(0,0,0,0);
+  if(year<1||check.getUTCFullYear()!==year||check.getUTCMonth()!==month-1||check.getUTCDate()!==day)return null;
+  return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function ocrPageIdentity(value) {
+  value=value||{};
+  var rig=/^(?:DR|RIG(?:NO)?)?0*(\d+)([A-Z]?)$/.exec(String(value.rig_no||'').toUpperCase().replace(/[\s._-]+/g,''));
+  var shift=String(value.shift||'').trim().toLowerCase().replace(/\s+/g,' ');
+  return [ocrIdentityDate(value.date),rig?String(Number(rig[1]))+rig[2]:null,
+    ({d:'Day',day:'Day','day shift':'Day',n:'Night',night:'Night','night shift':'Night'})[shift]||null];
+}
+function ocrSameIdentity(left,right) {
+  return left.every(function(value,index){return value!==null&&value===right[index];});
+}
+function ocrIdentityReviewState(data) {
+  var pages=data.source_pages||[];
+  if(pages.length<2)return {required:false,ready:true,message:''};
+  var report=ocrPageIdentity(data);
+  var required=!!data.identity_review_required||pages.some(function(page){
+    return !ocrSameIdentity(ocrPageIdentity(page),report)
+      ||(page.reviewed_identity&&!ocrSameIdentity(ocrPageIdentity(page.reviewed_identity),ocrPageIdentity(page)));
+  });
+  if(!required)return {required:false,ready:true,message:'All source sheets have the same date, rig and shift.'};
+  if(report.some(function(value){return value===null;}))return {required:true,ready:false,message:'Enter the report date, rig and Day/Night shift above, then check each source sheet below.'};
+  var invalid=pages.find(function(page){return !ocrSameIdentity(ocrPageIdentity(page.reviewed_identity),report);});
+  if(invalid)return {required:true,ready:false,message:'PDF page '+invalid.page+': its reviewed date, rig and shift must match the report above. If the sheets describe different shifts, import them separately.'};
+  var unchecked=pages.find(function(page){return page.identity_confirmed!==true;});
+  if(unchecked)return {required:true,ready:false,message:'Check PDF page '+unchecked.page+' against the source and confirm its date, rig and shift.'};
+  return {required:true,ready:true,message:'Each source sheet has been confirmed as the same date, rig and shift.'};
+}
+function updateOcrIdentityReview() {
+  var state=ocrIdentityReviewState(readOcrPreviewData());
+  var panel=document.getElementById('ocr-preview-panel');
+  var status=panel.querySelector('[data-ocr-identity-status]');
+  if(status){status.textContent=state.message;status.style.color=state.ready?'#17663c':'#8a5600';}
+  var details=panel.querySelector('[data-ocr-source-details]');
+  if(details&&state.required&&!state.ready)details.open=true;
+  var button=panel.querySelector('#ocr-confirm-import');
+  if(button){button.disabled=!state.ready;button.title=state.ready?'':state.message;}
+  return state;
+}
+
 function readOcrPreviewData() {
   var panel = document.getElementById('ocr-preview-panel');
   var reviewed = Object.assign({}, ocrCurrentData || {});
   panel.querySelectorAll('[data-ocr-header]').forEach(function(input) {
     reviewed[input.getAttribute('data-ocr-header')] = input.value.trim();
   });
-  reviewed.source_pages=(ocrCurrentData.source_pages||[]).map(function(sheet){
-    var input=panel.querySelector('[data-ocr-page-dar="'+Number(sheet.page)+'"]');
-    return Object.assign({},sheet,{log_number:input?input.value.trim():sheet.log_number,rig_no:reviewed.rig_no});
+  reviewed.source_pages = (reviewed.source_pages||[]).map(function(page,index) {
+    var copy=Object.assign({},page);
+    var dar=panel.querySelector('[data-ocr-page-dar="'+Number(page.page)+'"]');
+    if(dar)copy.log_number=dar.value.trim();
+    var fields=panel.querySelectorAll('[data-ocr-page-index="'+index+'"][data-ocr-page-field]');
+    if(fields.length){
+      var identity={};
+      fields.forEach(function(input){identity[input.getAttribute('data-ocr-page-field')]=input.value.trim();});
+      copy.reviewed_identity=identity;
+      var confirm=panel.querySelector('[data-ocr-page-confirm="'+index+'"]');
+      copy.identity_confirmed=!!(confirm&&confirm.checked);
+    }
+    return copy;
   });
   if(reviewed.source_pages.length)reviewed.log_number=reviewed.source_pages[0].log_number;
   reviewed.activities = [].slice.call(panel.querySelectorAll('tbody tr[data-ocr-activity]')).map(function(row) {
@@ -6107,14 +6166,26 @@ function renderOcrPreview() {
       + '<input type="text" data-ocr-header="' + item[0] + '"'+(item[0]==='date'?' placeholder="DD/MM/YYYY" inputmode="numeric"':'')+' value="' + attr(data[item[0]] == null ? '' : data[item[0]]) + '" style="display:block;width:100%;margin-top:3px;padding:7px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);"></label>';
   });
   html += '</div>';
-  var sourcePages=data.source_pages||[];
+  var sourcePages=data.source_pages||[],identityState=ocrIdentityReviewState(data);
   if(sourcePages.length){
-    html+='<div data-ocr-source-pages style="margin:0 0 12px;font-size:12px;"><strong>'+sourcePages.length+' source sheet'+(sourcePages.length===1?'':'s')+' · one daily report</strong>'
-      +'<details open><summary>Source sheets &amp; notes — verify each printed DAR number</summary>'+sourcePages.map(function(sheet){
-        return '<div style="padding:8px 0;white-space:pre-wrap;"><strong>PDF page '+esc(sheet.page)+(sheet.log_number?' · Log '+esc(sheet.log_number):'')+'</strong> · '+esc(sheet.activity_count)+' extracted activities'
+    html+='<div data-ocr-source-pages style="margin:0 0 12px;font-size:12px;"><strong>'+sourcePages.length+' source sheet'+(sourcePages.length===1?'':'s')+(identityState.required?' · confirm one daily report':' · one daily report')+'</strong>'
+      +(sourcePages.length>1?'<p data-ocr-identity-status role="status" style="margin:6px 0;">'+esc(identityState.message)+'</p>':'')
+      +'<details data-ocr-source-details open><summary>Source sheets &amp; notes — verify each printed DAR number</summary>'+sourcePages.map(function(sheet,index){
+        var identity=sheet.reviewed_identity||sheet;
+        var text='<div style="padding:8px 0;"><strong>PDF page '+esc(sheet.page)+(sheet.log_number?' · Log '+esc(sheet.log_number):'')+'</strong> · '+esc(sheet.activity_count)+' extracted activities'
           +'<label style="display:block;">Printed DAR number <input type="text" data-ocr-page-dar="'+Number(sheet.page)+'" value="'+attr(sheet.log_number||'')+'" style="padding:6px;border:1px solid var(--border);border-radius:4px;"></label>'
-          +(sheet.report_comments?'<div>Comments: '+esc(sheet.report_comments)+'</div>':'')
-          +(sheet.consumables_notes?'<div>Consumables noted on source: '+esc(sheet.consumables_notes)+'</div>':'')+'</div>';
+          +'<div>OCR reading: Date '+esc(sheet.date||'unreadable')+' · Rig '+esc(sheet.rig_no||'unreadable')+' · Shift '+esc(sheet.shift||'unreadable')+'</div>';
+        if(sheet.identity_original)text+='<div>First reading: Date '+esc(sheet.identity_original.date||'unreadable')+' · Rig '+esc(sheet.identity_original.rig_no||'unreadable')+' · Shift '+esc(sheet.identity_original.shift||'unreadable')+'</div>';
+        if(sheet.identity_reread_error)text+='<div>Header reread: '+esc(sheet.identity_reread_error)+'</div>';
+        if(sourcePages.length>1){
+          text+='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:7px 0;">';
+          [['date','Date (DD/MM/YYYY)'],['rig_no','Rig'],['shift','Day/Night shift']].forEach(function(item){
+            text+='<label>'+item[1]+'<input type="text" aria-label="PDF page '+esc(sheet.page)+' '+item[1]+'" data-ocr-page-index="'+index+'" data-ocr-page-field="'+item[0]+'" value="'+attr(identity[item[0]]||'')+'" style="display:block;width:100%;padding:6px;border:1px solid var(--border);border-radius:4px;"></label>';
+          });
+          text+='</div><label><input type="checkbox" data-ocr-page-confirm="'+index+'"'+(sheet.identity_confirmed===true?' checked':'')+'> I checked PDF page '+esc(sheet.page)+' and confirm its date, rig and shift match the report above.</label>';
+        }
+        return text+(sheet.report_comments?'<div style="white-space:pre-wrap;">Comments: '+esc(sheet.report_comments)+'</div>':'')
+          +(sheet.consumables_notes?'<div style="white-space:pre-wrap;">Consumables noted on source: '+esc(sheet.consumables_notes)+'</div>':'')+'</div>';
       }).join('')+'</details></div>';
   }
   html += renderOcrIntegrityCheck(ocrCurrentIntegrityCheck) + (depcoPricing?depcoOcrContractWarning(data,ocrContractRates):'') + '<div style="font-size:11px;font-weight:600;margin-bottom:6px;">Activities (' + ((data.activities || []).length) + ')</div>'
@@ -6139,8 +6210,19 @@ function renderOcrPreview() {
     + '<button type="button" id="ocr-confirm-import" style="padding:8px 12px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:600;cursor:pointer;">Import reviewed data</button></div></div></div>';
   panel.innerHTML = html;
   panel.style.display = 'block';
-  panel.oninput = function(){if(!depcoPricing)return;ocrPricingDirty=true;panel.querySelectorAll('[data-ocr-pricing]').forEach(function(cell){cell.textContent='Edited — refresh suggestions';});};
-  panel.onchange = function(e){if(depcoPricing&&e.target.matches('select[data-ocr-field="code"]'))refreshDepcoOcrPrices();};
+  panel.oninput = function(e){
+    if(e.target.matches('[data-ocr-page-field]')){
+      var confirm=panel.querySelector('[data-ocr-page-confirm="'+e.target.getAttribute('data-ocr-page-index')+'"]');
+      if(confirm)confirm.checked=false;
+    }else if(e.target.matches('[data-ocr-header="date"],[data-ocr-header="rig_no"],[data-ocr-header="shift"]')){
+      panel.querySelectorAll('[data-ocr-page-confirm]').forEach(function(input){input.checked=false;});
+    }
+    updateOcrIdentityReview();
+    if(!depcoPricing||e.target.matches('[data-ocr-page-field],[data-ocr-page-confirm]'))return;
+    ocrPricingDirty=true;panel.querySelectorAll('[data-ocr-pricing]').forEach(function(cell){cell.textContent='Edited — refresh suggestions';});
+  };
+  panel.onchange = function(e){updateOcrIdentityReview();if(depcoPricing&&e.target.matches('select[data-ocr-field="code"]'))refreshDepcoOcrPrices();};
+  updateOcrIdentityReview();
 
   panel.onclick = function(e) {
     var resourceButton=e.target.closest('[data-add-ocr-resource],[data-remove-ocr-resource]');
@@ -6176,6 +6258,8 @@ function renderOcrPreview() {
 async function importReviewedOcrFile() {
   var button = document.getElementById('ocr-confirm-import');
   var log = document.getElementById('ocr-import-log');
+  var identityState=updateOcrIdentityReview();
+  if(!identityState.ready){toast(identityState.message,'err');return;}
   if(ocrPricingDirty){await refreshDepcoOcrPrices();if(!ocrPricingDirty)toast('Suggestions refreshed. Review the updated prices, then import.');return;}
   ocrCurrentData = readOcrPreviewData();
   button.disabled = true;

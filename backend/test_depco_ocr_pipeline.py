@@ -38,11 +38,13 @@ def pdf_bytes(count=2):
     stream=BytesIO();writer.write(stream);return stream.getvalue()
 
 class OcrPipelineTests(unittest.TestCase):
-    def extractor(self, results):
+    def extractor(self, results, count=None):
         pages=[]
-        for index in range(len(results)):
+        for index in range(len(results) if count is None else count):
             image=MagicMock()
+            image.original.width=1000;image.original.height=2000
             image.original.save.side_effect=lambda buffer,format,index=index:buffer.write(f'image-{index+1}'.encode())
+            image.original.crop.return_value.save.side_effect=lambda buffer,format,index=index:buffer.write(f'header-{index+1}'.encode())
             page=MagicMock();page.to_image.return_value=image;pages.append(page)
         document=MagicMock();document.__enter__.return_value.pages=pages
         generate=AsyncMock(side_effect=results)
@@ -72,10 +74,40 @@ class OcrPipelineTests(unittest.TestCase):
         self.assertEqual(generate.await_count,2)
 
     def test_conflicting_sheet_identity_is_rejected_before_preview_or_import(self):
-        ocr,_,_=self.extractor([(sheet('101798','05:30','06:00'),''),(sheet('101799','15:45','16:00',date='2/12/2026'),'')])
+        first=sheet('101798','05:30','06:00');second=sheet('101799','15:45','16:00',date='2/12/2026')
+        ocr,_,_=self.extractor([(first,''),(second,''),(first,''),(second,'')],count=2)
         with self.assertRaises(HTTPException) as result:asyncio.run(ocr(b'pdf'))
         self.assertEqual(result.exception.status_code,422)
         self.assertIn('date differs',result.exception.detail)
+
+    def test_independent_header_reread_recovers_year_misread_and_keeps_original_evidence(self):
+        first=sheet('101799','15:45','16:00',date='1/12/2016');second=sheet('101798','05:30','06:00')
+        header={'date':'01/12/2026','rig_no':'17','shift':'Day'}
+        ocr,generate,pages=self.extractor([(first,''),(second,''),(header,''),(header,'')],count=2)
+        data=asyncio.run(ocr(b'pdf'))
+        self.assertEqual(data['date'],'01/12/2026');self.assertEqual(len(data['activities']),2)
+        self.assertEqual(data['source_pages'][0]['identity_original']['date'],'1/12/2016')
+        self.assertEqual(data['source_pages'][0]['identity_reread']['date'],'01/12/2026')
+        for i,call in enumerate(generate.call_args_list[2:],1):
+            self.assertEqual(base64.b64decode(call.kwargs['image_data_url'].split(',')[1]),f'header-{i}'.encode())
+            self.assertNotIn('2016',call.args[0]);self.assertNotIn('01/12/2026',call.args[0])
+            pages[i-1].to_image.return_value.original.crop.assert_called_once_with((0,0,1000,800))
+
+    def test_unresolved_date_reading_returns_all_rows_for_explicit_preview_review(self):
+        first=sheet('101799','15:45','16:00',date='1/12/2016');second=sheet('101798','05:30','06:00')
+        ocr,_,_=self.extractor([(first,''),(second,''),(first,''),(second,'')],count=2)
+        data=asyncio.run(ocr(b'pdf',allow_identity_review=True))
+        self.assertTrue(data['identity_review_required']);self.assertIsNone(data['date'])
+        self.assertEqual(len(data['activities']),2)
+        self.assertEqual([p['date'] for p in data['source_pages']],['1/12/2016','1/12/2026'])
+
+    def test_failed_header_rereads_preserve_extracted_activities_in_blocked_preview(self):
+        first=sheet('101799','15:45','16:00',date=None);second=sheet('101798','05:30','06:00')
+        error=HTTPException(502,'provider unavailable')
+        ocr,_,_=self.extractor([(first,''),(second,''),error,error],count=2)
+        data=asyncio.run(ocr(b'pdf',allow_identity_review=True))
+        self.assertTrue(data['identity_review_required']);self.assertEqual(len(data['activities']),2)
+        self.assertTrue(all(p['identity_reread_error'] for p in data['source_pages']))
 
     def test_truncated_page_retries_that_page_without_duplicating_rows(self):
         ocr,generate,pages=self.extractor([(sheet('101798','05:30','06:00'),''),(sheet('101799','15:45','16:00'),'')])
@@ -186,5 +218,49 @@ class ReviewedImportTests(unittest.TestCase):
                 asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Ironbark','Argo',json.dumps(data)))
             self.assertEqual(error.exception.status_code,400)
             batch.assert_not_called();audit.assert_not_called()
+
+    def test_unresolved_preview_cannot_be_saved_even_if_client_removes_warning_flag(self):
+        endpoint,batch,audit,_=self.endpoint()
+        data=merge_ocr_pages([sheet('101799','15:45','16:00',date='1/12/2016'),sheet('101798','05:30','06:00')],allow_identity_review=True)
+        data.update(date='01/12/2026',identity_review_required=False)
+        upload=SimpleNamespace(filename='two-sheets.pdf',read=AsyncMock(return_value=pdf_bytes()))
+        with self.assertRaises(HTTPException) as result:
+            asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Carborough Downs','Argo',json.dumps(data)))
+        self.assertEqual(result.exception.status_code,400);batch.assert_not_called();audit.assert_not_called()
+
+    def test_explicit_page_corrections_save_one_date_and_retain_original_readings_in_audit(self):
+        endpoint,batch,audit,_=self.endpoint()
+        data=merge_ocr_pages([sheet('101799','15:45','16:00',date='1/12/2016'),sheet('101798','05:30','06:00')],allow_identity_review=True)
+        data['date']='1/12/26'
+        for page in data['source_pages']:
+            page.update(identity_confirmed=True,reviewed_identity={'date':'1/12/26','rig_no':'17','shift':'Day'})
+        upload=SimpleNamespace(filename='two-sheets.pdf',read=AsyncMock(return_value=pdf_bytes()))
+        result=asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Carborough Downs','Argo',json.dumps(data)))
+        self.assertEqual(result['rows'],2)
+        self.assertEqual({row['date'] for row in batch.call_args.args[2]},{'01/12/2026'})
+        self.assertEqual(audit.call_args.kwargs['details']['source_pages'][0]['date'],'1/12/2016')
+
+    def test_direct_import_does_not_opt_into_unresolved_preview(self):
+        endpoint,batch,audit,_=self.endpoint()
+        ocr=AsyncMock(side_effect=HTTPException(422,'date differs'))
+        endpoint.__globals__['ocr_with_openai']=ocr
+        upload=SimpleNamespace(filename='two-sheets.pdf',read=AsyncMock(return_value=pdf_bytes()))
+        with self.assertRaises(HTTPException):
+            asyncio.run(endpoint(upload,'DEPCO Drilling','Exploration','Carborough Downs','Argo',None))
+        self.assertNotIn('allow_identity_review',ocr.call_args.kwargs)
+        batch.assert_not_called();audit.assert_not_called()
+
+    def test_preview_endpoint_allows_unresolved_page_review_without_saving(self):
+        endpoint,batch,audit,_=self.endpoint()
+        data=merge_ocr_pages([sheet('101799','15:45','16:00',date='1/12/2016'),sheet('101798','05:30','06:00')],allow_identity_review=True)
+        ocr=AsyncMock(return_value=data)
+        env={**endpoint.__globals__,'ocr_with_openai':ocr,'OPENAI_API_KEY':'',
+             'preview_depco_ocr':lambda cur,data,*args:(data,[])}
+        preview=function('preview_ocr_pdf',env)
+        upload=SimpleNamespace(filename='two-sheets.pdf',read=AsyncMock(return_value=pdf_bytes()))
+        result=asyncio.run(preview(upload,'DEPCO Drilling','Carborough Downs','Exploration'))
+        self.assertEqual(result['activity_count'],2);self.assertTrue(result['ocr_data']['identity_review_required'])
+        self.assertIsNone(result['ocr_data']['date']);self.assertTrue(ocr.call_args.kwargs['allow_identity_review'])
+        batch.assert_not_called();audit.assert_not_called()
 
 if __name__=='__main__':unittest.main()

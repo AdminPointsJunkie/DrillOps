@@ -29,7 +29,7 @@ def normalise_depco_rig(contractor, program, rig):
 def normalise_ocr_date(value):
     """Interpret report dates day-first, and store a consistent display format."""
     text=str(value or '').strip()
-    for fmt in ('%d/%m/%Y','%Y-%m-%d'):
+    for fmt in ('%d/%m/%Y','%Y-%m-%d','%d/%m/%y'):
         try:
             return datetime.strptime(text,fmt).strftime('%d/%m/%Y')
         except ValueError:
@@ -322,7 +322,10 @@ async def enrich_depco_preview(data, lines, generate):
 
 def preview_depco_ocr(cur, data, contractor, project, program):
     """Recompute preview prices from current text; never trust posted prices."""
-    data = {**data, 'rig_no': normalise_depco_rig(contractor, program, data.get('rig_no'))}
+    # Multi-sheet identities are source evidence, including an unresolved blank.
+    # A program default must not fill that blank or undo a reviewed correction.
+    if len(data.get('source_pages') or []) < 2:
+        data = {**data, 'rig_no': normalise_depco_rig(contractor, program, data.get('rig_no'))}
     lines=contract_rates(cur,contractor,project,program) or []
     activities=[]
     for activity in data.get('activities',[]):

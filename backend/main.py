@@ -3404,7 +3404,7 @@ def root():
         "weatherford_import": "monthly-bundles-2026-11-20",
         "depco_exploration_import": "claim-xlsx-2026-11-23-v2",
         "depco_code_suggestions": "shared-program-schedule-v2-net-metres",
-        "depco_ocr_import": "all-sheets-one-shift-20261208",
+        "depco_ocr_import": "sheet-identity-review-20261208",
         "drilling_import_checks": DRILLING_IMPORT_CHECKS_VERSION,
         "gas_riser_hole_names": "site-prefix-v1",
         "account_claim_reconciliation": "activity-validation-2026-11-23",
@@ -11844,6 +11844,7 @@ Extract ALL data from this image into a JSON object with these exact fields:
 }
 
 IMPORTANT RULES:
+- Dates are Australian day/month/year. Read each digit of the written year carefully. Expand a two-digit year faithfully (26 means 2026); never infer the report date from the scan filename or today's date.
 - Rig No. and Rod Trailer No. are separate fields. Never use the trailer number as the rig number.
 - Read EVERY named person, including all three offsiders, cementer, geo and supervisor, into crew. Omit blank names. Do not expand initials or invent person hours. Normalize header start_time and finish_time to 24-hour HH:MM, using written AM/PM and shift.
 - Read each material in the CONSUMABLES box into consumables, preserving quantity, unit, size and docket. For example, '2.5 CUBE cement #C19053 docket' is Cement, quantity 2.5, unit m3, with the exact wording in notes. A docket number is never a quantity. Keep unknown quantities/units null. Do not infer materials from generic activity descriptions or create prices. Return [] when the box is empty.
@@ -11934,7 +11935,7 @@ OPENAI_OCR_RESPONSE_SCHEMA = {
 }
 
 
-async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '') -> dict:
+async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '', *, allow_identity_review: bool = False) -> dict:
     """Read every source sheet, then combine only a verified common shift."""
     if not OPENAI_API_KEY:
         raise HTTPException(500, "OPENAI_API_KEY not configured on server")
@@ -11952,6 +11953,7 @@ async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '
                    'If the date or hole identity remains uncertain, return null for review. '
                    'The source filename is supporting evidence only: ' + json.dumps(filename))
     pages = []
+    header_images = []
     with pdfplumber.open(BytesIO(pdf_bytes)) as pdf:
         if not pdf.pages:
             raise HTTPException(400, "PDF has no pages")
@@ -11962,6 +11964,12 @@ async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '
             img_buffer = BytesIO()
             img.original.save(img_buffer, format='PNG')
             image_data_url = 'data:image/png;base64,' + base64.b64encode(img_buffer.getvalue()).decode('utf-8')
+            if len(pdf.pages) > 1:
+                # Retain a focused view of the complete equipment/date header for
+                # a second independent reading only when first-pass identities disagree.
+                header_buffer = BytesIO()
+                img.original.crop((0, 0, img.original.width, int(img.original.height * 0.4))).save(header_buffer, format='PNG')
+                header_images.append('data:image/png;base64,' + base64.b64encode(header_buffer.getvalue()).decode('utf-8'))
             page_prompt = prompt + (f'\nThis is PDF page {page_number} of {len(pdf.pages)}. '
                 'Read only this sheet. The PDF may contain continuation sheets in reverse order. '
                 'Read this sheet\'s own date, rig, shift and log number; never infer those from the filename. '
@@ -11980,6 +11988,40 @@ async def ocr_with_openai(pdf_bytes: bytes, project: str = '', filename: str = '
                     raise HTTPException(exc.status_code, f'Could not read PDF page {page_number} of {len(pdf.pages)}. No pages were imported. {exc.detail}') from exc
     try:
         return merge_ocr_pages(pages)
+    except ValueError as exc:
+        try:
+            review = merge_ocr_pages(pages, allow_identity_review=True)
+        except ValueError:
+            raise HTTPException(422, str(exc)) from exc
+        if not review.get('identity_review_required'):
+            raise HTTPException(422, str(exc)) from exc
+
+    # Do not ask the model to make the pages match. Read each header separately
+    # without supplying the other page's values, filename, or an expected date.
+    identity_fields = ('date', 'rig_no', 'shift')
+    header_schema = {'type': 'object', 'properties': {
+        field: {'type': ['string', 'null']} for field in identity_fields
+    }, 'required': list(identity_fields), 'additionalProperties': False}
+    for page_number, (page_data, header_image) in enumerate(zip(pages, header_images), 1):
+        page_data['identity_original'] = {field: page_data.get(field) for field in identity_fields}
+        try:
+            header, _ = await openai_generate_json(
+                'Read ONLY the date, Rig No. and checked Day/Night shift from this scanned report header. '
+                'Return date in DD/MM/YYYY, rig_no as written, and shift as Day or Night. '
+                'Dates are Australian day/month/year. Read each digit independently, especially the year. '
+                'A written 26 means 2026. Never use Rod Trailer No. as Rig No. '
+                'Do not guess an unreadable value: return null. Do not infer from neighbouring fields or other sheets.',
+                schema=header_schema, image_data_url=header_image, max_output_tokens=2048, timeout=60.0,
+            )
+            if not isinstance(header, dict):
+                raise ValueError('Header reading was not an object')
+            page_data['identity_reread'] = {field: header.get(field) for field in identity_fields}
+            page_data.update(page_data['identity_reread'])
+        except (HTTPException, ValueError):
+            # A failed retry must not discard the already extracted activity rows.
+            page_data['identity_reread_error'] = f'Page {page_number}: the focused header reread was unavailable. Review the original readings against the PDF.'
+    try:
+        return merge_ocr_pages(pages, allow_identity_review=allow_identity_review)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -12027,11 +12069,6 @@ async def import_ocr_pdf(
             raise HTTPException(400, "Reviewed OCR data contains too many activities")
         if any(not isinstance(activity, dict) for activity in data["activities"]):
             raise HTTPException(400, "Each reviewed OCR activity must be an object")
-        from depco_ocr_pages import validate_reviewed_pdf_pages
-        try:
-            validate_reviewed_pdf_pages(content, data)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
     else:
         # Keep direct API compatibility, but the UI normally previews and reviews first.
         try:
@@ -12040,6 +12077,12 @@ async def import_ocr_pdf(
             raise
         except Exception as e:
             raise HTTPException(422, f"OCR failed: {str(e)}")
+
+    from depco_ocr_pages import validate_reviewed_pdf_pages
+    try:
+        validate_reviewed_pdf_pages(content, data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
     format_gas_riser_ocr_holes(data, project, program)
     rule_warnings = ironbark_ocr_rules(data, project, filename)
@@ -12215,7 +12258,7 @@ async def preview_ocr_pdf(
     with get_conn() as conn:
         with conn.cursor() as cur:
             guard_import(cur, [], file.filename, content, contractor, preview=True)
-    data = await ocr_with_openai(content, project, file.filename)
+    data = await ocr_with_openai(content, project, file.filename, allow_identity_review=True)
     format_gas_riser_ocr_holes(data, project, program)
     date_warning = None
     try:

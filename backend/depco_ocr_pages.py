@@ -47,6 +47,19 @@ removed without making a page appear unreviewed.
                 number = item['source_page']
                 if type(number) is not int or not 1 <= number <= count:
                     raise ValueError(f'{section.capitalize()} {index}: source page must be between 1 and {count}. Read and preview every sheet again before importing.')
+    if count > 1:
+        final_identity = _identity(data)
+        if any(value is None for value in final_identity):
+            raise ValueError('Confirm a valid report date, rig number and day/night shift before importing these sheets.')
+        # OCR page values stay unchanged for audit. A human correction is a
+        # separate identity and must be explicitly confirmed on every sheet.
+        if not all(_identity(page) == final_identity for page in pages):
+            for page in pages:
+                if page.get('identity_confirmed') is not True:
+                    raise ValueError(f'Page {page["page"]}: confirm the reviewed date, rig and shift for every source sheet before importing.')
+                reviewed = page.get('reviewed_identity')
+                if not isinstance(reviewed, dict) or _identity(reviewed) != final_identity:
+                    raise ValueError(f'Page {page["page"]}: reviewed date, rig and shift must match the report. Different daily reports cannot be combined.')
 
 
 def _text(value):
@@ -75,6 +88,10 @@ def _shift(value):
     return {'d': 'Day', 'day': 'Day', 'day shift': 'Day',
             'n': 'Night', 'night': 'Night', 'night shift': 'Night'}.get(
                 ' '.join(_text(value).lower().split()))
+
+
+def _identity(page):
+    return (_date(page.get('date')), _rig(page.get('rig_no')), _shift(page.get('shift')))
 
 
 def _clock(value):
@@ -108,11 +125,13 @@ def _duration(value):
         return None
 
 
-def merge_ocr_pages(pages):
+def merge_ocr_pages(pages, allow_identity_review=False):
     """Return one same-shift OCR document with source pages and review warnings.
 
 The one-page path remains editable even with unreadable header identity. For
 multiple sheets, every date, raw rig and shift must be explicit and agree.
+Preview callers may retain unresolved sheets for explicit identity review;
+ambiguous report fields remain blank and saving requires separate validation.
 All activity values are preserved; warnings never rewrite or remove evidence.
 """
     if not isinstance(pages, list) or not pages:
@@ -124,16 +143,26 @@ All activity values are preserved; warnings never rewrite or remove evidence.
 
     pages = [prepare_page_resources(page) for page in pages]
     identities = []
+    identity_issues = []
+    identity_fields = ('date', 'rig_no', 'shift')
+    identity_labels = ('date', 'rig number', 'day/night shift')
     if len(pages) > 1:
         for number, page in enumerate(pages, 1):
-            identity = (_date(page.get('date')), _rig(page.get('rig_no')), _shift(page.get('shift')))
-            for field, value in zip(('date', 'rig number', 'day/night shift'), identity):
+            identity = _identity(page)
+            for field, label, value in zip(identity_fields, identity_labels, identity):
                 if value is None:
-                    raise ValueError(f'Page {number}: the {field} is missing or unreadable. Confirm every sheet belongs to the same date, rig and shift before combining.')
+                    issue = f'Page {number}: the {label} is missing or unreadable. Confirm every sheet belongs to the same date, rig and shift before combining.'
+                    if not allow_identity_review:
+                        raise ValueError(issue)
+                    identity_issues.append({'source_page': number, 'field': field, 'value': deepcopy(page.get(field)), 'issue': issue})
             if identities:
-                for field, expected, actual in zip(('date', 'rig number', 'day/night shift'), identities[0], identity):
-                    if expected != actual:
-                        raise ValueError(f'Page {number}: {field} differs from page 1. These sheets cannot be combined into one daily report; review the source PDF.')
+                for field, label, expected, actual in zip(identity_fields, identity_labels, identities[0], identity):
+                    if expected != actual and actual is not None:
+                        issue = f'Page {number}: {label} differs from page 1. These sheets cannot be combined into one daily report; review the source PDF.'
+                        if not allow_identity_review:
+                            raise ValueError(issue)
+                        identity_issues.append({'source_page': number, 'field': field, 'value': deepcopy(page.get(field)),
+                                                'page_1_value': deepcopy(pages[0].get(field)), 'issue': issue})
             identities.append(identity)
 
     metadata = []
@@ -141,6 +170,10 @@ All activity values are preserved; warnings never rewrite or remove evidence.
     warnings = []
     def warn(issue, recommendation='Compare the written values with the source sheet before importing.', **context):
         warnings.append({'issue': issue, 'recommendation': recommendation, **context})
+
+    for issue in identity_issues:
+        warn(issue['issue'], 'Check and confirm the date, rig and shift on every sheet before importing.',
+             source_page=issue['source_page'], field=issue['field'], identity_review=True)
 
     for number, page in enumerate(pages, 1):
         metadata.append({
@@ -150,6 +183,24 @@ All activity values are preserved; warnings never rewrite or remove evidence.
                 'hole_num', 'report_comments', 'consumables_notes', 'crew', 'consumables')},
             'activity_count': len(page['activities']),
         })
+        for field in ('identity_original', 'identity_reread', 'identity_reread_error'):
+            if field in page:
+                metadata[-1][field] = deepcopy(page[field])
+        original_identity = page.get('identity_original')
+        reread_identity = page.get('identity_reread')
+        if isinstance(original_identity, dict) and isinstance(reread_identity, dict):
+            old_values, new_values = _identity(original_identity), _identity(reread_identity)
+            for field, label, old, new in zip(identity_fields, identity_labels, old_values, new_values):
+                if old != new:
+                    old_text = _text(original_identity.get(field)) or 'unreadable'
+                    new_text = _text(reread_identity.get(field)) or 'unreadable'
+                    warn(f'Page {number}: the header reread changed the {label} from {old_text} to {new_text}. Both readings are retained.',
+                         'Check the reread value against the original source sheet before importing.',
+                         source_page=number, field=field, identity_reread=True)
+        if page.get('identity_reread_error'):
+            warn(f'Page {number}: the header could not be reread. The original reading and all activities are retained.',
+                 'Check and confirm the date, rig and shift on the original source sheet before importing.',
+                 source_page=number, identity_reread=True)
         if not page['activities']:
             warn(f'Page {number} contains no extracted activities.', source_page=number)
         for activity in page['activities']:
@@ -163,7 +214,7 @@ All activity values are preserved; warnings never rewrite or remove evidence.
             rows.append(row)
 
     anchor = None
-    if len(pages) > 1 and rows:
+    if len(pages) > 1 and rows and not identity_issues:
         starts = [_clock(page.get('start_time')) for page in pages]
         row_starts = [_clock(row.get('time_from')) for row in rows]
         if all(start is not None for start in starts) and len(set(starts)) == 1:
@@ -211,6 +262,10 @@ All activity values are preserved; warnings never rewrite or remove evidence.
     merged = deepcopy(pages[first_page])
     if identities:
         merged['date'], _, merged['shift'] = identities[0]
+        for index, field in enumerate(identity_fields):
+            values = [identity[index] for identity in identities]
+            if any(value is None for value in values) or len(set(values)) != 1:
+                merged[field] = None
     elif _date(merged.get('date')) is not None:
         merged['date'] = _date(merged['date'])
     holes = list(dict.fromkeys(_text(page.get('hole_num')) for page in pages if _text(page.get('hole_num'))))
@@ -220,5 +275,6 @@ All activity values are preserved; warnings never rewrite or remove evidence.
         merged[field] = '\n\n'.join(notes) or None
     crew, consumables, resource_warnings = merge_resources(pages)
     merged.update(activities=rows, crew=crew, consumables=consumables,
-                  source_pages=metadata, page_warnings=warnings + resource_warnings)
+                  source_pages=metadata, page_warnings=warnings + resource_warnings,
+                  identity_review_required=bool(identity_issues), identity_issues=identity_issues)
     return merged

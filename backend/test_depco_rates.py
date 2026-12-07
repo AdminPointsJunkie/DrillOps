@@ -81,6 +81,8 @@ class DepcoRatesTests(unittest.TestCase):
         self.assertEqual(normalise_ocr_date('08/10/2026'),'08/10/2026')
         self.assertEqual(normalise_ocr_date('2026-10-08'),'08/10/2026')
         self.assertEqual(normalise_ocr_date('8/10/2026'),'08/10/2026')
+        self.assertEqual(normalise_ocr_date('1/12/26'),'01/12/2026')
+        self.assertEqual(normalise_ocr_date('1/12/69'),'01/12/1969')
         for value in ('10/14/2026','31/02/2026','',None):
             with self.assertRaises(ValueError): normalise_ocr_date(value)
 
@@ -366,6 +368,13 @@ class DepcoSuggestionTests(unittest.TestCase):
         self.assertEqual(result['activities'][0]['pricing']['line_cost'],1261)
         self.assertEqual(result['activities'][0]['code'],result['activities'][0]['pricing']['code'])
         self.assertFalse(any('UPDATE' in c.args[0] or 'INSERT' in c.args[0] for c in cur.execute.call_args_list))
+
+    def test_multi_sheet_preview_does_not_invent_or_overwrite_reviewed_rig(self):
+        cur=MagicMock();cur.fetchall.return_value=[]
+        for rig in (None, '17', 'DR28'):
+            data={'date':'01/12/2026','rig_no':rig,'source_pages':[{'page':1},{'page':2}], 'activities':[]}
+            result,_=preview_depco_ocr(cur,data,'DEPCO Drilling','CD','Exploration')
+            self.assertEqual(result['rig_no'],rig)
 
 
 class DepcoRouteTests(unittest.TestCase):
