@@ -36,6 +36,7 @@ with sync_playwright() as p:
   elif path=='/contractors':data=[{'id':2,'name':'Weatherfords','category':'Geophysical Logging','active':True},{'id':1,'name':'Mitchells Drilling','category':'Drilling','program':'Exploration','sites':'Ironbark','active':True}]
   elif path=='/filters':data={'dates':[],'holes':[],'sites':[],'codes':[],'total_rows':0}
   elif path=='/activity-report-data':data={'activities':[],'consumables':[],'crew':[],'daily_reports':[]}
+  elif path=='/activities/geophysical-reconciliation':data={'activities':[],'drilling_reference':[]}
   elif path=='/invoice-ledger':data={'invoices':[],'purchase_orders':[]}
   route.fulfill(json=data)
  context.route('http://localhost:8000/**',route_api)
@@ -60,6 +61,17 @@ with sync_playwright() as p:
  print('Checking landing and importer',flush=True)
  page.goto('http://localhost:8767/workspace.html');page.locator('#page-workspace-home.active').wait_for()
  assert 'Exploration' in page.locator('.workspace-projects').inner_text()
+ assert 'Ironbark' not in page.locator('#business-context').inner_text(), 'Workspace home must not look trapped in the previous campaign'
+ assert page.locator('.suite-app-links a').count()==4, 'Keep exits to all business apps on workspace home'
+ page.locator('.suite-app-links a',has_text='EOS').click()
+ page.wait_for_url('**/eos.html')
+ page.wait_for_function("!document.body.dataset.workspaceLanding && !document.documentElement.classList.contains('app-session-loading')")
+ page.locator('#business-all-projects').click()
+ page.wait_for_function("!document.documentElement.classList.contains('app-session-loading') && JSON.parse(localStorage.getItem('drillops_business_scope')).project_id===''")
+ assert page.evaluate("JSON.parse(localStorage.getItem('drillops_business_scope')).campaign_id")==''
+ assert 'All projects' in page.locator('#business-context').inner_text()
+ page.get_by_role('link',name='Workspace home',exact=True).click()
+ page.locator('#page-workspace-home.active').wait_for()
  page.screenshot(path=str(ROOT/'workspace-landing-preview.png'),full_page=True)
  page.locator('[data-open-project]').click();page.locator('#business-campaign').wait_for();assert page.locator('#business-campaign').input_value()=='';page.locator('#business-campaign').select_option(C);page.wait_for_load_state('domcontentloaded');page.locator('#business-context').wait_for()
  page.evaluate("sessionStorage.setItem('drillops_contractor','Weatherfords')")
@@ -84,7 +96,9 @@ with sync_playwright() as p:
  assert imports and imports[-1][0]['x-campaign-id']==C and imports[-1][0]['x-workspace-id']==W and imports[-1][0]['x-business-project-id']==P
  assert 'Weatherfords' in imports[-1][1] and 'Ironbark' in imports[-1][1] and 'Exploration' in imports[-1][1]
  print('Checking logging report',errors,flush=True)
- page.goto('http://localhost:8767/eos.html?view=reports');page.locator('.service-report h1').wait_for()
+ page.goto('http://localhost:8767/eos.html?view=reports')
+ page.wait_for_function("!document.documentElement.classList.contains('app-session-loading')")
+ page.locator('.service-report h1').wait_for()
  assert 'Logging report' in page.locator('.service-report h1').inner_text()
  page.screenshot(path=str(ROOT/'logging-report-preview.png'),full_page=True)
  assert page.locator('#eos-period-metrics').is_hidden()

@@ -49,7 +49,7 @@
   if(tab==='rows')html=table(['Review',...columns.map(c=>c[1])],rows.map(r=>['<button class="btn-ghost" data-lmp-open="'+e(r.report_id)+'">Page '+e(r.page)+'</button>',...columns.map(([key])=>e(display(r,key)))]));
   if(tab==='pages')html=table(['Source','Page','Date','Operator','State','Action'],pages.map(p=>[e(p.filename),e(p.page_number),e(p.date),e(p.operator),'<span class="lmp-tag '+(p.state==='ready'?'lmp-ok':'')+'">'+e(p.state)+'</span>'+e(p.error),p.state==='ready'?'<button data-lmp-open="'+e(p.id)+'">Review</button>':['pending','failed','extracting'].includes(p.state)?'<button data-lmp-retry="'+e(p.id)+'">Extract / retry</button>':'<button data-lmp-open="'+e(p.id)+'">View source</button>']));
   if(tab==='periods')prepareWeather(rows);
-  if(tab==='periods')html=window.LmpReport.render({rows,weather,activityCodes:catalog.activity_codes||[],from:$('lmp-from').value,to:$('lmp-to').value,period:$('lmp-period').value,context:window.businessImportDestination?.()?.label||'Selected workspace scope',search:$('lmp-search').value,basis:report.basis||catalog.basis||''});
+  if(tab==='periods')html=window.LmpReport.render({rows,weather,activityCodes:catalog.activity_codes||[],from:$('lmp-from').value,to:$('lmp-to').value,period:$('lmp-period').value,context:window.businessScopeLabel?.()||'Selected workspace scope',search:$('lmp-search').value,basis:report.basis||catalog.basis||''});
   if(tab==='rates')html='<p>Supplied Schedule of Rates · '+e(catalog.version)+'. Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.</p>'+table(['Code','Category','Item','Unit','Rate','Minimum','Mobilisation','Demobilisation','SOR page'],catalog.rates.map(r=>[e(r.id),e(r.group),e(r.name),e(r.unit),e(money(r.rate)),e(r.minimum?r.minimum+' h / '+r.minimum_basis:'—'),e(r.mobilisation===null?'Not listed':money(r.mobilisation)),e(r.demobilisation===null?'Not listed':money(r.demobilisation)),e(r.page)]));
   if(tab==='rates')html=fleetHtml()+'<section id="lmp-sor"><h2>Schedule of rates</h2>'+html+'</section>';
   document.body.classList.toggle('lmp-report-mode',tab==='periods');
@@ -78,7 +78,8 @@
    }
    catalog=cat;report=data;pages=all;if(mappings)fleet=mappings;$('lmp-upload').disabled=!cat.can_import||busy;
    if(currentPage==='importer'&&!busy)$('lmp-upload-panel').open=!pages.length;
-   $('lmp-destination').textContent=window.businessImportDestination?.()?.label||'Select a campaign from the workspace before importing. Viewing combines all reports you can access within the selected scope.';
+   $('lmp-destination').textContent=window.businessImportDestination?.()?.label||'Choose the actual project and campaign from Workspace home before uploading a new PDF. Existing reports remain available below.';
+   $('lmp-scope-description').textContent=(window.businessScopeLabel?.()||'Selected workspace scope')+'. Reports without a campaign assignment are available in All projects; their written sites and work details are preserved.';
    status('');render();
   }catch(error){if(seq===request&&key===scope()){report={rows:[],periods:[],page_states:[]};pages=[];fleet={fleet:[],can_manage:false};render();status(error.message);}}
  }

@@ -72,6 +72,25 @@ def test_staging_paginates_and_defaults_legacy_rows_to_unimported(monkeypatch):
     assert store.writes==0
 
 
+@pytest.mark.parametrize('admin',[True,False])
+def test_unassigned_pages_keep_drafts_and_require_workspace_admin_for_edits(monkeypatch,admin):
+    page=fixture_page(business_project_id=None,campaign_id=None)
+    page['document']['rows'][0]['imported']=True
+    original=copy.deepcopy(page['document'])
+    store=Store([page])
+    client=client_for(monkeypatch,store,BusinessScope('w',admin=admin,write_campaigns=('c',)))
+    listed=client.get('/eos/lmp/staging').json()['pages'][0]
+    assert listed['can_edit'] is admin
+    page['document']['rows'][0]['task']='Preserved contractor report correction'
+    response=client.post('/eos/lmp/staging/save',json={'pages':[{'id':P1,'revision':1,'document':page['document']}]})
+    assert response.status_code==(200 if admin else 403)
+    assert store.rows[P1]['document']['rows'][0]['imported'] is True
+    if admin:
+        assert store.rows[P1]['history'][0]['document']==original
+    else:
+        assert store.rows[P1]['document']==original and store.writes==0
+
+
 def test_save_cannot_import_and_does_not_lose_prior_import_state(monkeypatch):
     p1=fixture_page();p2=fixture_page(P2);p2['document']['rows'][0]['imported']=True
     store=Store([p1,p2]);client=client_for(monkeypatch,store)

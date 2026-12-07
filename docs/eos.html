@@ -49,7 +49,7 @@
 <link rel="stylesheet" href="./invoice-ledger.css?v=20261108-edit1">
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
 <link rel="stylesheet" href="./workspace/time-register.css?v=20261110-2"><link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/eos-production.css?v=20261117-visible1"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261204-company1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261207-addrow1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/eos-production.css?v=20261117-visible1"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261207-addrow1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="eos">
 <div id="app-session-loading" role="status" aria-live="polite">Opening EOS…</div>
@@ -367,6 +367,7 @@
   <button class="btn-ghost" id="lmp-csv">Export rows CSV</button><button class="btn-ghost" id="lmp-print">Print / save PDF</button>
  </div>
  <p id="lmp-status" role="status" aria-live="polite"></p>
+ <p id="lmp-scope-description" class="lmp-basis"></p>
  <div id="lmp-kpis" class="lmp-kpis"></div>
  <p class="lmp-basis" id="lmp-basis"></p>
  <details id="lmp-upload-panel"><summary>Import handwritten LMP PDFs</summary><p id="lmp-destination"></p><p>Each page is extracted with OpenAI into a draft grid. Review the rows and choose Import selected rows to add them to reports. Re-uploading the identical PDF resumes it without adding duplicate pages. Different scans of the same report need manual duplicate review.</p><input id="lmp-file" type="file" accept="application/pdf,.pdf" multiple><button class="btn-primary" id="lmp-upload">Upload & extract</button><pre id="lmp-progress" role="status"></pre></details>
@@ -899,7 +900,7 @@
 
 <script src="./config.js?v=20261108-account1"></script>
 <script src="./fortem-estimate.js"></script>
-<script src="./workspace/navigation.js?v=20261205-lmp-contractor1"></script>
+<script src="./workspace/navigation.js?v=20261207-contractor-scope1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/eos-production-model.js?v=20261201-report-clarity1"></script>
 <script src="./workspace/runtime.js?v=20261205-lmp-contractor1"></script>
@@ -922,13 +923,13 @@
 <script src="./workspace/eos-sections.js?v=20261108-suite1"></script>
 <script src="./workspace/day-rates-model.js?v=20261108-tracking3"></script>
 <script src="./workspace/day-rates.js?v=20261123-contractors1"></script>
-<script src="./workspace/business-platform.js?v=20261204-company1"></script>
+<script src="./workspace/business-platform.js?v=20261207-contractor-scope1"></script>
 <script src="./workspace/geophysical-model.js?v=20261120-reconciliation1"></script>
 <script src="./workspace/geophysical.js?v=20261120-reconciliation1"></script>
 <script src="./workspace/lmp-staging.js?v=20261207-addrow1"></script>
 <script src="./workspace/lmp-weather.js?v=20261205-visual1"></script>
 <script src="./workspace/lmp-report.js?v=20261205-visual1"></script>
-<script src="./workspace/lmp.js?v=20261207-addrow1"></script>
+<script src="./workspace/lmp.js?v=20261207-contractor-scope1"></script>
 <script src="./workspace/start.js?v=20261116-app-session1"></script>
 </body>
 </html>

@@ -66,7 +66,7 @@ function syncEosRoute(page,replace=false){
  });
 }
 document.addEventListener('click',event=>{
- if(WORKSPACE_APP!=='eos'||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ if(WORKSPACE_APP!=='eos'||document.body.dataset.workspaceLanding||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
  const link=event.target.closest('a[href]');if(!link||link.target||link.hasAttribute('download')||document.getElementById('login-screen').style.display!=='none')return;
  const url=new URL(link.href);if(url.origin!==location.origin||!url.pathname.endsWith('/eos.html'))return;
  let view=url.searchParams.get('view')||'app-home';if(view==='production')view='reports';if(view!=='app-home'&&!WORKSPACE_PAGES.eos.includes(view))return;

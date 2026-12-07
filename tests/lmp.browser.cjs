@@ -30,7 +30,7 @@ const testURL=process.env.LMP_TEST_URL||'http://127.0.0.1:'+server.address().por
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
 const context=await browser.newContext({viewport:{width:1500,height:1000}});
 const scope={subject:'test-user',workspace_id:'w',project_id:'p',campaign_id:'c'};
-await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
+await context.addInitScript(scope=>{localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));if(!localStorage.getItem('drillops_business_scope'))localStorage.setItem('drillops_business_scope',JSON.stringify(scope));},scope);
 let saved=null,fail=false,pdfRequests=[],savedMapping=null,applied=false,importPayload=null,releaseSave=null,saveFailure='';
 let weatherFail=false,holdWeather=true,releaseWeather=null,weatherRequests=[];
 fixture.record.document.rows[0].imported=true;
@@ -41,7 +41,7 @@ await context.route('http://localhost:8000/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname;
  let data=[];
  if(path==='/mobile/me')data={name:'Example reviewer',role:'System Administrator',management_portal_access:true,apps:['eos'],owner:true};
- if(path==='/platform/context')data={platform_admin:true,workspaces:[{id:'w',name:'Example company',role:'owner'}],projects:[{id:'p',workspace_id:'w',name:'Earthworks'}],campaigns:[{id:'c',workspace_id:'w',project_id:'p',name:'LMP 2026',legacy_name:'LMP 2026',legacy_program:'Earthworks',client_id:1}],shares:[]};
+ if(path==='/platform/context')data={platform_admin:true,workspaces:[{id:'w',name:'Example company',role:'owner'}],projects:[{id:'p',workspace_id:'w',name:'Exploration'}],campaigns:[{id:'c',workspace_id:'w',project_id:'p',name:'Ironbark 2026',legacy_name:'Ironbark',legacy_program:'Exploration',client_id:1}],shares:[]};
  if(path==='/contractors')data=[{name:'LMP',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true},{name:'DEPCO Drilling',category:'Drilling',eos_imports_enabled:true,eos_reports_enabled:true},{name:'Other earthworks',category:'Earthworks',eos_imports_enabled:true,eos_reports_enabled:true}];
  if(path==='/eos/weather'){
   const start=url.searchParams.get('start'),end=url.searchParams.get('end');weatherRequests.push({start,end});
@@ -363,6 +363,13 @@ print(json.dumps({'pages':len(report.pages),'a4':True,'repeated_header':True}))
  await page.waitForSelector('circle[data-weather-date="2026-11-09"]');
  assert.equal(await page.evaluate(()=>window.__printCalls),printedBeforeNavigation,'navigating during pending weather aborts the old print request');
  assert.equal(await page.locator('.lmp-weather-status').filter({hasText:'Loading historical'}).count(),0,'returning to the same contractor does not leave stale loading state');
+ await page.locator('#business-all-projects').click();
+ await page.waitForSelector('#lmp-report-document');
+ assert.equal(await page.locator('#eos-contractor-filter').inputValue(),'LMP','All projects retains the normal contractor selection');
+ assert.match(await page.locator('#business-context').innerText(),/All projects/);
+ assert.deepEqual(await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('drillops_business_scope'));return [s.project_id,s.campaign_id];}),['','']);
+ assert.match(await page.locator('#lmp-scope-description').innerText(),/without a campaign assignment/);
+ assert.equal(await page.locator('#lmp-kpis article').filter({hasText:'Source pages'}).locator('strong').innerText(),'2','Saved source pages remain available without an artificial campaign');
  fail=true;await page.locator('#lmp-refresh').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent==='Example failure');
  assert.equal(await chartRows('activity-cost').count(),0,'failed load clears stale amounts');
  assert.deepEqual(errors,[]);console.log('PASS: add/discard/save/reload/import rows, add permissions/limits, activity grid/save/import, explicit suggestions, filtered activity reports and CSV, contractor routing, importer, Production Report, source PDFs, register, 52 rates, fleet save/apply/read-only, review/save, CSV, contractor isolation, mobile, failure state');

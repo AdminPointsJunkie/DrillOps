@@ -7,6 +7,14 @@ contains its Earthworks period report. **Associated charges** opens reviewed row
 costs; **Rate library** shows the supplied SOR. There is no separate LMP navigation
 section. Old `eos.html?view=lmp` bookmarks open LMP under Production Report.
 Other Earthworks contractors do not receive LMP data merely by sharing its category.
+LMP and MCC are company contractors with the Earthworks work type, just as DEPCO
+and Mitchells are Drilling contractors. They do not define projects or campaigns.
+The former `Earthworks / LMP Combined 2026` import container has been removed.
+Its mixed-site source reports are retained without a campaign assignment, including
+original PDF bytes, page IDs, OCR, documents, revisions and edit history. Choose LMP
+in the normal EOS contractor selector and **All projects** to see them. Existing
+workspace administrators retain access; campaign-only grants do not gain access to
+unassigned reports. New uploads still require an actual selected campaign.
 The LMP **Rate library** includes fleet mapping. Imported call signs appear as
 unmapped until a workspace administrator selects an equipment rate (and optional
 labour default). Mappings can be applied explicitly to empty fields on unreviewed

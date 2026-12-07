@@ -77,3 +77,5 @@ body[data-workspace-area]:not([data-workspace-landing]) #business-context{displa
 body[data-workspace-area="data"]:not([data-workspace-landing]) #business-context{grid-template-columns:auto}
 #business-context .data-company-control{display:flex;align-items:center;gap:8px;font-size:12px}
 #business-company{padding:4px 8px;max-width:240px;font-size:12px;background:white;border:1px solid #dce6df;border-radius:4px}
+#business-all-projects{padding:8px 10px;border:1px solid #dededc;border-radius:5px;background:#fcfcfa;color:#393939;font:12px system-ui;cursor:pointer;white-space:nowrap}
+#business-context .business-breadcrumb a{font-weight:400;text-decoration:underline;text-underline-offset:3px}

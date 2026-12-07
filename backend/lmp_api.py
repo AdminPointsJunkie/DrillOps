@@ -70,7 +70,7 @@ def create_lmp_router(get_conn,generate_json):
             raise HTTPException(403,'Editor access is required')
 
     def record(row):
-        return {k:(str(v) if k in ['id','import_id','workspace_id','business_project_id','campaign_id'] else v) for k,v in row.items() if k!='source_pdf'}
+        return {k:(str(v) if v is not None and k in ['id','import_id','workspace_id','business_project_id','campaign_id'] else v) for k,v in row.items() if k!='source_pdf'}
 
     @router.get('/catalog')
     def catalog():

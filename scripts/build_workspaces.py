@@ -135,6 +135,8 @@ for area,cfg in APPS.items():
  if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/lmp.css?v=20261207-addrow1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/lmp-staging.js?v=20261207-addrow1"></script>\n<script src="./workspace/lmp-weather.js?v=20261205-visual1"></script>\n<script src="./workspace/lmp-report.js?v=20261205-visual1"></script>\n<script src="./workspace/lmp.js?v=20261207-addrow1"></script>\n<script src="./workspace/start.js')
  s=s.replace('eos-period.js?v=20261201-completion-note','eos-period.js?v=20261205-lmp-print1')
  s=s.replace('navigation.js?v=20261204-imports1','navigation.js?v=20261205-lmp-contractor1').replace('runtime.js?v=20261204-data1','runtime.js?v=20261205-lmp-contractor1')
+ for asset in ('business-platform.js','business-platform.css','navigation.js','lmp.js'):
+  s=re.sub(re.escape(asset)+r'\?v=[^"\s]+',asset+'?v=20261207-contractor-scope1',s)
  s=re.sub(r'<title>.*?</title>',f'<title>{title} · DrillOps</title>',s,count=1)
  if area!='account':s=s.replace('<script src="./invoice-ledger.js?v=20261108"></script>','').replace('<link rel="stylesheet" href="./invoice-ledger.css?v=20261108">','')
  if area in ('project','data'):

@@ -18,6 +18,11 @@
   const result=await response.json();if(!response.ok)throw new Error(result.detail||'Could not save workspace settings');return result;
  }
  function persist(){localStorage.setItem(key,JSON.stringify(selection));}
+ window.businessScopeLabel=()=>[workspace()?.name,context.projects.find(p=>p.id===selection.project_id)?.name||'All projects',context.campaigns.find(c=>c.id===selection.campaign_id)?.name].filter(Boolean).join(' / ');
+ window.showAllBusinessProjects=()=>{
+  if((typeof ocrReviewActive!=='undefined'&&ocrReviewActive)||(typeof reportImportBusy!=='undefined'&&reportImportBusy)){toast('Save your draft edits and finish the current import before changing project','warn');return;}
+  selection.project_id='';selection.campaign_id='';persist();location.reload();
+ };
  function apply(){
   const campaign=companyData?null:context.campaigns.find(c=>c.id===selection.campaign_id);
   activeProjectName=campaign?.legacy_name||'';activeProgram=companyData?'':campaign?.legacy_program||context.projects.find(p=>p.id===selection.project_id)?.name||'';
@@ -34,7 +39,8 @@
    document.getElementById('business-company').onchange=e=>{selection.workspace_id=e.target.value;selection.project_id='';selection.campaign_id='';persist();location.reload();};
    return;
   }
-  bar.innerHTML=`<a href="./workspace.html">Workspace home</a><span>${escape([workspace()?.name,project?.name,campaign?.name].filter(Boolean).join(' / '))}</span><small class="business-role">${context.platform_admin?'Platform Admin':escape(workspace()?.role||'Member')}</small>`;
+  const landing=!!document.body.dataset.workspaceLanding;
+  bar.innerHTML=`<a href="./workspace.html">Workspace home</a><span class="business-breadcrumb"><a href="./workspace.html">${escape(workspace()?.name)}</a>${!landing&&project?` / <a href="./workspace.html?project=${encodeURIComponent(project.id)}">${escape(project.name)}</a>${campaign?' / '+escape(campaign.name):' / All campaigns'}`:!landing?' / All projects':''}</span><small class="business-role">${context.platform_admin?'Platform Admin':escape(workspace()?.role||'Member')}</small>`;
   if(project&&!document.body.dataset.workspaceLanding){
    bar.insertAdjacentHTML('beforeend',`<div class="workspace-campaign-controls"><label>Campaign <select id="business-campaign">${options(campaigns().filter(c=>c.project_id===project.id),selection.campaign_id,'All campaigns')}</select></label></div>`);
    document.getElementById('business-campaign').onchange=e=>{
@@ -56,6 +62,8 @@
     triggerPageLoad(page||'app-home');
    };
    mountCreator(bar.querySelector('.workspace-campaign-controls'),project,()=>location.reload());
+   bar.querySelector('.workspace-campaign-controls').insertAdjacentHTML('beforeend','<button type="button" id="business-all-projects">All projects</button>');
+   document.getElementById('business-all-projects').onclick=window.showAllBusinessProjects;
   }
 
  }
@@ -104,7 +112,7 @@
   document.getElementById('workspace-home-company').onchange=e=>{selection.workspace_id=e.target.value;selection.project_id='';selection.campaign_id='';persist();location.assign('./workspace.html');};
   document.getElementById('workspace-home-settings').onclick=()=>openBusinessWorkspaceSettings();
   page.querySelectorAll('[data-open-campaign]').forEach(b=>b.onclick=()=>{selection.project_id=b.dataset.project;selection.campaign_id=b.dataset.openCampaign;persist();location.assign('./'+currentApp()+'.html');});
-  const appNav=document.querySelector('.suite-app-links');if(appNav)appNav.innerHTML=`<span class="workspace-current-app">${{eos:'EOS',account:'Account',project:'Project',data:'Data'}[currentApp()]||'Workspace'}</span>`;
+  document.querySelectorAll('.suite-app-links a').forEach(link=>link.removeAttribute('aria-current'));
  }
  window.businessImportDestination=()=>{
   const campaign=context?.campaigns.find(c=>c.id===selection?.campaign_id);

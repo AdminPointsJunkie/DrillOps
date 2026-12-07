@@ -7,6 +7,7 @@
   <button class="btn-ghost" id="lmp-csv">Export rows CSV</button><button class="btn-ghost" id="lmp-print">Print / save PDF</button>
  </div>
  <p id="lmp-status" role="status" aria-live="polite"></p>
+ <p id="lmp-scope-description" class="lmp-basis"></p>
  <div id="lmp-kpis" class="lmp-kpis"></div>
  <p class="lmp-basis" id="lmp-basis"></p>
  <details id="lmp-upload-panel"><summary>Import handwritten LMP PDFs</summary><p id="lmp-destination"></p><p>Each page is extracted with OpenAI into a draft grid. Review the rows and choose Import selected rows to add them to reports. Re-uploading the identical PDF resumes it without adding duplicate pages. Different scans of the same report need manual duplicate review.</p><input id="lmp-file" type="file" accept="application/pdf,.pdf" multiple><button class="btn-primary" id="lmp-upload">Upload & extract</button><pre id="lmp-progress" role="status"></pre></details>
