@@ -3419,6 +3419,7 @@ def root():
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
         "business_platform": "workspace-campaign-v3",
         "qaqc_dashboard": "qaqc-source-alignment-20261204",
+        "cad_qaqc": "coal-seam-point-layers-v1.2.1",
         "contractors": [c[0] for c in CONTRACTORS],
     }
 
