@@ -171,7 +171,8 @@ tr.saving td{background:#fff7e6;}
 @media(max-width:650px){.kpis{grid-template-columns:1fr}.report-head{flex-direction:column}.actions{justify-content:flex-start}.weekly-hero{grid-template-columns:1fr}.weekly-hero-total{text-align:left}.weekly-cost-hours-head{flex-direction:column}.weekly-mode .approval-row{grid-template-columns:1fr}.week-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <link rel="stylesheet" href="./drillops-theme.css"/>
-<link rel="stylesheet" href="./report-detail.css?v=20261123-layout3"/>
+<link rel="stylesheet" href="./report-detail.css?v=20261208-timeline1"/>
+<script src="./report-model.js?v=20261208-timeline1"></script>
 </head>
 <body>
 <header class="report-appbar"><a class="report-brand" href="./eos.html">DrillOps <span>EOS</span></a><a href="./eos.html?view=activities">← Activity reports</a></header>
@@ -247,6 +248,10 @@ tr.saving td{background:#fff7e6;}
         </div>
         <details class="approval-history"><summary>Decision history</summary><div class="log-list" id="approval-log"></div></details>
       </div>
+      <section class="daily-overview" id="daily-overview" hidden>
+        <div class="daily-details"><h2>Details</h2><dl id="daily-details-list"></dl></div>
+        <div class="daily-summary"><h2>Summary</h2><dl id="daily-summary-list"></dl><div class="daily-log"><h2>Log</h2><div id="report-event-log" class="log-list"></div></div></div>
+      </section>
       <div class="kpis" id="report-kpis">
         <div class="kpi"><div class="label" id="kpi-depth-label">Depth</div><div class="value" id="kpi-depth">--</div></div>
         <div class="kpi"><div class="label" id="kpi-duration-label">Duration</div><div class="value" id="kpi-duration">--</div></div>
@@ -335,6 +340,7 @@ const minimumShiftKey=['drillops-minimum-shift-topup',contractor,reportDate,hole
 const CAT_COLORS={'Productive Drilling':'#39846b','Tripping Rods':'#6087a4','Circulation':'#8c7b9e','Repairs':'#ba7061','Standby / Delays':'#b78d47','Travel':'#87978e','Safety & Admin':'#5b9b91','Other':'#697b72'};
 let reportRows=[],reportConsumables=[],reportCrew=[],drillingRates=[],hourlyRates=[],reportPlannedHoles=[],plannedHolesState='idle',sheetLock={locked:false,reason:''},approvalRecord={status:'',reason:'',log:[]},minimumShiftPreference={include_topup:true,reason:''};
 let weeklyAuditRows=[],weeklyAuditShowAll=false,weeklyOverviewContext=null;
+let reportSourceText='',reportPresentation=null,groupReportActivities=false;
 const activityBroadcast=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('drillops-activity-updates');
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function attr(s){return esc(s).replace(/"/g,'&quot;');}
@@ -553,10 +559,12 @@ function broadcastActivityUpdate(row){
   try{localStorage.setItem('drillops-activity-updated',JSON.stringify(msg));}catch(e){}
 }
 async function saveReportActivityEdit(cell){
+  if(cell.dataset.originalValue===cell.textContent)return;
   const tr=cell.closest('tr');
   const id=tr.dataset.id;
   const col=cell.dataset.col;
-  const patch=activityRowPatch(col,cell.textContent);
+  if(sheetLock.locked)return;
+  const patch=activityRowPatch(col,cell.textContent.replace(/\*$/,'').trim());
   const shouldReprice=!['line_cost'].includes(col);
   tr.classList.add('saving');
   try{
@@ -1038,18 +1046,20 @@ async function loadReportData(){
   try{
     let rows=await fetchJson(API+'/activities?'+actParams.toString());
     rows=rows.filter(belongsToThisReport);
-    await loadReportContractCodes(rows);
-    drillingRates=await fetchJson(API+'/rates/drilling?contractor='+encodeURIComponent(contractor)).catch(()=>[]);
-    hourlyRates=contractor==='MCC Group'?await fetchJson(API+'/rates/hourly?contractor='+encodeURIComponent(contractor)+'&year=2026').catch(()=>[]):[];
-    const consumables=contractor==='MCC Group'?[]:await fetchJson(API+'/consumables?'+relatedParams.toString()).catch(()=>[]);
-    const crew=await fetchJson(API+'/crew?'+relatedParams.toString()).catch(()=>[]);
+    const sourceRequest=/\.csv$/i.test(source)&&rows.some(r=>r.source_file_type==='coreplan_csv'||/CorePlan/i.test(r.rate_basis||''))
+      ?fetch(API+'/source_files/'+encodeURIComponent(source)+'?contractor='+encodeURIComponent(contractor),{signal:AbortSignal.timeout(25000)}).then(r=>{if(!r.ok)throw new Error('Source unavailable');return r.text();}).catch(()=> ''):Promise.resolve('');
+    const loaded=await Promise.all([
+      fetchJson(API+'/rates/drilling?contractor='+encodeURIComponent(contractor)).catch(()=>[]),
+      contractor==='MCC Group'?fetchJson(API+'/rates/hourly?contractor='+encodeURIComponent(contractor)+'&year=2026').catch(()=>[]):Promise.resolve([]),
+      contractor==='MCC Group'?Promise.resolve([]):fetchJson(API+'/consumables?'+relatedParams.toString()).catch(()=>[]),
+      fetchJson(API+'/crew?'+relatedParams.toString()).catch(()=>[]),sourceRequest,loadReportContractCodes(rows)
+    ]);
+    [drillingRates,hourlyRates,reportConsumables,reportCrew,reportSourceText]=loaded;
     reportRows=rows;
-    reportConsumables=consumables;
-    reportCrew=crew;
     if(contractor==='MCC Group')loadMccPlannedHoles(rows);
     renderReport(reportRows,reportConsumables,reportCrew);
   }catch(e){
-    document.getElementById('activity-body').innerHTML='<tr><td colspan="8" class="empty">Could not load report: '+esc(e.message)+'</td></tr>';
+    document.getElementById('activity-body').innerHTML='<tr><td colspan="11" class="empty">Could not load report: '+esc(e.message)+'</td></tr>';
   }
 }
 async function resolveReassignedDepcoReport(){
@@ -1078,9 +1088,7 @@ async function loadReport(){
   document.getElementById('title').textContent=title;
   document.title=title+' | DrillOps';
   if(await resolveReassignedDepcoReport())return;
-  await initApprovalControls();
-  await initLockControls();
-  await initMinimumShiftControls();
+  await Promise.all([initApprovalControls(),initLockControls(),initMinimumShiftControls()]);
   await loadReportData();
   await initReportNavigation();
 }
@@ -1148,6 +1156,7 @@ async function initLockControls(){
 }
 function renderSheetLock(record){
   sheetLock=record||{locked:false,reason:''};
+  if(reportPresentation)renderReport(reportRows,reportConsumables,reportCrew);
   document.querySelectorAll('.report-code-select').forEach(control=>{
     const row=reportRows.find(r=>String(r.id)===control.closest('tr').dataset.id);
     control.disabled=!!sheetLock.locked||savingReportCodes.size>0||!row||!(reportContractCodes.get(contractCodeKey(row))||[]).length;
@@ -1276,6 +1285,7 @@ function renderApprovalStatus(record){
 }
 function renderApprovalLog(record){
   const log=document.getElementById('approval-log');
+  if(reportPresentation)renderDailyLog();
   const items=record.log||[];
   if(!items.length){log.innerHTML='<div class="empty" style="padding:8px 0;">No approval decisions recorded.</div>';return;}
   log.innerHTML=items.map(function(item){
@@ -1609,8 +1619,11 @@ function renderMccSiteServicesReport(rows,consumables,crew){
   if(weekly)renderFocusedMccWeeklyAudit();
 }
 function renderReport(rows,consumables,crew){
-  rows=(rows||[]).slice().sort((a,b)=>(parseClockMinutes(a.time_from)||0)-(parseClockMinutes(b.time_from)||0));
+  rows=(rows||[]).slice();
   if(rows.some(isMccWeeklyRow))return renderMccSiteServicesReport(rows,consumables,crew);
+  reportPresentation=DrillReportModel.present(rows,reportSourceText);
+  rows=reportPresentation.rows;
+  document.body.classList.add('daily-mode');
   document.getElementById('mcc-hole-cost-section').style.display='none';
   document.getElementById('support-detail-grid').classList.remove('personnel-only');
   document.getElementById('personnel-title').textContent='Personnel';
@@ -1653,27 +1666,39 @@ function renderReport(rows,consumables,crew){
   document.getElementById('kpi-costm').textContent=metres>0?cur(cost/metres):'--';
   document.getElementById('kpi-activities').textContent=rows.length;
   document.getElementById('notes').innerHTML=notes.length?notes.map(n=>'<p>'+esc(n)+'</p>').join(''):'No notes recorded.';
-  const drilled=metresDrilledSummary(rows);
-  document.getElementById('metres-drilled-body').innerHTML=drilled.map(d=>'<tr><td>'+esc(d.item)+'</td><td>'+cur(d.rate)+'</td><td>'+d.metres.toFixed(2)+'</td><td>10%</td><td>'+cur(d.cost)+'</td></tr>').join('')||'<tr><td colspan="5" class="empty">No drilled metres recorded.</td></tr>';
+  renderDailyOverview(rows,relatedCrew,{cost,metres,hours,consumableCost});
+  renderDrillingIntervals(activityRows);
   renderTimeline(activityRows,hours);
   const activityBody=document.getElementById('activity-body');
-  activityBody.innerHTML=activityRows.map(r=>{
-    const depth=(r.metres_from||r.metres_to)?fmt(r.metres_from)+' - '+fmt(r.metres_to):fmt(r.total_metres);
-    const chargeHr=rowChargePerHour(r);
-    const chargeM=rowChargePerMetre(r);
+  activityBody.closest('table').querySelector('thead').innerHTML='<tr><th>Hole</th><th>Activity</th><th>From</th><th>To</th><th>Depth (m)</th><th>Duration</th><th>Notes</th><th>Charge/Hr</th><th>Charge/m</th><th>Total</th></tr>';
+  document.getElementById('activities-title').innerHTML='<span>Activities</span><label class="report-group-toggle"><input type="checkbox" '+(groupReportActivities?'checked':'')+' onchange="groupReportActivities=this.checked;renderReport(reportRows,reportConsumables,reportCrew)">Group by category</label>';
+  let displayed=activityRows;
+  if(groupReportActivities)displayed=activityRows.slice().sort((a,b)=>DrillReportModel.label(a).localeCompare(DrillReportModel.label(b))||(a._timelineStart??Infinity)-(b._timelineStart??Infinity));
+  activityBody.innerHTML=displayed.map(r=>{
+    const depth=(r.metres_from!=null&&r.metres_to!=null)?fmt(r.metres_from)+' – '+fmt(r.metres_to):fmt(r.total_metres);
+    const chargeHr=rowChargePerHour(r),chargeM=rowChargePerMetre(r),editable=sheetLock.locked?'false':'true';
+    const timeTitle=r._timeCalculated?'Calculated from the CorePlan display sequence and durations; not a recorded clock time.':'Recorded time';
+    const activityCell=r.contractor==='DEPCO Drilling'?reportCodeCell(r):'<td class="activity-label" title="'+attr(r.code||'')+'">'+esc(DrillReportModel.label(r))+'</td>';
     return '<tr data-id="'+attr(r.id)+'">'
-      +'<td contenteditable="true" data-col="time">'+esc((r.time_from||'')+' - '+(r.time_to||''))+'</td>'
-      +reportCodeCell(r)
-      +'<td contenteditable="true" data-col="total_time">'+esc(r.total_time||'')+'</td>'
-      +'<td contenteditable="true" data-col="depth">'+esc(depth)+'</td>'
-      +'<td contenteditable="true" data-col="notes">'+esc(r.notes||'')+'</td>'
-      +'<td>'+((chargeHr!=null)?cur(chargeHr):'--')+'</td>'
-      +'<td>'+((chargeM!=null)?cur(chargeM):'--')+'</td>'
-      +'<td contenteditable="true" data-col="line_cost">'+cur(r.line_cost)+'</td>'
-      +'</tr>';
-  }).join('')||'<tr><td colspan="8" class="empty">No activities found</td></tr>';
+      +'<td class="hole-label">'+esc(rowHoleLabel(r))+'</td>'+activityCell
+      +'<td class="clock-cell" title="'+attr(timeTitle)+'" contenteditable="'+editable+'" data-col="time_from">'+esc(r.time_from||'—')+(r._timeCalculated?'<sup>*</sup>':'')+'</td>'
+      +'<td class="clock-cell" title="'+attr(timeTitle)+'" contenteditable="'+editable+'" data-col="time_to">'+esc(r.time_to||'—')+(r._timeCalculated?'<sup>*</sup>':'')+'</td>'
+      +'<td contenteditable="'+editable+'" data-col="depth">'+esc(depth)+'</td>'
+      +'<td class="clock-cell" contenteditable="'+editable+'" data-col="total_time">'+esc(DrillReportModel.duration(r.total_time))+'</td>'
+      +'<td class="activity-note" contenteditable="'+editable+'" data-col="notes">'+esc(r.notes||'')+'</td>'
+      +'<td class="money">'+((chargeHr!=null)?cur(chargeHr):'—')+'</td>'
+      +'<td class="money">'+((chargeM!=null)?cur(chargeM):'—')+'</td>'
+      +'<td class="money" contenteditable="'+editable+'" data-col="line_cost">'+cur(r.line_cost)+'</td></tr>';
+  }).join('')||'<tr><td colspan="10" class="empty">No activities found</td></tr>';
+  const drilling=activityRows.filter(isDrilledMetresRow),other=activityRows.filter(r=>!isDrilledMetresRow(r));
+  const subtotal=(label,list)=>'<tr><td colspan="4">'+esc(label)+'</td><td>'+list.reduce((n,r)=>n+num(r.total_metres),0).toFixed(2)+'</td><td>'+DrillReportModel.duration(list.reduce((n,r)=>n+parseDurationHours(r.total_time),0))+'</td><td colspan="3"></td><td class="money">'+cur(list.reduce((n,r)=>n+num(r.line_cost),0))+'</td></tr>';
+  let foot=activityBody.closest('table').querySelector('tfoot');if(!foot)foot=activityBody.closest('table').createTFoot();
+  foot.innerHTML=subtotal('Sub-total',activityRows)+subtotal('Drilling time',drilling)+subtotal('Non-drilling activities',other);
+  const allocationTitle=document.getElementById('allocation-title'),allocationTable=document.getElementById('metres-drilled-body').closest('.table-wrap');
+  activityBody.closest('.table-wrap').after(allocationTitle,allocationTable);
   activityBody.querySelectorAll('.report-code-select').forEach(control=>control.addEventListener('change',()=>saveReportCode(control)));
   activityBody.querySelectorAll('[contenteditable]').forEach(cell=>{
+    cell.dataset.originalValue=cell.textContent;
     cell.addEventListener('blur',()=>saveReportActivityEdit(cell));
     cell.addEventListener('keydown',e=>{
       if(e.key==='Enter'){e.preventDefault();cell.blur();}
@@ -1704,32 +1729,57 @@ function renderReport(rows,consumables,crew){
   pdf.textContent='Source PDF';
   pdf.onclick=openSourcePdf;
 }
+function renderDailyLog(){
+  const target=document.getElementById('report-event-log');if(!target)return;
+  const events=DrillReportModel.logEvents(reportRows,approvalRecord,sheetLock);
+  target.innerHTML=events.map(item=>{
+    const icons={approved:'✓',query:'?',rejected:'×',locked:'▣',unlocked:'□',imported:'↓'};
+    const when=new Date(item.at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    return '<div class="log-item"><span class="log-icon '+attr(item.status)+'">'+(icons[item.status]||'•')+'</span><div><strong>'+esc(item.by||'Client')+'</strong> <span>'+esc(item.action)+'</span></div><time class="log-time">'+esc(when)+'</time>'+(item.reason?'<div class="log-note">'+esc(item.reason)+'</div>':'')+'</div>';
+  }).join('')||'<div class="empty">No report events recorded.</div>';
+}
+function renderDailyOverview(rows,crew,totals){
+  const panel=document.getElementById('daily-overview');panel.hidden=false;
+  const first=rows[0]||{},details=reportPresentation.details||{},people=reportPresentation.people||[];
+  const supervisor=people.find(p=>String(p.is_supervisor).toLowerCase()==='true');
+  const driller=supervisor?.person_name||crew.find(p=>/drill|supervisor/i.test(p.role||''))?.name||'';
+  const fields=[['Contract',details.contract||first.contract],['Project',first.project],['Date',displayReportDate(reportDate)+(first.shift?' · '+first.shift:'')],['Rig',details.rig||first.drill_rig],['Rig engine hours (start)',details.rig_engine_hours_start],['Rig engine hours (end)',details.rig_engine_hours_end],['Driller',driller],['Notes',details.notes||[...new Set(rows.map(r=>r.notes).filter(Boolean))].join(' · ')]];
+  document.getElementById('daily-details-list').innerHTML=fields.filter(([,v])=>v!==undefined&&v!==null&&String(v)!=='').map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
+  const drillingHours=rows.filter(isDrilledMetresRow).reduce((n,r)=>n+parseDurationHours(r.total_time),0);
+  const summary=[['Total cost',cur(totals.cost)],['Total metres',totals.metres.toFixed(2)+' m'],['Penetration rate',drillingHours?(totals.metres/drillingHours).toFixed(2)+' m/hr':'—'],['Shift duration',DrillReportModel.duration(totals.hours)],['Consumables',cur(totals.consumableCost)]];
+  document.getElementById('daily-summary-list').innerHTML=summary.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
+  renderDailyLog();
+}
+function renderDrillingIntervals(rows){
+  const drilled=rows.filter(isDrilledMetresRow),body=document.getElementById('metres-drilled-body');
+  document.getElementById('allocation-title').textContent='Drilling';
+  body.closest('table').querySelector('thead').innerHTML='<tr><th>Hole</th><th>Type</th><th>From (m)</th><th>To (m)</th><th>Total (m)</th><th>Duration</th><th>Charge/m</th><th>Total</th></tr>';
+  body.innerHTML=drilled.map(r=>'<tr><td>'+esc(rowHoleLabel(r))+'</td><td>'+esc(r.bit_type||DrillReportModel.label(r))+'</td><td>'+fmt(r.metres_from)+'</td><td>'+fmt(r.metres_to)+'</td><td>'+fmt(r.total_metres)+'</td><td>'+DrillReportModel.duration(r.total_time)+'</td><td class="money">'+(rowChargePerMetre(r)==null?'—':cur(rowChargePerMetre(r)))+'</td><td class="money">'+cur(r.line_cost)+'</td></tr>').join('')||'<tr><td colspan="8" class="empty">No drilled metres recorded.</td></tr>';
+  let foot=body.closest('table').querySelector('tfoot');if(!foot)foot=body.closest('table').createTFoot();
+  foot.innerHTML=drilled.length?'<tr><td colspan="4">Sub-total</td><td>'+drilled.reduce((n,r)=>n+num(r.total_metres),0).toFixed(2)+'</td><td>'+DrillReportModel.duration(drilled.reduce((n,r)=>n+parseDurationHours(r.total_time),0))+'</td><td></td><td class="money">'+cur(drilled.reduce((n,r)=>n+num(r.line_cost),0))+'</td></tr>':'';
+}
 function renderTimeline(rows,totalHours){
   const target=document.getElementById('timeline');
-  const sorted=rows.slice().sort((a,b)=>(parseClockMinutes(a.time_from)||0)-(parseClockMinutes(b.time_from)||0));
-  const starts=sorted.map(r=>parseClockMinutes(r.time_from)).filter(v=>v!=null);
-  const ends=sorted.map(r=>{const explicit=parseClockMinutes(r.time_to);if(explicit!=null)return explicit;const start=parseClockMinutes(r.time_from);return start==null?null:start+Math.round(parseDurationHours(r.total_time)*60);}).filter(v=>v!=null);
-  target.style.display=starts.length&&ends.length?'':'none';
-  document.getElementById('timeline-title').style.display=starts.length&&ends.length?'':'none';
-  if(!starts.length||!ends.length){target.innerHTML='';return;}
-  let min=Math.min(...starts),max=Math.max(...ends);
-  if(max<=min)max=min+Math.max(60,Math.round(totalHours*60));
-  const span=Math.max(60,max-min);
-  const ticks=[];for(let t=Math.ceil(min/60)*60;t<=max;t+=60)ticks.push(t);
-  const scale='<div class="timeline-scale">'+ticks.map(t=>'<span class="timeline-tick" style="left:'+(((t-min)/span)*100).toFixed(2)+'%">'+clockLabel(t)+'</span>').join('')+'</div>';
-  const laneMap=new Map();
-  sorted.forEach(r=>{const lane=rowHoleLabel(r);if(!laneMap.has(lane))laneMap.set(lane,[]);laneMap.get(lane).push(r);});
-  const lanes=[...laneMap.entries()].map(([lane,laneRows])=>{
-    const blocks=laneRows.map(r=>{const start=parseClockMinutes(r.time_from);if(start==null)return '';const end=parseClockMinutes(r.time_to);const duration=parseDurationHours(r.total_time)*60;const finish=end!=null?end:start+Math.max(10,duration||30);const left=Math.max(0,((start-min)/span)*100);const width=Math.max(2,((finish-start)/span)*100);const cat=activityCategory(r);const color=CAT_COLORS[cat]||'#555e6b';const label=r.code||'No code';const displayLabel=(r.notes||cat).replace(/\s+/g,' ').trim();return '<div class="timeline-block" title="'+esc(lane+' | '+label+': '+(r.notes||''))+'" style="left:'+left.toFixed(2)+'%;width:'+width.toFixed(2)+'%;background:'+color+';">'+esc(displayLabel)+'</div>';}).join('');
-    return '<div class="timeline-lane"><div class="timeline-lane-label" title="'+attr(lane)+'">'+esc(lane)+'</div><div class="timeline-track">'+blocks+'</div></div>';
-  }).join('');
+  const timed=rows.filter(r=>r._timelineStart!=null&&r._timelineEnd>r._timelineStart);
+  target.style.display='';document.getElementById('timeline-title').style.display='';
+  const chargeable=rows.filter(r=>num(r.line_cost)>0).reduce((n,r)=>n+parseDurationHours(r.total_time),0);
+  const unpriced=rows.filter(r=>r.line_cost==null||r.line_cost==='').reduce((n,r)=>n+parseDurationHours(r.total_time),0);
+  document.getElementById('timeline-title').innerHTML='<span>Timeline</span><span class="timeline-hours"><span>Chargeable hrs <b>'+DrillReportModel.duration(chargeable)+'</b></span><span>Non-chargeable hrs <b>'+DrillReportModel.duration(Math.max(0,totalHours-chargeable-unpriced))+'</b></span>'+(unpriced?'<span>Unpriced hrs <b>'+DrillReportModel.duration(unpriced)+'</b></span>':'')+'<span>Total hrs <b>'+DrillReportModel.duration(totalHours)+'</b></span></span>';
+  if(!timed.length){target.innerHTML='<p class="empty">No recorded activity times are available for this report.</p>';return;}
+  const min=Math.min(...timed.map(r=>r._timelineStart)),max=Math.max(...timed.map(r=>r._timelineEnd)),span=Math.max(30,max-min);
+  const tickStep=span>900?60:30,ticks=[];for(let t=Math.ceil(min/tickStep)*tickStep;t<=max;t+=tickStep)ticks.push(t);
+  const scale='<div class="timeline-scale">'+ticks.map(t=>'<span class="timeline-tick" style="left:'+(((t-min)/span)*100).toFixed(3)+'%">'+clockLabel(t)+'</span>').join('')+'</div>';
+  const laneMap=new Map();timed.forEach(r=>{const lane=rowHoleLabel(r);if(!laneMap.has(lane))laneMap.set(lane,[]);laneMap.get(lane).push(r);});
+  const palette={'Productive Drilling':'#29478e','Tripping Rods':'#668caf','Circulation':'#7d8fb8','Repairs':'#b86b5e','Standby / Delays':'#eb8834','Travel':'#f3c28f','Safety & Admin':'#e99140','Other':'#758593'};
+  const lanes=[...laneMap].map(([lane,list])=>'<div class="timeline-lane"><div class="timeline-lane-label">'+esc(lane)+'</div><div class="timeline-track">'+list.map(r=>{
+    const category=activityCategory(r),dark=category==='Productive Drilling';
+    const title=DrillReportModel.label(r)+' · '+r.time_from+'–'+r.time_to+' · '+DrillReportModel.duration(r.total_time)+(r._timeCalculated?' (calculated)':'')+'\n'+(r.notes||'');
+    return '<div class="timeline-block" tabindex="0" aria-label="'+attr(title)+'" title="'+attr(title)+'" style="left:'+((r._timelineStart-min)/span*100).toFixed(3)+'%;width:'+((r._timelineEnd-r._timelineStart)/span*100).toFixed(3)+'%;background:'+palette[category]+';color:'+(dark?'#fff':'#243147')+'">'+esc(DrillReportModel.label(r))+'</div>';
+  }).join('')+'</div></div>').join('');
   const hasMinimumShiftOption=['Allianz Drilling','Mitchells Drilling'].includes(contractor);
-  const toggle=hasMinimumShiftOption
-    ? '<label class="minimum-shift-toggle" title="Untick this when the daily minimum shift top-up is not appropriate for this report."><input id="minimum-shift-toggle" type="checkbox" '+(minimumShiftPreference.include_topup!==false?'checked':'')+' onchange="toggleMinimumShiftTopup(this)">Include daily minimum top-up <small>review option</small></label>'
-    : '<span></span>';
-  target.innerHTML='<div class="timeline-tools">'+toggle+'<div><button type="button" onclick="scrollTimelineBy(-520)">←</button><button type="button" onclick="scrollTimelineBy(520)">→</button></div></div>'
-    +'<div class="timeline-scroll" id="timeline-scroll"><div class="timeline-inner">'
-    +scale+'<div class="timeline-lanes">'+lanes+'</div></div></div>';
+  const toggle=hasMinimumShiftOption?'<label class="minimum-shift-toggle"><input id="minimum-shift-toggle" type="checkbox" '+(minimumShiftPreference.include_topup!==false?'checked':'')+' onchange="toggleMinimumShiftTopup(this)">Include daily minimum top-up</label>':'';
+  target.innerHTML='<div class="timeline-scroll" id="timeline-scroll"><div class="timeline-inner">'+scale+'<div class="timeline-lanes">'+lanes+'</div></div></div>'
+    +'<div class="timeline-tools">'+toggle+(reportPresentation.calculated?'<small>* From/To calculated from the CorePlan display sequence and durations.</small>':'')+'</div>';
 }
 function scrollTimelineBy(amount){
   const el=document.getElementById('timeline-scroll');
