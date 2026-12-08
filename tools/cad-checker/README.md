@@ -1,6 +1,6 @@
 # DrillOps CAD QAQC
 
-Portable Windows checker v1.2.1 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**, plus **Ironbark coal seam intersections on borehole tails**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
+Portable Windows checker v1.3.0 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**, plus **Ironbark coal seam intersections on borehole tails** and **reviewed collar corrections**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
 
 ## Run and sync
 
@@ -10,6 +10,18 @@ Portable Windows checker v1.2.1 for **Ironbark and Carborough Downs collar coord
 4. DrillOps opens in your browser. Sign in and select the intended company there. The Data Import page receives the completed audit through a temporary local connection. Credentials remain in your browser. Keep the checker open until the sync outcome appears.
 
 Your browser may ask to allow the DrillOps site to connect to the local checker. This is browser local-network access, not a ChatGPT extension or file-upload dependency. If syncing is unavailable, the complete evidence remains in the output folder for manual import in DrillOps.
+
+## Fix collars
+
+1. Complete an audit or select a completed run in **Audit**, using the matching site. Open **Fix collars** and **Load collars**. **Needs review only** starts selected; clear it to see all collars, or use **Find hole**.
+2. Select one hole. Compare its Survey, Master and CAD POINT XYZ values. Choose the complete XYZ source you trust and tick the other files to update. Nothing is selected automatically; the tool copies the recorded coordinate set without transforming its datum.
+3. Click **Preview changes**. Review each exact file, worksheet/cell or CAD POINT handle and every before/after value. Missing, duplicate, stale, locked or unsupported targets are blocked.
+4. Tick **I have reviewed the listed file changes**, then **Apply reviewed changes**. The native worker verifies staged changes, locks the originals, creates verified backups and records the outcome. Changing the selected run, hole, source or target invalidates the preview.
+5. A successful file update retains a readable receipt and starts a fresh QAQC run. Normal DrillOps sync imports that refreshed audit. If the audit cannot run, the app reports that the files were updated and keeps the receipt; it does not claim that an audit succeeded or that the 1Point database was overwritten.
+
+**Open last receipt** opens the most recent local correction result. Correction commands run through a local CLI, never an HTTP write route. The staged legacy-XLS worker changes only local transaction copies using installed Excel with macros, links, events and recalculation disabled. It rejects formulas in target cells and verifies the other worksheet values, formulas, names and cell formatting after saving in the original XLS format. Unsupported macro/chart/drawing-object workbooks are blocked. Formula results may need recalculation when the workbook is next opened; the receipt records this.
+
+Ironbark Master, Survey and CAD updates are supported. For Carborough Downs, the master XLS and CAD drawing are read-only correction targets in this release: the master contains VBA, and the CAD save changes unrelated reference metadata. Their recorded coordinates remain available as sources for eligible Survey updates. Make Carborough master or CAD corrections in Excel or AutoCAD, then run QAQC again. The staged worker has passed nonmacro XLS preservation tests; it does not claim to preserve the current macro-enabled master.
 
 ## Files and results
 
@@ -39,7 +51,7 @@ The findings and workbook distinguish **exceptions**, **review** and **passed**.
 
 The compact checklist lists eighteen categories, including seam roof RL, seam roof depth, thickness and tail-intersection X/Y/Z. A tick means the check was performed in the selected completed run; findings show its results. Boxes stay empty before completion. A dash identifies no applicable records or an explicitly unconfigured tail source; the checklist heading and tooltips distinguish these cases. Expand or collapse the list beside the results without changing any audit data.
 
-Only saved source-file content is checked. AutoCAD may resolve absolute Xrefs from their original network locations; the checker does not modify those references or source drawings. Numeric comparisons parse the separate local base-map and gas DXFs and do not use Xref INSERT geometry. Relative references benefit from preserved original filenames in one local source-copies folder.
+Only saved source-file content is checked. The **Audit** workflow does not change source files. **Fix collars** changes only the files explicitly selected and reviewed by the user. AutoCAD may resolve absolute Xrefs from their original network locations; collar corrections do not modify those references. Numeric comparisons parse the separate local base-map and gas DXFs and do not use Xref INSERT geometry. Relative references benefit from preserved original filenames in one local source-copies folder.
 
 ## Portable runtime and privacy
 

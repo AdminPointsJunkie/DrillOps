@@ -19,7 +19,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("Ironbark and Carborough Downs collar and gas CAD checks")]
 [assembly: System.Reflection.AssemblyCompany("DrillOps")]
 [assembly: System.Reflection.AssemblyProduct("DrillOps CAD QAQC")]
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 
 internal static class Program
 {
@@ -29,7 +29,10 @@ internal static class Program
         if (args.Length > 0)
         {
             if (args.Length == 3 && args[0] == "--convert-xls") return ExcelConverter.Convert(args[1], args[2]);
-            Console.Error.WriteLine("Usage: DrillOps CAD QAQC.exe [--convert-xls INPUT.xls OUTPUT.xlsx]");
+            if (args.Length == 2 && args[0] == "--patch-xls") return CollarXlsPatch.Run(args[1]);
+            if (args.Length == 2 && args[0] == "--check-correction-locks") return CollarCorrectionFiles.CheckLocks(args[1]);
+            if (args.Length == 2 && args[0] == "--commit-collar-files") return CollarCorrectionFiles.Commit(args[1]);
+            Console.Error.WriteLine("Usage: DrillOps CAD QAQC.exe [--convert-xls INPUT.xls OUTPUT.xlsx | --patch-xls REQUEST.json | --check-correction-locks REQUEST.json | --commit-collar-files REQUEST.json]");
             return 2;
         }
         Application.EnableVisualStyles();
@@ -64,6 +67,8 @@ internal sealed class CheckerForm : Form
     private readonly MetricCard collar = new MetricCard("Collar checks"), gas = new MetricCard("Gas checks"), tails = new MetricCard("Coal seam / tails");
     private readonly ChecklistState checklistState = new ChecklistState();
     private readonly CoveragePanel coverage = new CoveragePanel();
+    private readonly TabControl tabs = new TabControl();
+    private CollarCorrectionsPanel corrections;
     private readonly System.Windows.Forms.Timer pollTimer = new System.Windows.Forms.Timer();
     private readonly List<Control> pathControls = new List<Control>();
     private Process bridge;
@@ -94,6 +99,7 @@ internal sealed class CheckerForm : Form
         reportButton.Click += delegate { OpenReport(); };
         browserButton.Click += delegate { OpenDrillOps(client != null); };
         history.SelectedIndexChanged += delegate { ShowSelectedHistory(); };
+        sourceBox.TextChanged += delegate { if (!loadingSettings) corrections.ClearAudit("Source folder changed. Run QAQC before fixing collars."); };
         FormClosing += ClosingForm;
         Shown += async delegate { await ConnectAsync(); };
     }
@@ -114,6 +120,13 @@ internal sealed class CheckerForm : Form
 
     private void BuildLayout()
     {
+        tabs.Dock = DockStyle.Fill;
+        var auditTab = new TabPage("Audit") { BackColor = Paper };
+        var correctionTab = new TabPage("Fix collars") { BackColor = Paper };
+        corrections = new CollarCorrectionsPanel(RunCorrectionCommandAsync, RerunAfterCorrectionAsync, settingsRoot);
+        corrections.Dock = DockStyle.Fill; correctionTab.Controls.Add(corrections);
+        tabs.TabPages.Add(auditTab); tabs.TabPages.Add(correctionTab); Controls.Add(tabs);
+        corrections.BusyChanged += delegate { bool enabled = !corrections.Busy && !busy && currentState != "running"; runButton.Enabled = enabled; history.Enabled = enabled; syncCheck.Enabled = enabled; foreach (Control control in pathControls) control.Enabled = enabled; };
         var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, Padding = new Padding(22, 16, 22, 10) };
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (float height in new float[] { 72, 164, 47, 57, 130 }) outer.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
@@ -121,7 +134,7 @@ internal sealed class CheckerForm : Form
         outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
-        Controls.Add(outer);
+        auditTab.Controls.Add(outer);
 
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0) };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
@@ -197,7 +210,7 @@ internal sealed class CheckerForm : Form
         };
         history.Margin = new Padding(14, 0, 0, 0); body.Controls.Add(history, 1, 1); outer.Controls.Add(body, 0, 6);
         syncLabel.Text = "Sync uses your signed-in DrillOps browser."; syncLabel.ForeColor = Muted; syncLabel.Dock = DockStyle.Fill; syncLabel.Padding = new Padding(0, 8, 0, 0); syncLabel.AutoEllipsis = true; outer.Controls.Add(syncLabel, 0, 7);
-        var footer = LabelFor("Source files remain unchanged", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 8);
+        var footer = LabelFor("Audit leaves source files unchanged", 8F, false); footer.ForeColor = Muted; outer.Controls.Add(footer, 0, 8);
     }
 
     private void AddPathRow(TableLayoutPanel panel, int row, string label, TextBox field, bool file)
@@ -247,7 +260,8 @@ internal sealed class CheckerForm : Form
 
     private async Task ChangeSiteAsync()
     {
-        if (loadingSettings || busy || currentState == "running") return;
+        if (loadingSettings || busy || corrections.Busy || currentState == "running") return;
+        corrections.ClearAudit("Choose a completed audit for this site.");
         sourceRoots[currentProfile] = sourceBox.Text.Trim();
         outputRoots[currentProfile] = outputBox.Text.Trim();
         currentProfile = siteBox.SelectedIndex == 1 ? "carborough" : "ironbark";
@@ -299,9 +313,11 @@ internal sealed class CheckerForm : Form
         finally { busy = false; if (!closing) { runButton.Enabled = currentState != "running"; foreach (Control control in pathControls) control.Enabled = currentState != "running"; } }
     }
 
-    private async Task RunAsync()
+    private async Task<bool> RunAsync()
     {
-        if (busy || currentState == "running" || closing) return;
+        if (busy || corrections.Busy || currentState == "running" || closing) return false;
+        corrections.ClearAudit("QAQC is running. Collar changes require its completed audit.");
+        bool started = false;
         checklistState.BeginRun(currentProfile); coverage.SetState(checklistState);
         history.ClearSelected();
         busy = true; runButton.Enabled = false;
@@ -326,6 +342,8 @@ internal sealed class CheckerForm : Form
                 if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
             }
             currentState = "running"; lastRenderedRun = ""; currentReport = ""; reportButton.Enabled = false;
+            started = true;
+            corrections.AuditStatus("running", "Fresh QAQC has started.");
             checklistState.ApplyStatus("running", false, currentProfile, 0, 0); coverage.SetState(checklistState);
             collar.SetCounts(new Dictionary<string, object>()); gas.SetCounts(new Dictionary<string, object>()); ResetTailMetric();
             findings.Rows.Clear(); countLabel.Text = "Findings · checking…"; history.Enabled = false;
@@ -338,6 +356,47 @@ internal sealed class CheckerForm : Form
         {
             busy = false;
             if (!closing) { runButton.Enabled = currentState != "running"; foreach (Control control in pathControls) control.Enabled = currentState != "running"; }
+        }
+        return started;
+    }
+
+    private async Task<bool> RerunAfterCorrectionAsync()
+    {
+        // The correction receipt has already been retained before this callback.
+        // A failed rerun does not undo or conceal verified source-file writes.
+        return await RunAsync();
+    }
+
+    private async Task<Dictionary<string, object>> RunCorrectionCommandAsync(Dictionary<string, object> request)
+    {
+        if (closing || currentState == "running") throw new IOException("Wait for the current audit to finish.");
+        if (TextOf(request,"profile") != currentProfile) throw new IOException("Select this audit's site before reviewing collar changes.");
+        string folder = Path.Combine(settingsRoot,"correction-requests",Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string configPath = Path.Combine(folder,"settings.json"), requestPath = Path.Combine(folder,"request.json");
+        File.WriteAllText(configPath,ConfigJson(),new UTF8Encoding(false));
+        File.WriteAllText(requestPath,json.Serialize(request),new UTF8Encoding(false));
+        await Task.Run((Action)EnsureRuntime);
+        string script = Path.Combine(appRoot,"correction-cli.mjs");
+        if (!File.Exists(script)) throw new IOException("The collar-correction files are missing. Extract the full portable package.");
+        var info = new ProcessStartInfo(Path.Combine(appRoot,"runtime","node.exe"),Quote(script)+" --config "+Quote(configPath)+" --request "+Quote(requestPath))
+        { WorkingDirectory=appRoot,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true };
+        using (var process = new Process { StartInfo=info })
+        {
+            if (!process.Start()) throw new IOException("The collar-correction worker could not start.");
+            using (var owned = new OwnedProcessJob(process))
+            {
+                Task<string> stdout=process.StandardOutput.ReadToEndAsync(), stderr=process.StandardError.ReadToEndAsync();
+                Task exit=Task.Run((Action)process.WaitForExit);
+                if (await Task.WhenAny(exit,Task.Delay(TimeSpan.FromMinutes(15)))!=exit)
+                    throw new IOException("The collar-correction worker timed out. Review the correction history before retrying any file changes.");
+                string text=await stdout, error=await stderr;
+                var result=Parse(text);
+                if (process.ExitCode!=0 && result.Count==0)
+                    throw new IOException(error.Trim()!="" ? error.Trim() : "The correction worker stopped without a verified result. Review correction history before retrying.");
+                if (result.Count==0) throw new IOException("The correction worker returned no result. Review the correction history before retrying.");
+                return result;
+            }
         }
     }
 
@@ -418,9 +477,9 @@ internal sealed class CheckerForm : Form
                 if (!Object.ReferenceEquals(client, requestClient)) return;
                 if ((int)response.StatusCode == 410)
                 {
-                    StopBridge(); currentState = "failed"; statusLabel.Text = "This local session expired. Run again to reconnect."; syncLabel.Text = "Sync is not confirmed.";
+                    StopBridge(); currentState = "failed"; statusLabel.Text = "This local session expired. Run again to reconnect."; syncLabel.Text = "Sync is not confirmed."; corrections.AuditStatus("failed",statusLabel.Text);
                     checklistState.Disconnected(); coverage.SetState(checklistState);
-                    runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; return;
+                    runButton.Enabled = !busy && !corrections.Busy; foreach (Control control in pathControls) control.Enabled = !busy && !corrections.Busy; return;
                 }
                 if (!response.IsSuccessStatusCode) throw new IOException(await ResponseError(response));
                 var status = Parse(await response.Content.ReadAsStringAsync());
@@ -429,7 +488,7 @@ internal sealed class CheckerForm : Form
         }
         catch (Exception error)
         {
-            if (!closing && Object.ReferenceEquals(client, requestClient)) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; checklistState.Disconnected(); coverage.SetState(checklistState); runButton.Enabled = !busy; foreach (Control control in pathControls) control.Enabled = !busy; }
+            if (!closing && Object.ReferenceEquals(client, requestClient)) { pollTimer.Stop(); currentState = "failed"; statusLabel.Text = "Connection ended. Run again to reconnect. " + error.Message; syncLabel.Text = "Sync is not confirmed."; checklistState.Disconnected(); coverage.SetState(checklistState); corrections.AuditStatus("failed",statusLabel.Text); runButton.Enabled = !busy && !corrections.Busy; foreach (Control control in pathControls) control.Enabled = !busy && !corrections.Busy; }
         }
         finally { polling = false; }
     }
@@ -440,9 +499,10 @@ internal sealed class CheckerForm : Form
         string message = TextOf(status, "message"); statusLabel.Text = message == "" ? "Ready to check the latest drawings and registers." : message;
         int percent = Math.Max(0, Math.Min(100, NumberOf(status, "progress"))); progress.Value = percent;
         bool running = currentState == "running";
-        history.Enabled = !running;
-        runButton.Enabled = !running && !busy; foreach (Control control in pathControls) control.Enabled = !running && !busy;
-        syncCheck.Enabled = !running;
+        history.Enabled = !running && !corrections.Busy;
+        runButton.Enabled = !running && !busy && !corrections.Busy; foreach (Control control in pathControls) control.Enabled = !running && !busy && !corrections.Busy;
+        syncCheck.Enabled = !running && !corrections.Busy;
+        corrections.AuditStatus(currentState,message);
         var summary = ObjectOf(status, "summary");
         string runId = TextOf(status, "run_id");
         bool verifiedCompleted = ChecklistState.IsVerifiedCompletion(status);
@@ -474,6 +534,10 @@ internal sealed class CheckerForm : Form
         if (tailSummary.Present && tailSummary.Supported) tails.SetCounts(ObjectOf(summary, "tails"));
         else tails.SetUnavailable(tailSummary.Present ? "Not configured" : "Not checked", tailSummary.Present ? "No site tail source configured." : "Run again to check coal seam tails.");
         currentReport = TextOf(summary, "report_path"); reportButton.Enabled = currentReport != "" && File.Exists(currentReport);
+        string auditProfile=ProfileOf(summary,currentProfile), runPath=TextOf(summary,"run_path");
+        if (runPath=="" && currentReport!="") runPath=Path.GetDirectoryName(currentReport);
+        if (checklistState.Verified && auditProfile==currentProfile) corrections.BindAudit(runPath,currentProfile,TextOf(summary,"generated_at"));
+        else corrections.ClearAudit(auditProfile!=currentProfile ? "Select this audit's site on the Audit tab before fixing collars." : "Choose a verified completed audit.");
         findings.Rows.Clear(); object rows;
         if (summary.TryGetValue("findings", out rows))
         {
@@ -490,7 +554,7 @@ internal sealed class CheckerForm : Form
     private void ShowSelectedHistory()
     {
         var item = history.SelectedItem as RunItem;
-        if (item == null || currentState == "running") return;
+        if (item == null || currentState == "running" || corrections.Busy) return;
         var summary = ObjectOf(item.Data, "summary");
         checklistState.SelectHistory(TextOf(item.Data, "run_id") != "" && summary.Count > 0, ProfileOf(item.Data, ProfileOf(summary, currentProfile)), NumberOf(ObjectOf(summary, "collar"), "total"), NumberOf(ObjectOf(summary, "gas"), "total"), ObjectOf(summary, "tails"));
         coverage.SetState(checklistState);
@@ -527,6 +591,7 @@ internal sealed class CheckerForm : Form
 
     private void ClosingForm(object sender, FormClosingEventArgs args)
     {
+        if (corrections.Busy) { args.Cancel=true; MessageBox.Show(this,"Wait for the collar review or file update to finish before closing.","Collar update in progress",MessageBoxButtons.OK,MessageBoxIcon.Information); return; }
         if (currentState == "running" && MessageBox.Show(this, "A check is still running. Closing will stop this run. Close the checker?", "Stop current check?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { args.Cancel = true; return; }
         closing = true; pollTimer.Stop();
         try { SaveSettings(ConfigJson()); } catch { }
@@ -561,7 +626,7 @@ internal sealed class CheckerForm : Form
     internal static Dictionary<string, object> ObjectOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) ? value as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>(); }
     internal static string TextOf(Dictionary<string, object> obj, string key) { object value; return obj.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : ""; }
     internal static int NumberOf(Dictionary<string, object> obj, string key) { double number; return Double.TryParse(TextOf(obj, key), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out number) ? (int)number : 0; }
-    private static IEnumerable<Dictionary<string, object>> AsObjects(object raw)
+    internal static IEnumerable<Dictionary<string, object>> AsObjects(object raw)
     {
         var items = raw as IEnumerable; if (items == null || raw is string) yield break;
         foreach (object item in items) { var obj = item as Dictionary<string, object>; if (obj != null) yield return obj; }

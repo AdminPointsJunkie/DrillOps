@@ -13,8 +13,9 @@ try {
       ('/out:' + $testExecutable),
       '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
       '/reference:System.Windows.Forms.dll', '/reference:System.Net.Http.dll', '/reference:System.Web.Extensions.dll',
-      '/reference:Microsoft.CSharp.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
-      (Join-Path $sourceRoot 'DrillOpsCadChecker.cs'), (Join-Path $PSScriptRoot 'ChecklistState.Tests.cs'))
+      '/reference:Microsoft.CSharp.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll', '/reference:System.Xml.dll'
+      ) + @(Get-ChildItem -LiteralPath $sourceRoot -Filter '*.cs' -File | ForEach-Object FullName) +
+      @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.Tests.cs' -File | ForEach-Object FullName)
     & $compiler @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Checklist regression test compilation failed.' }
     & $testExecutable

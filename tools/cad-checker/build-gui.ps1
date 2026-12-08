@@ -7,8 +7,8 @@ $arguments = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/lan
   ('/out:' + (Join-Path $buildRoot 'DrillOps CAD QAQC.exe')),
   '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
   '/reference:System.Windows.Forms.dll', '/reference:System.Net.Http.dll', '/reference:System.Web.Extensions.dll', '/reference:Microsoft.CSharp.dll',
-  '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
-  (Join-Path $buildRoot 'DrillOpsCadChecker.cs'))
+  '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll', '/reference:System.Xml.dll'
+  ) + @(Get-ChildItem -LiteralPath $buildRoot -Filter '*.cs' -File | ForEach-Object FullName)
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw 'CAD QAQC desktop build failed.' }
 Get-Item -LiteralPath (Join-Path $buildRoot 'DrillOps CAD QAQC.exe') | Select-Object FullName,Length,LastWriteTime

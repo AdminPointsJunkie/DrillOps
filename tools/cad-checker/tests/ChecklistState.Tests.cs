@@ -66,7 +66,8 @@ internal static class ChecklistStateTests
             state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", true }, { "total", 0 }, { "workbook_errors", 1 } }); Tails(state, ChecklistMark.NotChecked, "unreadable source without rows is not no-applicable-data");
             state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", true }, { "total", 0 }, { "workbook_errors", 0 } }); Tails(state, ChecklistMark.NotApplicable, "supported zero tail records are not applicable");
             state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", "true" }, { "total", 6 } }); Tails(state, ChecklistMark.NotChecked, "malformed support flag cannot establish tail coverage");
-            Console.WriteLine("Checklist state tests passed: " + assertions + " assertions."); return 0;
+            assertions += CollarCorrectionStateTests.Run();
+            Console.WriteLine("Checklist and collar correction state tests passed: " + assertions + " assertions."); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
     }
