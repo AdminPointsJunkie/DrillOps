@@ -148,6 +148,7 @@ for area,cfg in APPS.items():
   for asset in ('navigation.js','navigation.css','runtime.js','time-register.js','day-rates.js'):
    s=re.sub(re.escape(asset)+r'\?v=[^"\s]+',asset+'?v=20261208-contractor-navigation1',s)
   s=re.sub(r'runtime\.js\?v=[^"\s]+','runtime.js?v=20261208-depco-rig2',s)
+ if area=='eos':s=s.replace('</head>','<link rel="stylesheet" href="./workspace/eos-rate-workspace.css?v=20261208-layout1"></head>').replace('<script src="./workspace/start.js','<script src="./workspace/eos-rate-workspace.js?v=20261208-layout1"></script>\n<script src="./workspace/start.js').replace('lmp.js?v=20261207-contractor-scope1','lmp.js?v=20261208-ratelayout1')
  s=re.sub(r'<title>.*?</title>',f'<title>{title} · DrillOps</title>',s,count=1)
  if area!='account':s=s.replace('<script src="./invoice-ledger.js?v=20261108"></script>','').replace('<link rel="stylesheet" href="./invoice-ledger.css?v=20261108">','')
  if area in ('project','data'):

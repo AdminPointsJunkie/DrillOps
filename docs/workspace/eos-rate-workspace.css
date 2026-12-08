@@ -1,0 +1,60 @@
+/* Compact registers and category workspaces, using the DrillOps palette. */
+#page-cost-contracts [hidden],#page-rates [hidden]{display:none!important}
+#page-cost-contracts,#page-rates{max-width:none}
+.eos-rate-workspace{min-width:0;margin-top:16px}
+.eos-rate-workspace .contract-detail{grid-template-columns:210px minmax(0,1fr);min-height:450px}
+.eos-rate-workspace .contract-summary{padding:20px 24px}
+.eos-rate-workspace h2,.eos-rate-workspace h3{margin:0;font-family:var(--font);letter-spacing:normal;text-transform:none;color:var(--text)}
+.eos-rate-workspace h2{font-size:19px}.eos-rate-workspace h3{font-size:16px}
+.eos-rate-workspace .contract-summary-title{flex-wrap:wrap}
+.eos-rate-workspace .contract-summary-meta{gap:10px 22px;line-height:1.7;overflow-wrap:anywhere}
+.eos-rate-workspace .contract-summary-meta b{font-weight:500;color:var(--muted);margin-right:8px}
+.eos-rate-workspace .contract-side button{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:500;color:var(--text2);min-height:43px}
+.eos-rate-workspace .contract-side button.active{color:var(--accent);font-weight:650}
+.eos-rate-workspace .contract-side small{color:var(--muted);font-size:11px}
+.eos-rate-workspace .contract-main{padding:20px;overflow:hidden}
+.eos-rate-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.eos-rate-toolbar input{flex:1;max-width:320px;min-width:160px}
+.eos-rate-filters{position:relative;border:1px solid var(--border);border-radius:6px;background:#fff;font-size:12px}
+.eos-rate-filters summary{cursor:pointer;padding:9px 13px}
+.eos-rate-filters label{position:absolute;top:100%;left:0;z-index:6;background:white;border:1px solid var(--border);box-shadow:var(--shadow);padding:12px;min-width:180px;display:grid;gap:8px}
+.eos-register-columns{position:relative;margin-left:auto;font-size:12px}.eos-register-columns summary{cursor:pointer;padding:9px 13px;border:1px solid var(--border);border-radius:6px;background:#fff}.eos-register-columns>div{position:absolute;right:0;top:100%;z-index:6;width:180px;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;box-shadow:var(--shadow)}.eos-register-columns label{display:flex;align-items:center;gap:8px;padding:5px}
+.eos-rate-workspace .contract-rate-table{max-height:570px}
+.eos-rate-workspace .contract-rate-table table{width:100%;min-width:780px;border-collapse:collapse}
+.eos-rate-workspace th,.eos-rate-workspace td{padding:12px 16px;font-size:12px;white-space:nowrap;text-transform:none;letter-spacing:normal;max-width:none}
+.eos-rate-workspace th{background:#f9faf9;color:var(--muted);font-weight:550}
+.eos-rate-workspace td{color:var(--text2)}
+.eos-rate-workspace .management-link{color:var(--accent);font-weight:550;font-size:12px}
+.eos-rate-workspace .eos-rate-group th{background:var(--accent-light);color:var(--text);font-weight:650;text-align:left;position:static}
+.eos-rate-pagination{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0;font-size:12px;color:var(--text2)}
+.eos-rate-pagination label{display:flex;align-items:center;gap:8px;margin-left:10px}
+.eos-rate-pagination select,.eos-rate-actions select,.eos-rate-filters select{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:5px;padding:6px;font:inherit}
+.eos-rate-pagination button:disabled{opacity:.4;cursor:default}
+.eos-rate-count{color:var(--muted);margin-left:auto}
+.eos-rate-breadcrumb{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-bottom:16px}
+#page-cost-contracts .eos-rate-breadcrumb,#page-rates .eos-rate-breadcrumb{flex-direction:row;justify-content:flex-start;padding:0;min-height:24px}
+.eos-rate-breadcrumb button,.eos-table-sort{border:0;background:none;font:inherit;color:var(--accent);cursor:pointer;padding:0;text-align:left}
+.eos-table-sort{color:var(--text2)}
+.eos-rate-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:12px}
+.eos-rate-actions label{display:flex;gap:8px;align-items:center}
+.eos-rate-notice{font-size:12px;line-height:1.6;color:var(--muted);margin:12px 0 0;overflow-wrap:anywhere}
+.eos-rate-source-status{display:block;margin-top:4px;color:var(--muted)}
+.eos-rate-review{font-size:12px;color:#805000}
+.eos-library-controls{padding:12px 0;margin-bottom:0!important}
+.eos-rate-drawer{position:fixed;inset:0 0 0 auto;width:min(460px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;margin:0;border:0;border-left:1px solid var(--border);padding:0;background:#fff;color:var(--text);box-shadow:-12px 0 40px #0002}
+.eos-rate-drawer::backdrop{background:#14221b55}
+.eos-rate-drawer form{display:flex;flex-direction:column;height:100%}
+.eos-rate-drawer header{padding:22px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.eos-rate-drawer h2{font-size:19px;margin:5px 0 0}.eos-rate-drawer small{color:var(--muted)}
+.eos-rate-fields{overflow-y:auto;padding:0 24px 24px;flex:1}
+.eos-rate-fields label{display:grid;gap:8px;font-size:13px;margin-top:22px}
+.eos-rate-fields input,.eos-rate-fields select,.eos-rate-fields output{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:5px;background:#fff;color:var(--text);font:inherit;line-height:1.5;overflow-wrap:anywhere}
+.eos-rate-fields output{background:var(--bg3)}
+.eos-rate-drawer footer{padding:16px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.eos-rate-drawer [data-remove]{margin-right:auto;color:var(--red)}
+.eos-rate-error{color:var(--red);font-size:13px;line-height:1.5}
+.eos-lmp-fleet{margin:12px 0;border:1px solid var(--border);border-radius:7px;background:white;padding:12px 16px}.eos-lmp-fleet>summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:600}
+#page-rates.lmp-contractor-mode #lmp-kpis,#page-rates.lmp-contractor-mode #lmp-basis,#page-rates.lmp-contractor-mode .lmp-tabs{display:none}
+#page-rates.lmp-contractor-mode #lmp-scope-description{display:none}
+@media(max-width:900px){.eos-rate-workspace nav.contract-side{flex-direction:row;justify-content:flex-start;max-width:100%;white-space:nowrap}.eos-rate-workspace nav.contract-side button{flex-shrink:0}.management-tabs{overflow-x:auto}.management-tab{white-space:nowrap}}
+@media(max-width:900px){.eos-rate-workspace .contract-detail{grid-template-columns:1fr}.eos-rate-workspace .contract-side{display:flex;overflow-x:auto}.eos-rate-workspace .contract-side button{flex:0 0 auto;width:auto}.eos-rate-workspace .contract-main,.eos-rate-workspace .contract-summary{padding:16px}.eos-rate-count{margin-left:0}.eos-library-controls>div:last-child{flex-wrap:wrap;margin-left:0!important}.eos-rate-workspace .contract-main-head{flex-wrap:wrap}}

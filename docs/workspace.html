@@ -47,9 +47,9 @@
 <link rel="stylesheet" href="./public-site.css?v=20261028"/>
 <script defer src="./public-site.js"></script>
 <link rel="stylesheet" href="./invoice-ledger.css?v=20261108-edit1">
-<link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
+<link rel="stylesheet" href="./workspace/navigation.css?v=20261208-contractor-navigation1">
 <link rel="stylesheet" href="./workspace/time-register.css?v=20261110-2"><link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/eos-production.css?v=20261208-full-costs2"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261205-visual1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/eos-production.css?v=20261208-full-costs2"><link rel="stylesheet" href="./workspace/eos-calendar.css?v=20261108-calendar1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./workspace/geophysical.css?v=20261120-reconciliation1"><link rel="stylesheet" href="./workspace/lmp.css?v=20261207-addrow1"><link rel="stylesheet" href="./workspace/lmp-report.css?v=20261205-visual1"><link rel="stylesheet" href="./workspace/eos-rate-workspace.css?v=20261208-layout1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="eos" data-workspace-landing="true">
 <div id="app-session-loading" role="status" aria-live="polite">Opening workspace…</div>
@@ -443,7 +443,7 @@
 
 
     <!-- Cost Contracts -->
-    <section class="page management-page" id="page-cost-contracts">
+    <section class="page management-page" id="page-cost-contracts"><div id="depco-rig-contracts" hidden></div><div id="cost-contract-legacy">
       <div class="management-head">
         <div>
           <div class="management-title">Cost Contracts</div>
@@ -494,7 +494,7 @@
         </div>
       </div>
       <div id="cost-contract-detail"></div>
-    </section>
+    </div></section>
 
     <dialog class="contract-dialog" id="cost-contract-dialog">
       <form onsubmit="saveCostContract(event)">
@@ -531,7 +531,7 @@
     <section class="page eos-period" id="page-reports">
  <div class="production-head eos-period-toolbar"><div><div class="eos-breadcrumb">EOS <span>/</span> Production Report</div><h1>Production Report</h1></div><div class="production-actions"><button class="btn-secondary" type="button" onclick="refreshEosPage('reports')">Refresh</button><button class="btn-primary" id="eos-period-print" type="button" onclick="printPeriodReport()">Print / save PDF</button></div></div>
  <div class="production-filters eos-period-controls">
-  <label>Period<select id="eos-period-preset" onchange="setEosPeriodRange(this.value)"><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option><option value="this-month" selected>This month</option><option value="last-month">Last month</option><option value="all">All dates</option><option value="custom">Custom dates</option></select></label>
+  <label>Period<select id="eos-period-preset" onchange="setEosPeriodRange(this.value)"><option value="7">Past 7 days</option><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option><option value="this-month" selected>This month</option><option value="last-month">Last month</option><option value="all">All dates</option><option value="custom">Custom dates</option></select></label>
   <label>From<input id="eos-period-from" type="date" onchange="setEosPeriodRange('custom')"></label>
   <label>To<input id="eos-period-to" type="date" onchange="setEosPeriodRange('custom')"></label>
   <label>Rig<select id="eos-period-rig" onchange="renderEosPeriodReport()"><option value="">All rigs</option></select></label>
@@ -821,11 +821,12 @@
 
 
 
+
     <!-- Tenement Management -->
 
 
     <!-- Rate Library -->
-    <section class="page" id="page-rates">
+    <section class="page" id="page-rates"><div id="depco-rig-rates" hidden></div><div id="rates-legacy">
       <h2 class="section-title">Rate Library</h2>
       <p style="font-size:12px;color:var(--muted);margin:-8px 0 16px;">Reusable contractor/year schedules. Project-specific commercial rates are managed under Cost Contracts.</p>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap;">
@@ -864,7 +865,7 @@
       </div>
 
       <p style="font-size:11px;color:var(--muted);margin-top:10px;">Click any cell to edit. Changes save automatically.</p>
-    </section>
+    </div></section>
     <!-- Invoices -->
 
 
@@ -877,13 +878,17 @@
 
 
 
+
+
+
+
     <section class="page tracking-page" id="page-day-rates"><header class="tracking-heading"><div><div class="tracking-eyebrow">EOS / DAY-RATE CONTRACTORS</div><h1>Day-rate calendar</h1></div><div><button class="btn-secondary" onclick="loadDayRates()">Refresh</button><button class="btn-primary" id="dr-add" onclick="editDayRoster()" disabled>Add person / roster</button></div></header><p id="dr-message" role="status"></p><div id="dr-content" hidden><div class="tracking-toolbar"><label>Contractor<select id="dr-contractor"></select></label><label>Project<select id="dr-project"><option value="">All projects</option></select></label><label>Month<input type="month" id="dr-month"></label></div><div class="tracking-kpis" id="dr-kpis"></div><div class="dr-legend"><span><i class="planned"></i>Planned / rostered</span><span><i class="worked"></i>Confirmed worked</span><span><i class="off"></i>Off / not working</span><span><i class="clash"></i>Multiple project assignments</span></div><div id="dr-calendar" class="dr-calendar"></div><details class="tracking-panel"><summary>Daily cost allocation</summary><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Date</th><th>Person</th><th>Project</th><th>Site / location</th><th>Status</th><th>Cost</th></tr></thead><tbody id="dr-allocations"></tbody></table></div></details><details class="tracking-panel" open><summary>People, rosters &amp; rates</summary><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Person / contractor</th><th>Cost allocation</th><th>Effective dates</th><th>Roster / first on-day</th><th>Day rate</th><th></th></tr></thead><tbody id="dr-rosters"></tbody></table></div></details></div>
 <dialog id="dr-roster-dialog" class="tracking-dialog"><form id="dr-roster-form"><header><h2 id="dr-roster-title">Roster</h2><button type="button" class="btn-ghost" onclick="document.getElementById('dr-roster-dialog').close()" aria-label="Close roster">×</button></header><div class="tracking-form-grid"><label>Contractor<select name="contractor" required></select></label><label>Person / geologist<input name="person" required maxlength="200"></label><label>Roster home project<select name="project_id" required></select></label><label>Allocate costs to<select name="allocation"><option value="">Fixed project</option></select></label><label>Day rate ($)<input name="day_rate" type="number" value="1600" min="0" max="1000000000" step="0.01" required></label><label>Effective from<input name="effective_from" type="date" required></label><label>Effective to (optional)<input name="effective_to" type="date"></label><label>First on-day of cycle<input name="anchor_date" type="date" required></label><label>Days on<input name="days_on" type="number" value="7" min="1" max="90" step="1" required></label><label>Days off<input name="days_off" type="number" value="7" min="0" max="90" step="1" required></label></div><p id="dr-roster-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary">Save roster</button></footer></form></dialog>
 <dialog id="dr-day-dialog" class="tracking-dialog"><form id="dr-day-form"><header><h2 id="dr-day-title">Day entry</h2><button type="button" class="btn-ghost" onclick="document.getElementById('dr-day-dialog').close()" aria-label="Close day">×</button></header><p id="dr-day-context"></p><div class="tracking-form-grid"><label>Status<select name="status"><option>Planned</option><option>Worked</option><option>Not working</option></select></label><label>Project allocation<select name="allocation_project"></select></label><label>Site / location<input name="allocation_site" maxlength="2000"></label><label>Day quantity<input name="units" type="number" min="0" max="2" step="0.001" value="1" required></label><label>Day rate ($)<input name="day_rate" type="number" min="0" max="1000000000" step="0.01" required></label></div><label>Notes<textarea name="notes" maxlength="4000" rows="3"></textarea></label><p id="dr-day-error" class="tracking-error" role="alert"></p><footer><button class="btn-primary">Save day</button></footer></form></dialog></section>
 
     <section class="page tracking-page" id="page-time-register">
 <header class="tracking-heading"><div><div class="tracking-eyebrow">EOS / PERSONNEL</div><h1>People &amp; hours</h1></div><div><button class="btn-secondary" id="tr-export" disabled>Export CSV</button><button class="btn-secondary" id="tr-refresh">Refresh</button></div></header>
-<div class="tracking-toolbar"><label>Contractor<select id="tr-contractor"><option value="">All contractors</option></select></label><label>Rig<select id="tr-rig"><option value="">All rigs</option></select></label><label>Person / rig<select id="tr-person"><option value="">All people / rigs</option></select></label><label>Project<select id="tr-project"><option value="">All projects</option></select></label><label>From<input type="date" id="tr-from"></label><label>To<input type="date" id="tr-to"></label><button class="btn-secondary" id="tr-reset">Show all</button></div>
+<div class="tracking-toolbar"><label>Contractor<select id="tr-contractor"></select></label><label>Rig<select id="tr-rig"><option value="">All rigs</option></select></label><label>Person / rig<select id="tr-person"><option value="">All people / rigs</option></select></label><label>Project<select id="tr-project"><option value="">All projects</option></select></label><label>From<input type="date" id="tr-from"></label><label>To<input type="date" id="tr-to"></label><button class="btn-secondary" id="tr-reset">Reset filters</button></div>
 <p id="tr-message" role="status"></p><div id="tr-content" hidden><div class="tracking-kpis" id="tr-totals"></div><div class="tracking-panel"><h2>By person / rig &amp; project</h2><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Contractor / person / rig</th><th>Project</th><th>First / last date</th><th>Dates worked</th><th>Reported hours</th><th>Worked day units</th><th></th></tr></thead><tbody id="tr-summary"></tbody></table></div></div><details class="tracking-panel" id="tr-detail" open><summary>Daily entries <span id="tr-count"></span></summary><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Date</th><th>Contractor</th><th>Person / rig / role</th><th>Project</th><th>Site</th><th>Rig</th><th>Hours</th><th>Day units</th><th>Source</th></tr></thead><tbody id="tr-rows"></tbody></table></div><button class="btn-secondary" id="tr-more" hidden>Show more</button></details></div>
 </section>
 
@@ -900,14 +905,14 @@
 
 <script src="./config.js?v=20261108-account1"></script>
 <script src="./fortem-estimate.js"></script>
-<script src="./workspace/navigation.js?v=20261207-contractor-scope1"></script>
+<script src="./workspace/navigation.js?v=20261208-contractor-navigation1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/eos-production-model.js?v=20261201-report-clarity1"></script>
-<script src="./workspace/runtime.js?v=20261208-import-checks1"></script>
-<script src="./workspace/project-sites.js?v=20261202-sites1"></script>
+<script src="./workspace/runtime.js?v=20261208-depco-rig2"></script>
+<script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 <script src="./invoice-ledger.js?v=20261108-edit1"></script>
 <script src="./invoice-import.js?v=20261108-import1"></script>
-<script src="./workspace/time-register.js?v=20261110-rig-hours"></script>
+<script src="./workspace/time-register.js?v=20261208-contractor-navigation1"></script>
 <script src="./workspace/eos-data-cache.js?v=20261108-speed1"></script>
 <script src="./workspace/eos-scope.js?v=20261123-contractors1"></script>
 <script src="./workspace/eos-rig-availability-model.js?v=20261201-report-clarity1"></script>
@@ -920,16 +925,17 @@
 <script src="./workspace/eos-calendar-model.js?v=20261108-calendar1"></script>
 <script src="./workspace/eos-calendar.js?v=20261108-calendar1"></script>
 <script src="./workspace/eos-settings.js?v=20261108-standby1"></script>
-<script src="./workspace/eos-sections.js?v=20261201-expandall1"></script>
+<script src="./workspace/eos-sections.js?v=20261108-suite1"></script>
 <script src="./workspace/day-rates-model.js?v=20261108-tracking3"></script>
-<script src="./workspace/day-rates.js?v=20261123-contractors1"></script>
+<script src="./workspace/day-rates.js?v=20261208-contractor-navigation1"></script>
 <script src="./workspace/business-platform.js?v=20261207-contractor-scope1"></script>
 <script src="./workspace/geophysical-model.js?v=20261120-reconciliation1"></script>
 <script src="./workspace/geophysical.js?v=20261120-reconciliation1"></script>
-<script src="./workspace/lmp-staging.js?v=20261205-activities1"></script>
+<script src="./workspace/lmp-staging.js?v=20261207-addrow1"></script>
 <script src="./workspace/lmp-weather.js?v=20261205-visual1"></script>
 <script src="./workspace/lmp-report.js?v=20261205-visual1"></script>
-<script src="./workspace/lmp.js?v=20261207-contractor-scope1"></script>
+<script src="./workspace/lmp.js?v=20261208-ratelayout1"></script>
+<script src="./workspace/eos-rate-workspace.js?v=20261208-layout1"></script>
 <script src="./workspace/start.js?v=20261116-app-session1"></script>
 </body>
 </html>

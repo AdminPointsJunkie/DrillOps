@@ -91,11 +91,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
    assert.match(await host.innerText(),/DR17 · UDR650/);
    assert.match(await host.locator('[data-rig-schedule="3"]').innerText(),/Needs Review — unavailable for pricing/);
    assert.doesNotMatch(await host.locator('[data-rig-schedule="3"]').innerText(),/UDR1200|Approved rig schedule/);
-   await host.locator('[data-rig-schedule="2"] summary').click();
+   await host.locator('[data-rig-schedule="2"] button').click();
    assert.equal(await host.getByText('Active Rig Rate',{exact:true}).isVisible(),true);
    assert.match(await host.innerText(),/Approved UDR650 source/);
-   assert.equal(await host.locator('[contenteditable], input, select').count(),0);
+   assert.equal(await host.locator('[contenteditable], [data-add]').count(),0);
    assert.equal(await page.locator(view==='rates'?'#rates-legacy':'#cost-contract-legacy').isVisible(),false);
+   await host.locator('[data-back]').click();
   }
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>closeDrawer());

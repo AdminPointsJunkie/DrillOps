@@ -51,9 +51,17 @@
   if(tab==='periods')prepareWeather(rows);
   if(tab==='periods')html=window.LmpReport.render({rows,weather,activityCodes:catalog.activity_codes||[],from:$('lmp-from').value,to:$('lmp-to').value,period:$('lmp-period').value,context:window.businessScopeLabel?.()||'Selected workspace scope',search:$('lmp-search').value,basis:report.basis||catalog.basis||''});
   if(tab==='rates')html='<p>Supplied Schedule of Rates · '+e(catalog.version)+'. Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.</p>'+table(['Code','Category','Item','Unit','Rate','Minimum','Mobilisation','Demobilisation','SOR page'],catalog.rates.map(r=>[e(r.id),e(r.group),e(r.name),e(r.unit),e(money(r.rate)),e(r.minimum?r.minimum+' h / '+r.minimum_basis:'—'),e(r.mobilisation===null?'Not listed':money(r.mobilisation)),e(r.demobilisation===null?'Not listed':money(r.demobilisation)),e(r.page)]));
-  if(tab==='rates')html=fleetHtml()+'<section id="lmp-sor"><h2>Schedule of rates</h2>'+html+'</section>';
+  if(tab==='rates')html=window.EosRateWorkspace?'<details class="eos-lmp-fleet"><summary>Fleet mappings</summary>'+fleetHtml()+'</details><section id="lmp-sor"></section>':fleetHtml()+'<section id="lmp-sor"><h2>Schedule of rates</h2>'+html+'</section>';
   document.body.classList.toggle('lmp-report-mode',tab==='periods');
   $('lmp-content').innerHTML=html;
+  if(tab==='rates'&&window.EosRateWorkspace)window.EosRateWorkspace.render($('lmp-sor'),{
+   key:'lmp-rates:'+scope(),title:'LMP · '+(catalog.version||'Schedule of rates'),defaultSection:'Equipment',
+   sections:['Equipment','Personnel','Miscellaneous'],
+   rows:catalog.rates.map(r=>({source:r,section:r.group==='Labour'?'Personnel':r.group==='Supplementary'?'Miscellaneous':'Equipment',name:r.name,category:r.group,charge:r.rate,unit:r.unit,reference_name:r.id})),
+   meta:'<span>Supplied Schedule of Rates</span>',
+   notice:'Applicability and GST require confirmation. Supplementary rates are shown for reference, not added automatically.',
+   fields:()=>[['id','Code'],['group','Category'],['name','Item'],['unit','Unit'],['rate','Rate'],['minimum','Minimum hours'],['minimum_basis','Minimum basis'],['mobilisation','Mobilisation'],['demobilisation','Demobilisation'],['page','SOR page']].map(([key,label])=>({key,label}))
+  });
   $('lmp-content').querySelectorAll('[data-lmp-weather-retry]').forEach(button=>button.onclick=()=>{prepareWeather(filtered(),true);render();});
   if(tab==='staging')staging.bind($('lmp-content'),$('lmp-search').value);
   $('lmp-content').querySelectorAll('[data-lmp-fleet]').forEach(b=>b.onclick=()=>editFleet(b.dataset.lmpFleet));
