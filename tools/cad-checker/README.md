@@ -1,6 +1,6 @@
 # DrillOps CAD QAQC
 
-Portable Windows checker v1.2.0 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**, plus **Ironbark coal seam intersections on borehole tails**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
+Portable Windows checker v1.2.1 for **Ironbark and Carborough Downs collar coordinates and gas-result drawings**, plus **Ironbark coal seam intersections on borehole tails**. Extract the whole folder and open **DrillOps CAD QAQC.exe**. No installation or ChatGPT connection is required.
 
 ## Run and sync
 
@@ -21,7 +21,7 @@ Ironbark uses these five source files relative to its source folder:
 - `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6006 Ironbark No1 Borehole Base Map.dwg`
 - `9. Drawing Register/1. Drawings/IB6000 OVERLAYS/IB6007 Ironbark No1 Gas Compliance Results.dwg`
 
-Ironbark also reads the borehole tail workbooks under `12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/Borehole Tails`, relative to the same source folder. The LHD intervals supply Leichhardt roof RL, roof depth, seam thickness and the roof-intercept easting, northing and elevation. These are compared with the base-map seam annotations and the POINT on `Borehole Leichhardt Roof Intercept`, using the original tail audit's rounding and matching rules. Missing, ambiguous or invalid evidence produces exceptions or review findings. Workbook read errors remain visible separately; they do not become successful checks.
+Ironbark also reads the borehole tail workbooks under `12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/Borehole Tails`, relative to the same source folder. The LHD intervals supply Leichhardt roof RL, roof depth, seam thickness and the roof-intercept easting, northing and elevation. These are compared with the base-map seam annotations and actual POINT coordinates, using the original tail audit's rounding and matching rules. The roof-intercept layer accepts the two known spellings `Borehole Leichhardt Roof Intercept` and `Borehole Leichardt Roof Intercept`, including either name prefixed with `New `. Version 1.2.1 fixes detection of `New Borehole Leichardt Roof Intercept`; all three point coordinates are still checked against the workbook. Missing, ambiguous or invalid evidence produces exceptions or review findings. Workbook read errors remain visible separately; they do not become successful checks.
 
 Carborough Downs uses:
 

@@ -42,6 +42,8 @@ AUDIT_PATH='12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/audit-data/run
 CAD_COLUMNS=('CAD collar QAQC','CAD gas QAQC','CAD tails QAQC','CAD tails audit date','CAD tails findings','CAD audit date','CAD source check')
 DEPENDENCIES={'collar':('master','survey','baseDwg'),'gas':('gasRegister','baseDwg','gasDwg'),'tails':('baseDwg',)}
 TAIL_FIELDS={'seamRoofRL':2,'seamRoofDepth':2,'thickness':2,'roofInterceptX':3,'roofInterceptY':3,'roofInterceptZ':3}
+TAIL_INTERCEPT_LAYER=re.compile(r'^(?:New\s+)?Borehole\s+(?:Leichhardt|Leichardt)\s+Roof\s+Intercept$',re.IGNORECASE)
+TAIL_LAYER_RERUN='Rerun with checker 1.2.1: earlier audit omitted alternate roof-intercept layers.'
 TAIL_LABELS={'seamRoofRL':'Seam roof RL','seamRoofDepth':'Seam roof depth','thickness':'Seam thickness',
              'roofInterceptX':'Roof intercept X','roofInterceptY':'Roof intercept Y','roofInterceptZ':'Roof intercept Z'}
 LEGACY='Unbound legacy audit / rerun'
@@ -245,6 +247,11 @@ def numeric(value):
     except (ValueError,TypeError): return None
 
 
+def tail_layer_coverage(version):
+    match=re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:\+[A-Za-z0-9.-]+)?',str(version or ''))
+    return bool(match and tuple(map(int,match.groups()))>=(1,2,1))
+
+
 def evidence_state(group,row):
     """A status label alone is not evidence; keep spatial ambiguity in review."""
     if group=='tails':
@@ -257,6 +264,11 @@ def evidence_state(group,row):
         # A new engine status, missing match or ambiguous candidate cannot become
         # a pass simply because the row's summary label says PASS.
         if any(c.get('status') not in ('PASS','FAIL','REVIEW') for c in checks):return 'unknown','Tail checks require review.'
+        points=[c for c in checks if c['field'].startswith('roofIntercept') and (c.get('cad') is not None or c.get('cadHandle'))]
+        if any(not TAIL_INTERCEPT_LAYER.fullmatch(str(c.get('cadLayer') or '').strip()) for c in points):
+            return 'unknown','The plotted POINT is not on a recognized Leichhardt roof intercept layer.'
+        if points and (any(not str(c.get('cadHandle') or '').strip() for c in points) or len({str(c['cadHandle']).upper() for c in points})!=1):
+            return 'unknown','Intersection coordinates must identify the same plotted CAD POINT.'
         if row['status']=='FAIL' or any(c['status']=='FAIL' for c in checks):return 'incomplete',None
         if any(c['status']=='REVIEW' for c in checks):return 'unknown','Tail checks require review.'
         for check in checks:
@@ -357,6 +369,7 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
         source_checks['tailWorkbookSet']='Not rechecked' if current is None else 'Unchanged' if checksum(current)==source_hashes['tailWorkbookSet'] else 'Source changed'
     manifest_data=validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile,sources) if manifest is not None else None
     bound=manifest_data is not None
+    engine_version=(manifest_data or {}).get('engine',{}).get('version')
     local_generated=generated.astimezone(AUDIT_TIMEZONE)
     records=[];seen=set();date=local_generated.date().isoformat();warnings=[]
     checked_at=datetime.now(timezone.utc).isoformat()
@@ -376,6 +389,8 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
             seen.add((group,hole));issues=row.get('issues',[])
             if not isinstance(issues,list) or any(not isinstance(i,dict) for i in issues):raise ValueError('Invalid audit findings.')
             evidence_result,reason=evidence_state(group,{**row,'issues':issues})
+            if group=='tails' and not tail_layer_coverage(engine_version):
+                evidence_result='unknown';reason='; '.join(v for v in (reason,TAIL_LAYER_RERUN) if v)
             if group=='gas' and row.get('expectedMetricLabel') is not None and row['expectedMetricLabel']!=profile['gas_metric']:
                 evidence_result,reason='unknown','Gas comparison basis does not match the site profile.'
             state,status=outcome(evidence_result,fresh,bound)
@@ -384,6 +399,7 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
                          source_check=fresh if bound else 'Unbound legacy audit',checked_at=checked_at,detail=detail,
                          audit_status=row['status'],manifest_bound=bound,run_groups=list(dependencies),source_checks={k:source_checks[k] for k in roles},
                          source_hashes={k:source_hashes[k] for k in roles},evidence=row)
+            if group=='tails':metrics.update(engine_version=engine_version,tail_layer_coverage_verified=tail_layer_coverage(engine_version))
             fields={'Borehole':hole,'Audit date':date,'Check':group,'Outcome':status,'Findings':detail,
                     'Drawing':sources['gasDwg' if group=='gas' else 'baseDwg'].rsplit('/',1)[-1]}
             cad=row.get('plot' if group=='gas' else 'cad') or {}
@@ -404,6 +420,7 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
     if not records:raise ValueError('No CAD audit records were found.')
     if not bound:warnings.append(LEGACY+'. Original three-file imports cannot establish drawing provenance.')
     if has_tails:
+        if not tail_layer_coverage(engine_version):warnings.append(TAIL_LAYER_RERUN)
         warnings.extend('Tail input review — '+(ntpath.basename(item['sourceFile']) if item.get('sourceFile') else 'workbook folder')+': '+str(item['error']) for item in report['tails']['workbookErrors'])
     if any(v!='Unchanged' for v in source_checks.values()):warnings.append('Changed or unchecked sources require a fresh audit before showing a current pass.')
     # A structured digest preserves the boundaries of the original files.
@@ -460,6 +477,14 @@ def select_latest_cad_records(registers):
             r=deepcopy(r);r['status']=LEGACY
             r['metrics'].update(state='unknown',source_check='Unbound legacy audit')
             r.setdefault('fields',{})['Outcome']=LEGACY
+        elif m['group']=='tails' and not (m.get('tail_layer_coverage_verified') is True and tail_layer_coverage(m.get('engine_version'))):
+            # v1.2.0 missed two real drawing-layer spellings. Do not keep its
+            # false missing-POINT results current while waiting for a rerun.
+            r=deepcopy(r);r['status']='Review matching';m=r['metrics']
+            detail=str(m.get('detail') or '')
+            if TAIL_LAYER_RERUN not in detail:detail='; '.join(v for v in (detail,TAIL_LAYER_RERUN) if v)
+            m.update(state='unknown',detail=detail,tail_layer_coverage_verified=False)
+            r.setdefault('fields',{}).update(Outcome=r['status'],Findings=detail)
         if row_key not in selected or rank>selected[row_key][0]:selected[row_key]=(rank,r)
     return [value[1] for _,value in sorted(selected.items())]
 

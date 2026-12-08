@@ -19,7 +19,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("Ironbark and Carborough Downs collar and gas CAD checks")]
 [assembly: System.Reflection.AssemblyCompany("DrillOps")]
 [assembly: System.Reflection.AssemblyProduct("DrillOps CAD QAQC")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
 
 internal static class Program
 {

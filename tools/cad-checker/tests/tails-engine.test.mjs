@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import ExcelJS from '../runtime/exceljs.cjs';
-import {expectedFromValues,normalizeTailBore,parseTailDxf,compareTails,auditTails,TAIL_FIELDS} from '../engine/audit_bore_tails.mjs';
+import {expectedFromValues,normalizeTailBore,parseTailDxf,compareTails,auditTails,TAIL_FIELDS,isRoofInterceptLayer} from '../engine/audit_bore_tails.mjs';
 const exec=promisify(execFile);
 const headers=['Hole','Seam','From_Depth','To_Depth','True_From_Elevation','True_Easting_From_Depth','True_Northing_From_Depth'];
 const values=(bore='IB600CR')=>[headers,[bore,'LHD',100.123,102.5,250.1234,620000.1234,7590000.4567],[bore,'LHD',102.5,103.756,247.7464,620000,7590001]];
@@ -42,6 +42,28 @@ test('absent coordinate groups remain invalid and paper-space entities are exclu
   const contents=entity('POINT','Borehole Leichhardt Roof Intercept',620000.1234,7590000.4567,undefined,undefined,'P');
   const point=parseTailDxf(wrap(contents))[0];assert.equal(point.z,null);
   assert.equal(parseTailDxf(wrap(contents+'67\n1\n')).length,0);
+});
+test('verified roof-intercept layer spellings and New prefix are included without broadening to unrelated POINTs',()=>{
+  for(const layer of ['Borehole Leichhardt Roof Intercept','New Borehole Leichardt Roof Intercept','Borehole Leichardt Roof Intercept','New Borehole Leichhardt Roof Intercept','  new  borehole LEICHARDT roof   intercept  ']){
+    assert.equal(isRoofInterceptLayer(layer),true);
+    const drawing=fixtureDxf().replace('Borehole Leichhardt Roof Intercept',layer);
+    assert.equal(compareTails([source()],parseTailDxf(drawing))[0].status,'PASS');
+  }
+  for(const layer of ['Borehole Collars','Borehole Vermont Roof Intercept','Borehole Leichardt Roof Intercept old copy','Not Borehole Leichhardt Roof Intercept'])assert.equal(isRoofInterceptLayer(layer),false);
+});
+test('IB600C regression links the New Leichardt POINT instead of falsely reporting a missing point',()=>{
+  const rowsource=source('IB600C'),entities=parseTailDxf(fixtureDxf('IB600C'));
+  const point=entities.find(e=>e.type==='POINT');point.layer='New Borehole Leichardt Roof Intercept';point.x=rowsource.expected.roofInterceptX+0.084;
+  const checks=compareTails([rowsource],entities)[0].checks.filter(c=>c.field.startsWith('roofIntercept'));
+  assert.ok(checks.every(c=>c.cadHandle==='P'&&c.cadLayer===point.layer&&c.cad!==null));
+  assert.equal(checks[0].status,'FAIL');assert.ok(checks.every(c=>!c.issue.includes('No roof intersection POINT')));
+});
+test('uninserted BLOCKS definitions cannot supply a missing roof-intercept POINT',()=>{
+  const hiddenPoint=entity('POINT','New Borehole Leichardt Roof Intercept',620000.1234,7590000.4567,250.1234,undefined,'BLOCK_POINT');
+  const drawing='0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nUnused block\n'+hiddenPoint+'0\nENDBLK\n0\nENDSEC\n'+wrap('');
+  assert.equal(parseTailDxf(drawing).length,0);
+  const row=compareTails([source()],parseTailDxf(drawing))[0];
+  assert.ok(row.checks.filter(c=>c.field.startsWith('roofIntercept')).every(c=>c.status==='FAIL'&&c.cadHandle===null));
 });
 test('portable XLSX reader exposes duplicate workbooks and blank template without fake bores',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'drillops-tails-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));

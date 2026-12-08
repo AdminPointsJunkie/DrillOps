@@ -30,6 +30,7 @@ def tail_fixture():
 
 def tail_bundle(parts=None):
     parts=parts or tail_fixture();raw,manifest=bundle(parts)
+    manifest['engine']['version']='1.2.1'
     manifest['tail_workbook_set']=deepcopy(parts[0]['tailWorkbookSet'])
     return raw,manifest
 
@@ -67,6 +68,65 @@ def test_backend_recalculates_each_tail_value_even_if_engine_claims_pass(field,d
     next(c for c in row['checks'] if c['field']==field)['cad']=row['cad'][field]
     result=tail_row(tail_parse(parts))
     assert result['status']=='Exceptions' and result['metrics']['evidence']['status']=='PASS'
+
+
+@pytest.mark.parametrize('layer',[
+    'Borehole Leichhardt Roof Intercept','Borehole Leichardt Roof Intercept',
+    'New Borehole Leichardt Roof Intercept',' new  borehole leichhardt roof intercept ',
+])
+def test_verified_roof_intercept_layer_aliases_preserve_actual_plotted_point_evidence(layer):
+    parts=tail_fixture()
+    for check in parts[0]['tails']['rows'][0]['checks']:
+        if check['field'].startswith('roofIntercept'):check['cadLayer']=layer
+    row=tail_row(tail_parse(parts))
+    assert row['status']=='Passed'
+    assert [c['cadLayer'] for c in row['metrics']['evidence']['checks'] if c['field'].startswith('roofIntercept')]==[layer]*3
+
+
+@pytest.mark.parametrize('layer',[
+    'Survey POINTS','Borehole Leichhardt Roof Intercept backup','Other Borehole Leichardt Roof Intercept',
+    'Borehole Vermont Roof Intercept','',None,
+])
+def test_unrelated_point_layers_cannot_pass_as_coal_seam_intersections(layer):
+    parts=tail_fixture()
+    for check in parts[0]['tails']['rows'][0]['checks']:
+        if check['field'].startswith('roofIntercept'):check['cadLayer']=layer
+    row=tail_row(tail_parse(parts))
+    assert row['status']=='Review matching' and 'recognized' in row['metrics']['detail']
+
+
+def test_intercept_xyz_cannot_be_assembled_from_different_cad_points():
+    parts=tail_fixture();parts[0]['tails']['rows'][0]['checks'][-1]['cadHandle']='ANOTHER_POINT'
+    row=tail_row(tail_parse(parts))
+    assert row['status']=='Review matching' and 'same plotted CAD POINT' in row['metrics']['detail']
+
+
+@pytest.mark.parametrize('version',['1.2.0','1.1.1','1.2.1-beta','unknown'])
+def test_earlier_or_unverified_layer_coverage_requires_rerun_without_losing_other_groups(version):
+    from cad_audit import TAIL_LAYER_RERUN
+    raw,manifest=tail_bundle();manifest['engine']['version']=version
+    hashes={**{k:'a'*64 for k in SOURCES},'tailWorkbook001':'f'*64,'tailWorkbookSet':tail_set_checksum(tail_fixture()[0]['tailWorkbookSet'])}
+    parsed=parse_audit(*raw,hashes,json.dumps(manifest).encode())
+    row=tail_row(parsed)
+    assert row['status']=='Review matching' and not row['metrics']['tail_layer_coverage_verified']
+    assert row['metrics']['evidence']['status']=='PASS' and TAIL_LAYER_RERUN in row['metrics']['detail']
+    assert TAIL_LAYER_RERUN in parsed['warnings']
+    assert all(r['status']=='Passed' for r in parsed['records'] if r['metrics']['group']!='tails')
+
+
+def test_new_coverage_marker_keeps_current_results_and_old_saved_rows_review_on_read():
+    from cad_audit import TAIL_LAYER_RERUN
+    parsed=tail_parse();row=tail_row(parsed)
+    assert row['status']=='Passed' and row['metrics']['tail_layer_coverage_verified'] is True
+    assert row['metrics']['engine_version']=='1.2.1'
+    row['metrics'].pop('engine_version');row['metrics'].pop('tail_layer_coverage_verified')
+    before=deepcopy(parsed['records'])
+    selected=select_latest_cad_records(parsed['records'])
+    tail=next(r for r in selected if r['metrics']['group']=='tails')
+    assert tail['status']=='Review matching' and tail['metrics']['state']=='unknown'
+    assert TAIL_LAYER_RERUN in tail['fields']['Findings']
+    assert all(r['status']=='Passed' for r in selected if r['metrics']['group']!='tails')
+    assert parsed['records']==before
 
 
 @pytest.mark.parametrize('mutation',[

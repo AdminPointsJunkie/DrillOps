@@ -13,6 +13,9 @@ export const TAIL_FIELDS = Object.freeze([
   {field:'roofInterceptZ', label:'Roof intercept RL', decimals:3, axis:'z'},
 ]);
 const emptyValues = () => Object.fromEntries(TAIL_FIELDS.map(f => [f.field, null]));
+// These aliases are present in the Ironbark base map. Keep the match anchored:
+// collar POINTs and other seams must never become roof-intercept candidates.
+export const isRoofInterceptLayer = layer => /^(?:New\s+)?Borehole\s+(?:Leichhardt|Leichardt)\s+Roof\s+Intercept$/i.test(String(layer ?? '').trim());
 function numeric(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   const s = String(value ?? '').trim().replaceAll(',', '');
@@ -89,7 +92,7 @@ function refresh(row) {
   row.topSeverity=row.issues[0]?.severity||'None';
 }
 export function compareTails(expectedRows, entities, seam='LHD') {
-  const texts=entities.filter(e=>e.type!=='POINT'),points=entities.filter(e=>e.type==='POINT'&&/borehole\s+leichhardt\s+roof\s+intercept/i.test(e.layer));
+  const texts=entities.filter(e=>e.type!=='POINT'),points=entities.filter(e=>e.type==='POINT'&&isRoofInterceptLayer(e.layer));
   const rows=[],assignments=new Map();
   for (const source of expectedRows) {
     const anchors=texts.filter(e=>normalizeTailBore(e.text)===source.bore),anchor=anchors.length===1?anchors[0]:null;

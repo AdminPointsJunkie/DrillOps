@@ -10,7 +10,7 @@ export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const SOURCES = PROFILES.ironbark.sources;
 export const DEFAULT_ROOT = PROFILES.ironbark.defaultRoot;
 export const UNC_ROOT = PROFILES.ironbark.uncRoot;
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 const engineNames = ['audit_combined.mjs', 'audit_bore_tails.mjs', 'build_combined_audit_report.mjs', 'portable-workbook.mjs', 'verify_audit_report.mjs'];
 export const localDataRoot = () => path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || APP_DIR, 'AppData', 'Local'), 'DrillOps', 'CAD QAQC');
 export async function sha256(file, options = {}) {
