@@ -7,11 +7,27 @@
   const sections = ['Time Activities', 'Drilling Rates', 'MDR / MSE', 'Downhole Activities', 'Consumables', 'Equipment', 'Personnel', 'Miscellaneous', 'Bit Wear'];
   const states = new Map();
   const money = value => value == null || value === '' ? 'Needs price' : cur(Number(value));
+  const rateCharge = row => {
+    let value = row.charge_basis === 'at_cost' ? 'At cost'
+      : row.charge_basis === 'cost_plus' ? 'Cost + ' + display(row.markup_percent) + '%'
+      : row.charge_basis === 'not_applicable' ? 'Not applicable' : money(row.charge);
+    if (row.additional_charges) value += ' + ' + row.additional_charges;
+    if (row.estimated_charge != null) value += ' (estimate ' + money(row.estimated_charge) + '/' + (row.estimate_unit || row.unit || 'unit') + ')';
+    return value;
+  };
   const display = value => value == null || value === '' ? '—' : String(value);
   const badge = status => '<span class="contract-status ' + esc(contractStatusClass(status)) + '">' + esc(status || 'Not recorded') + '</span>';
   const scopeKey = () => [activeContractor, typeof eosScopeVersion === 'undefined' ? '' : eosScopeVersion, window.businessScopeLabel?.() || ''].join('|');
   const field = (key, label, type = 'text', required = false) => ({key, label, type, required});
   const contractFields = [field('name', 'Name', 'text', true), field('rig_type', 'Rig type'), field('category', 'Category'), field('depth_from', 'Depth from (m)', 'number'), field('depth_to', 'Depth to (m)', 'number'), field('unit', 'Unit', 'text', true), field('charge', 'Charge', 'number'), field('reference_name', 'Reference name'), field('cost_code', 'Cost code'), {...field('status', 'Status'), options: ['Active', 'Inactive', 'Review']}];
+  const sourceRateFields = row => [field('name', 'Name'), field('package', 'Package'), field('rig_type', 'Rig type'), field('rig_no', 'Rig number'), field('category', 'Category'), field('depth_from', 'Depth from (m)'), field('depth_to', 'Depth to (m)'), field('unit', 'Unit'), field('charge_summary', 'Charge'), field('conditions', 'Inclusions and conditions'), field('reference_name', 'Source reference'), field('cost_code', 'Cost code'), field('status', 'Status')].filter(f => row[f.key] != null && row[f.key] !== '');
+  const sourceDocument = schedule => (schedule.rates || []).find(r => r.source_document)?.source_document;
+  const scheduleRigLabel = schedule => [schedule.rig_no, schedule.rig_model].filter(Boolean).join(' · ') || sourceDocument(schedule)?.rig_assignment_summary || 'Rig not verified';
+  function sourceConditions(document) {
+    if (!document) return '';
+    return '<details class="eos-source-conditions"><summary>Contract conditions and source</summary><p>' + esc([document.title, document.package, document.currency, document.tax_basis].filter(Boolean).join(' · ')) + '</p><ul>'
+      + (Array.isArray(document.conditions) ? document.conditions : []).map(condition => '<li>' + esc(condition) + '</li>').join('') + '</ul></details>';
+  }
   const libraryFields = {
     drilling: [field('bit_type', 'Drilling method', 'text', true), field('depth_from', 'Depth from (m)', 'number', true), field('depth_to', 'Depth to (m)', 'number', true), field('rate', 'Charge per metre', 'number', true)],
     hourly: [field('code', 'Reference code', 'text', true), field('description', 'Description'), field('rate', 'Charge', 'number', true), field('unit', 'Unit', 'text', true)],
@@ -94,8 +110,8 @@
       let previousGroup, body = '';
       visible.forEach((row, index) => {
         if (drilling && row.name !== previousGroup) { body += '<tr class="eos-rate-group"><th colspan="6" scope="rowgroup">' + esc(row.name) + '</th></tr>'; previousGroup = row.name; }
-        const values = drilling ? [display(row.depth_from) + ' – ' + display(row.depth_to), row.unit, money(row.charge), row.reference_name, row.cost_code, row.status]
-          : [row.name, row.rig_type, row.category, money(row.charge), row.unit, row.reference_name, row.cost_code, row.status];
+        const values = drilling ? [display(row.depth_from) + ' – ' + display(row.depth_to), row.unit, rateCharge(row), row.reference_name, row.cost_code, row.status]
+          : [row.name, row.rig_type, row.category, rateCharge(row), row.unit, row.reference_name, row.cost_code, row.status];
         body += '<tr>' + values.map((value, i) => '<td>' + (i === 0 ? '<button type="button" class="management-link" data-rate-index="' + index + '">' + esc(display(value)) + '</button>' : i === values.length - 1 ? (value ? badge(value) : '—') : esc(display(value))) + '</td>').join('') + '</tr>';
       });
       const empty = state.section === 'MDR / MSE' ? 'No minimum drilling rate schedule is recorded in this source.' : 'No rates match this category and filters.';
@@ -293,7 +309,7 @@
       const filters = rigFilters[view];
       host.innerHTML = '<div class="management-head"><div><h1 class="management-title">' + title + '</h1><p class="management-subtitle">DEPCO Drilling · ' + esc(scope) + '</p></div><button type="button" class="btn-secondary" data-refresh>Refresh</button></div>'
         + '<div class="management-tabs">' + ['All', 'Active', 'Pending Approval', 'Draft', 'Ended', 'Needs Review'].map(status => '<button type="button" class="management-tab' + ((filters.status || 'All') === status ? ' active' : '') + '" data-rig-status="' + (status === 'All' ? '' : status) + '">' + status + '</button>').join('') + '</div><div class="management-toolbar"><input type="search" class="management-search" aria-label="Search rig schedules" placeholder="Search by schedule or rig" value="' + esc(filters.search) + '"></div><div class="management-table"><div class="tbl-scroll"><table><thead><tr><th>Schedule name</th><th>Rig</th><th>Status</th><th>Start date</th><th>End date</th><th>Rate lines</th></tr></thead><tbody>'
-        + depcoRigSchedulesData.map(s => '<tr data-rig-schedule="' + Number(s.id) + '"><td><button type="button" class="management-link" data-open-rig="' + Number(s.id) + '">' + esc(s.name) + '</button></td><td>' + esc([s.rig_no, s.rig_model].filter(Boolean).join(' · ') || 'Rig not verified') + '</td><td>' + (s.pricing_available ? badge(s.status) + '<small class="eos-rate-source-status">Approved rig schedule</small>' : '<span class="eos-rate-review">' + esc(s.status || 'Needs Review') + ' — unavailable for pricing</span>') + '</td><td>' + esc(contractDateDisplay(s.start_date)) + '</td><td>' + esc(s.end_date ? contractDateDisplay(s.end_date) : 'No end date') + '</td><td>' + Number(s.rate_count ?? s.rates?.length ?? 0) + '</td></tr>').join('')
+        + depcoRigSchedulesData.map(s => '<tr data-rig-schedule="' + Number(s.id) + '"><td><button type="button" class="management-link" data-open-rig="' + Number(s.id) + '">' + esc(s.name) + '</button></td><td>' + esc(scheduleRigLabel(s)) + '</td><td>' + (s.pricing_available ? badge(s.status) + '<small class="eos-rate-source-status">Approved rig schedule</small>' : '<span class="eos-rate-review">' + esc(s.status || 'Needs Review') + ' — unavailable for pricing</span>') + '</td><td>' + esc(contractDateDisplay(s.start_date)) + '</td><td>' + esc(s.end_date ? contractDateDisplay(s.end_date) : 'No end date') + '</td><td>' + Number(s.rate_count ?? s.rates?.length ?? 0) + '</td></tr>').join('')
         + '<tr data-rig-empty hidden><td colspan="6" class="contract-empty">No rig schedules match this view.</td></tr></tbody></table></div></div><p class="eos-rate-count" data-rig-count></p>';
       host.querySelector('[data-refresh]').onclick = () => loadDepcoRigSchedules(view);
       host.querySelectorAll('[data-open-rig]').forEach(button => button.onclick = () => { rigSelection[view] = Number(button.dataset.openRig); renderDepcoRigSchedules(view); });
@@ -316,9 +332,11 @@
     host.querySelector('[data-back]').onclick = () => { rigSelection[view] = null; renderDepcoRigSchedules(view); };
     render(host.querySelector('[data-rig-workspace]'), {
       key: 'rig:' + scopeKey() + ':' + schedule.id, title: schedule.name, status: schedule.status,
-      rows: (schedule.rates || []).map((r, i) => ({...r, id: i, section: r.section || (r.depth_from != null || r.depth_to != null ? 'Drilling Rates' : 'Time Activities'), name: r.name || r.description})),
-      meta: '<span><b>Rig</b> ' + esc([schedule.rig_no, schedule.rig_model].filter(Boolean).join(' · ') || 'Rig not verified') + '</span><span>' + esc(scope) + '</span><span><b>Start / end</b> ' + esc(contractDateDisplay(schedule.start_date)) + ' – ' + esc(schedule.end_date ? contractDateDisplay(schedule.end_date) : 'No end date') + '</span><span><b>Source reference</b> ' + esc(schedule.source_reference || 'Not recorded') + '</span>',
-      notice: schedule.pricing_available ? 'Approved rig schedule. Report dates determine which rates apply. Source rates are read-only.' : 'Unavailable for pricing. The rig assignment and source rates must be verified before this schedule can price reports.'
+      rows: (schedule.rates || []).map((r, i) => ({...r, id: i, charge_summary: rateCharge(r), section: r.section || (r.depth_from != null || r.depth_to != null ? 'Drilling Rates' : 'Time Activities'), name: r.name || r.description})),
+      fields: sourceRateFields,
+      actions: sourceConditions(sourceDocument(schedule)),
+      meta: '<span><b>Rig</b> ' + esc(scheduleRigLabel(schedule)) + '</span><span>' + esc(scope) + '</span><span><b>Start / end</b> ' + esc(contractDateDisplay(schedule.start_date)) + ' – ' + esc(schedule.end_date ? contractDateDisplay(schedule.end_date) : 'No end date') + '</span><span><b>Source reference</b> ' + esc(schedule.source_reference || 'Not recorded') + '</span>',
+      notice: schedule.pricing_available ? 'Approved rig schedule. Report dates determine which rates apply. Source rates are read-only.' : 'Source schedule available for review. Confirm the effective dates, rig assignment and applicable rates before using it to price reports.'
     });
   };
 })();
