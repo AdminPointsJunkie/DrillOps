@@ -6,6 +6,7 @@ internal static class ChecklistStateTests
     private static int assertions;
     private static void Check(bool condition, string name) { assertions++; if (!condition) throw new Exception(name); }
     private static void All(ChecklistState state, ChecklistMark mark, string name) { for (int i = 0; i < 12; i++) Check(state.Mark(i) == mark, name + " item " + i); }
+    private static void Tails(ChecklistState state, ChecklistMark mark, string name) { for (int i = 12; i < 18; i++) Check(state.Mark(i) == mark, name + " tail item " + i); }
     public static int Main()
     {
         try
@@ -45,6 +46,26 @@ internal static class ChecklistStateTests
             state.Reset("carborough"); state.ApplyStatus("complete", ChecklistState.IsVerifiedCompletion(completed), "carborough", 2, 2); All(state, ChecklistMark.Performed, "completed checks retain ticks despite sync failure and exceptions");
             completed["state"] = "failed"; Check(!ChecklistState.IsVerifiedCompletion(completed), "audit failure differs from sync failure");
             completed["state"] = "complete"; completed["run_id"] = ""; Check(!ChecklistState.IsVerifiedCompletion(completed), "missing run id unverified");
+            Check(state.Labels.Length == 18 && state.Labels[15] == "Tail intersection easting (X)" && state.Labels[17] == "Tail intersection elevation (Z)", "six coal seam and XYZ checklist categories");
+            var supportedTails = new Dictionary<string, object> { { "supported", true }, { "total", 6 }, { "passed", 0 }, { "exceptions", 6 }, { "workbook_errors", 1 } };
+            var unsupportedTails = new Dictionary<string, object> { { "supported", false }, { "total", 6 }, { "passed", 6 }, { "reason", "No Carborough seam source configured" } };
+            state.Reset("ironbark"); Tails(state, ChecklistMark.Empty, "tails await first run");
+            state.ApplyStatus("complete", false, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.Empty, "unverified tail results cannot tick");
+            state.ApplyStatus("complete", true, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.Performed, "tail exceptions and source issues do not erase executed coverage");
+            state.Disconnected(); Tails(state, ChecklistMark.Performed, "completed tail results survive connection loss");
+            state.BeginRun("ironbark"); Tails(state, ChecklistMark.Empty, "new run clears old tail marks");
+            state.ApplyStatus("complete", true, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.Empty, "stale complete poll cannot restore old tail marks");
+            state.ApplyStatus("running", false, "ironbark", 0, 0, supportedTails); Tails(state, ChecklistMark.Empty, "tails remain unticked while running");
+            state.ApplyStatus("complete", true, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.Performed, "tail run completes");
+            state.ApplyStatus("failed", false, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.Empty, "failed run clears tail coverage");
+            state.SelectHistory(true, "ironbark", 1, 1); Tails(state, ChecklistMark.NotChecked, "old history never claims tail checks");
+            state.SelectHistory(true, "carborough", 1, 1); Tails(state, ChecklistMark.NotChecked, "old CD history remains not checked");
+            state.SelectHistory(true, "carborough", 1, 1, unsupportedTails); Tails(state, ChecklistMark.NotConfigured, "unsupported CD tails cannot be green even with stale counts");
+            state.ApplyStatus("idle", false, "ironbark", 1, 1, supportedTails); Tails(state, ChecklistMark.NotConfigured, "selected CD history cannot adopt Ironbark coverage");
+            state.Reset("carborough"); Tails(state, ChecklistMark.NotConfigured, "CD initially identifies missing tail configuration");
+            state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", true }, { "total", 0 }, { "workbook_errors", 1 } }); Tails(state, ChecklistMark.NotChecked, "unreadable source without rows is not no-applicable-data");
+            state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", true }, { "total", 0 }, { "workbook_errors", 0 } }); Tails(state, ChecklistMark.NotApplicable, "supported zero tail records are not applicable");
+            state.SelectHistory(true, "ironbark", 1, 1, new Dictionary<string, object> { { "supported", "true" }, { "total", 6 } }); Tails(state, ChecklistMark.NotChecked, "malformed support flag cannot establish tail coverage");
             Console.WriteLine("Checklist state tests passed: " + assertions + " assertions."); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }

@@ -32,4 +32,9 @@ test('Carborough keeps C/R/STK distinct, respects explicit pickup links, exclude
   assert.equal(audit.gas.rows.find(row=>row.bore==='CD1700C').expectedRegisterValue,2.25);
   assert.equal(audit.gas.rows.find(row=>row.bore==='CD1700R').expectedRegisterValue,2.75);
   assert.ok(audit.gas.rows.every(row=>row.status==='PASS'));
+  assert.equal(audit.tails.supported,false);assert.equal(audit.tails.rowCount,0);assert.match(audit.tails.reason,/not configured/);
+  const report=path.join(temp,'report.xlsx'),verification=path.join(temp,'verification.json');
+  await exec(process.execPath,[fileURLToPath(new URL('../engine/build_combined_audit_report.mjs',import.meta.url)),'--input',out,'--output',report,'--preview-dir',path.join(temp,'previews')],{windowsHide:true,timeout:30000});
+  await exec(process.execPath,[fileURLToPath(new URL('../engine/verify_audit_report.mjs',import.meta.url)),report,path.join(temp,'verified'),verification],{windowsHide:true,timeout:30000});
+  const checked=JSON.parse(await fs.readFile(verification,'utf8'));assert.equal(checked.allCellsVerified,true);assert.equal(checked.sheets.length,11);assert.ok(checked.sheets.some(s=>s.name==='Tail Details'));
 });

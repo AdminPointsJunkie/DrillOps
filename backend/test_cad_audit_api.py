@@ -48,7 +48,7 @@ def api(monkeypatch):
     monkeypatch.setattr(registers,'current_auth_user',lambda request:auth)
     def save(cur,parsed,project):
         saved.append((deepcopy(parsed),deepcopy(project)))
-        return dict(records=len(parsed['records']))
+        return dict(records=len(parsed['records']),warnings=parsed.get('warnings',[]))
     monkeypatch.setattr(registers,'save_import',save)
     app=FastAPI();app.include_router(registers.create_register_router(lambda:conn))
     with TestClient(app) as client:yield SimpleNamespace(client=client,conn=conn,scope=scope,auth=auth,saved=saved)
@@ -170,6 +170,46 @@ def test_invalid_manifest_is_rejected_without_writes(api):
     response=api.client.post('/project-registers/cad-audit',files=files)
     assert response.status_code==400 and 'checksum' in response.json()['detail']
     assert not api.saved and not any('UPDATE ' in q for q,_ in api.conn.calls)
+
+
+def test_dynamic_tail_fingerprints_above_old_limit_and_input_warnings_round_trip(api):
+    from cad_audit import tail_set_checksum
+    from test_cad_tails import tail_fixture, tail_bundle
+    report,metadata,verified=tail_fixture()
+    for index in range(2,42):
+        role=f'tailWorkbook{index:03d}';name=f'Blank{index:03d}.xlsx'
+        copy=metadata['report'].rsplit('/',1)[0]+'/source-copies/'+name
+        original=report['tailWorkbookSet']['path']+'/'+name
+        report['inputs'][role]=dict(path=copy,sha256='f'*64)
+        metadata['sources'].append(dict(Role=role,Source=original,Copy=copy,CopyHash='f'*64,SourceHashBefore='f'*64,HashVerified=True))
+        for snapshot in (report['tailWorkbookSet'],metadata['tailWorkbookSet']):snapshot['files'].append(dict(name=name,role=role))
+        report['tails']['workbookErrors'].append(dict(sourceRole=role,sourceFile=copy,error='No valid borehole ID in blank template'))
+    report['tails']['inputWorkbookCount']=41
+    metadata['tails'].update(inputWorkbookCount=41,workbookErrorCount=40)
+    raw,manifest=tail_bundle((report,metadata,verified))
+    files={key:(name,content,'application/json') for key,name,content in zip(
+        ('audit','metadata','verification'),('combined-audit.json','run-metadata.json','verification.json'),raw)}
+    files['manifest']=('manifest.json',json.dumps(manifest).encode(),'application/json')
+    hashes={s['Role']:s['CopyHash'] for s in metadata['sources']}
+    hashes['tailWorkbookSet']=tail_set_checksum(report['tailWorkbookSet'])
+    data={'fingerprints':json.dumps(hashes)}
+    assert 2000<len(data['fingerprints'])<131072
+    response=api.client.post('/project-registers/cad-audit',data=data,files=files)
+    assert response.status_code==200 and response.json()['state']=='imported'
+    assert len(response.json()['warnings'])==40 and len(api.saved)==1
+    parsed=api.saved[0][0]
+    assert parsed['records'][-1]['status']=='Passed'
+    api.conn.old=dict(id=17,project_id=10,sha256=parsed['sha256'],generated_at=parsed['generated_at'])
+    response=api.client.post('/project-registers/cad-audit',data=data,files=files)
+    assert response.status_code==200 and response.json()['state']=='unchanged'
+    assert len(response.json()['warnings'])==40 and len(api.saved)==1
+    assert all(params[-1]=='company-a' for sql,params in api.conn.calls if sql.startswith('UPDATE project_register_records'))
+
+
+def test_oversize_source_fingerprints_are_rejected_before_writes(api):
+    response=post(api,fingerprints=' '*131073)
+    assert response.status_code==400 and response.json()['detail']=='Invalid source fingerprints.'
+    assert not api.saved and not any('UPDATE ' in sql for sql,_ in api.conn.calls)
 
 
 def test_older_run_is_rejected_company_wide_across_destinations(api):

@@ -1,7 +1,9 @@
 """Full-tab CSV exports using the uploaded 1Point column contract."""
 import csv
 import io
+import json
 import re
+from hashlib import sha256
 from pathlib import Path
 from tempfile import SpooledTemporaryFile
 from urllib.parse import quote
@@ -16,6 +18,7 @@ from borehole_dates import normalise_date_fields
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ERROR_CODES
+from borehole_export_receipts import record_export_prepared
 
 
 def write_csv(output, columns, records):
@@ -31,12 +34,15 @@ def write_csv(output, columns, records):
     return count
 
 
-def write_workbook(output, columns_by_sheet, records, sheet_order=None):
+def write_workbook(output, columns_by_sheet, records, sheet_order=None, snapshot=None):
     """Stream the original tabs and columns; source text never becomes a formula."""
     book = Workbook(write_only=True)
     order = [s for s in (sheet_order or SHEETS) if s in columns_by_sheet]
     sheets = {name: book.create_sheet(name) for name in order}
     counts = {name: 0 for name in order}
+    def fingerprint(value):
+        if snapshot is not None:
+            snapshot.update((json.dumps(value,ensure_ascii=False,separators=(',',':'),default=str)+'\n').encode('utf-8'))
 
     def cells(sheet, values):
         for value in values:
@@ -50,10 +56,13 @@ def write_workbook(output, columns_by_sheet, records, sheet_order=None):
     try:
         for name, sheet in sheets.items():
             sheet.append(list(cells(sheet, columns_by_sheet[name])))
+            fingerprint([name,columns_by_sheet[name]])
         for row in records:
             name = row['sheet']
             fields = normalise_date_fields(row['fields'])
-            sheets[name].append(list(cells(sheets[name], [fields.get(c) for c in columns_by_sheet[name]])))
+            values = [fields.get(c) for c in columns_by_sheet[name]]
+            sheets[name].append(list(cells(sheets[name], values)))
+            fingerprint([name,values])
             counts[name] += 1
         book.save(output)
     finally:
@@ -115,10 +124,13 @@ def create_borehole_export_router(get_conn):
                     FROM source r LEFT JOIN edits e USING(sheet,source_row)
                     WHERE r.sheet=ANY(%s::text[]) ORDER BY array_position(%s::text[],r.sheet),r.source_row''',
                     (str(job['id']), str(job['id']), str(job['id']), order, order))
-                    counts = write_workbook(output, columns, cur, order)
+                    snapshot = sha256()
+                    counts = write_workbook(output, columns, cur, order, snapshot)
                 expected = job['summary'].get('counts', {})
                 if any(name in expected and counts[name] != expected[name] for name in order):
                     raise HTTPException(422, 'Export row counts do not match the original import. No workbook was downloaded.')
+                with conn.cursor() as cur:
+                    record_export_prepared(cur,job,output,counts,snapshot.hexdigest())
             return download(output, Path(job['filename']).stem + ' - DrillOps.xlsx',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sum(counts.values()))
         except Exception:

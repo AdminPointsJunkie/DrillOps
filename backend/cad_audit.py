@@ -39,8 +39,11 @@ PROFILES = {
     },
 }
 AUDIT_PATH='12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/audit-data/runs'
-CAD_COLUMNS=('CAD collar QAQC','CAD gas QAQC','CAD audit date','CAD source check')
-DEPENDENCIES={'collar':('master','survey','baseDwg'),'gas':('gasRegister','baseDwg','gasDwg')}
+CAD_COLUMNS=('CAD collar QAQC','CAD gas QAQC','CAD tails QAQC','CAD tails audit date','CAD tails findings','CAD audit date','CAD source check')
+DEPENDENCIES={'collar':('master','survey','baseDwg'),'gas':('gasRegister','baseDwg','gasDwg'),'tails':('baseDwg',)}
+TAIL_FIELDS={'seamRoofRL':2,'seamRoofDepth':2,'thickness':2,'roofInterceptX':3,'roofInterceptY':3,'roofInterceptZ':3}
+TAIL_LABELS={'seamRoofRL':'Seam roof RL','seamRoofDepth':'Seam roof depth','thickness':'Seam thickness',
+             'roofInterceptX':'Roof intercept X','roofInterceptY':'Roof intercept Y','roofInterceptZ':'Roof intercept Z'}
 LEGACY='Unbound legacy audit / rerun'
 # Current Queensland audits use UTC+10; no Windows tzdata package is required.
 AUDIT_TIMEZONE=timezone(timedelta(hours=10),'Australia/Brisbane')
@@ -88,7 +91,68 @@ def windows_path(value):
     return ntpath.normcase(ntpath.normpath(path))
 
 
-def validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile):
+def tail_sources(report,meta,profile):
+    """Bind a variable workbook population without inventing coverage for old runs."""
+    sources=dict(profile['sources']);section=report.get('tails')
+    if section is None:
+        if report.get('tailWorkbookSet') or meta.get('tailWorkbookSet'):
+            raise ValueError('Tail workbook provenance has no corresponding audit section.')
+        return sources,False
+    if not isinstance(section,dict) or not isinstance(section.get('supported'),bool):
+        raise ValueError('Tail audit configuration is invalid.')
+    if not section['supported']:
+        if (section.get('rows') or section.get('workbookErrors') or section.get('inputWorkbookCount') or
+                report.get('tailWorkbookSet') or meta.get('tailWorkbookSet')):
+            raise ValueError('An unconfigured site cannot include tail audit evidence.')
+        return sources,False
+    if profile['key']!='ironbark' or section.get('seam')!='LHD':
+        raise ValueError('Coal seam tail checks are configured only for Ironbark LHD.')
+    snapshot=report.get('tailWorkbookSet')
+    if not isinstance(snapshot,dict) or snapshot!=meta.get('tailWorkbookSet'):
+        raise ValueError('Tail workbook set and completion metadata differ.')
+    folder=windows_path(snapshot.get('path'));files=snapshot.get('files')
+    if not isinstance(files,list) or len(files)>500 or section.get('inputWorkbookCount')!=len(files):
+        raise ValueError('Tail audit requires a bound set of at most 500 workbooks.')
+    names=set()
+    for index,item in enumerate(files,1):
+        if not isinstance(item,dict):raise ValueError('Tail workbook set is invalid.')
+        name=item.get('name');role=item.get('role')
+        if (not isinstance(name,str) or ntpath.basename(name)!=name or '/' in name or
+                ntpath.splitext(name)[1].casefold()!='.xlsx' or name.casefold() in names or
+                role!='tailWorkbook'+str(index).zfill(3)):
+            raise ValueError('Tail workbook names or roles are invalid or duplicated.')
+        names.add(name.casefold());sources[role]=ntpath.join(folder,name).replace('\\','/')
+    rows=section.get('rows');errors=section.get('workbookErrors');counts=meta.get('tails') or {}
+    if (not isinstance(counts,dict) or not isinstance(rows,list) or not isinstance(errors,list) or section.get('rowCount')!=len(rows) or
+            counts.get('rowCount')!=len(rows) or counts.get('inputWorkbookCount')!=len(files) or counts.get('workbookErrorCount')!=len(errors)):
+        raise ValueError('Tail audit and completion metadata have different input or row counts.')
+    roles={item['role'] for item in files};represented=set()
+    if not roles and (rows or not errors):raise ValueError('An empty tail folder must have a visible input finding and no borehole results.')
+    for item in [*rows,*errors]:
+        if not roles and isinstance(item,dict) and item.get('sourceRole') is None and item.get('sourceFile') is None:continue
+        if not isinstance(item,dict) or item.get('sourceRole') not in roles:
+            raise ValueError('Tail evidence has no matching source workbook.')
+        dependencies=item.get('sourceRoles',[item['sourceRole']])
+        if (not isinstance(dependencies,list) or not dependencies or any(not isinstance(v,str) for v in dependencies) or len(set(dependencies))!=len(dependencies) or
+                item['sourceRole'] not in dependencies or set(dependencies)-roles):
+            raise ValueError('Tail evidence workbook dependencies are invalid.')
+        represented.update(dependencies)
+        if windows_path(item.get('sourceFile'))!=windows_path((report.get('inputs') or {}).get(item['sourceRole'],{}).get('path')):
+            raise ValueError('Tail evidence workbook path does not match its source role.')
+    if represented!=roles:raise ValueError('Every tail workbook must have audited rows or a visible input finding.')
+    if any(not isinstance(item.get('error'),str) or not item['error'].strip() for item in errors):
+        raise ValueError('Tail input findings must describe the workbook error.')
+    return sources,True
+
+
+def tail_set_checksum(snapshot):
+    # A separately re-enumerated filename membership check catches new or
+    # removed workbooks even when every surviving workbook hash is unchanged.
+    names=sorted(item['name'].lower() for item in snapshot['files'])
+    return hashlib.sha256('\n'.join(names).encode('utf-8')).hexdigest()
+
+
+def validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile,sources):
     data=read_json(manifest)
     if not isinstance(data,dict) or data.get('format')!='drillops-cad-audit/v1' or data.get('completed') is not True:
         raise ValueError('A completed DrillOps CAD audit manifest is required.')
@@ -118,11 +182,12 @@ def validate_manifest(content,metadata,verification,manifest,report,meta,verifie
         raise ValueError('Report output is not in its declared audit run folder.')
     copy_dir=ntpath.join(run_dir,'source-copies')
     rows=data.get('inputs')
-    sources=profile['sources']
     if not isinstance(rows,list) or len(rows)!=len(sources) or any(not isinstance(r,dict) for r in rows):
-        raise ValueError('Manifest must contain all five source dependencies.')
+        raise ValueError('Manifest must contain all configured source dependencies.')
     by_role={r.get('role'):r for r in rows}
     if set(by_role)!=set(sources): raise ValueError('Manifest has duplicate or missing source roles.')
+    if data.get('tail_workbook_set')!=report.get('tailWorkbookSet'):
+        raise ValueError('Manifest tail workbook set does not match the audit snapshot.')
     inputs=report.get('inputs')
     if not isinstance(inputs,dict): raise ValueError('Audit input provenance is missing.')
     for role,path in sources.items():
@@ -133,6 +198,8 @@ def validate_manifest(content,metadata,verification,manifest,report,meta,verifie
         if source.get('Role',role)!=role: raise ValueError('Source role does not match its metadata.')
         if windows_path(item.get('path'))!=windows_path(source.get('Source')):
             raise ValueError('Manifest source path does not match completion metadata: '+role)
+        if role.startswith('tailWorkbook') and windows_path(source.get('Source'))!=windows_path(path):
+            raise ValueError('Tail workbook source is outside its declared folder snapshot.')
         copy_path=windows_path(item.get('copy_path'))
         if copy_path!=windows_path(source.get('Copy')) or ntpath.dirname(copy_path)!=copy_dir or ntpath.basename(copy_path)!=path.rsplit('/',1)[-1].casefold():
             raise ValueError('Source copy does not belong to the declared run: '+role)
@@ -180,6 +247,29 @@ def numeric(value):
 
 def evidence_state(group,row):
     """A status label alone is not evidence; keep spatial ambiguity in review."""
+    if group=='tails':
+        if row.get('seam')!='LHD':return 'unknown','Tail evidence does not identify the configured LHD seam.'
+        if row['status']=='REVIEW':return 'unknown',None
+        checks=row.get('checks');expected=row.get('expected');cad=row.get('cad')
+        if (not isinstance(checks,list) or len(checks)!=len(TAIL_FIELDS) or any(not isinstance(c,dict) or not isinstance(c.get('field'),str) for c in checks) or
+                {c.get('field') for c in checks}!=set(TAIL_FIELDS) or not isinstance(expected,dict) or not isinstance(cad,dict)):
+            return 'unknown','Required seam annotation and intercept checks are missing or invalid.'
+        # A new engine status, missing match or ambiguous candidate cannot become
+        # a pass simply because the row's summary label says PASS.
+        if any(c.get('status') not in ('PASS','FAIL','REVIEW') for c in checks):return 'unknown','Tail checks require review.'
+        if row['status']=='FAIL' or any(c['status']=='FAIL' for c in checks):return 'incomplete',None
+        if any(c['status']=='REVIEW' for c in checks):return 'unknown','Tail checks require review.'
+        for check in checks:
+            key=check['field'];decimals=TAIL_FIELDS[key]
+            values=[numeric(v) for v in (expected.get(key),cad.get(key),check.get('expected'),check.get('cad'))]
+            if any(v is None for v in values) or check.get('decimals')!=decimals:
+                return 'unknown','Required seam annotation or intercept values are missing or invalid.'
+            if abs(values[0]-values[2])>1e-8 or abs(values[1]-values[3])>1e-8:
+                return 'unknown','Tail check values disagree with their recorded evidence.'
+            rounded=[math.floor(v*(10**decimals)+0.5+1e-7) for v in values[:2]]
+            if rounded[0]!=rounded[1]:return 'incomplete','CAD '+TAIL_LABELS[key].lower()+' differs at '+str(decimals)+' decimal places.'
+        if any(str(i.get('severity','')).casefold() not in ('low','pass') for i in row['issues']):return 'unknown',None
+        return 'complete',None
     if row['status']=='FAIL': return 'incomplete',None
     if group=='collar':
         values=[(row.get(key) or {}) for key in ('survey','master','cad')]
@@ -217,7 +307,10 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
     if not all(isinstance(v,dict) for v in (report,meta,verified)):raise ValueError('Choose the three JSON files from one completed audit run.')
     profile=PROFILES.get(report.get('site'))
     if not profile:raise ValueError('This import expects an Ironbark or Carborough Downs combined CAD audit.')
-    sources=profile['sources']
+    if not isinstance(report.get('inputs'),dict):raise ValueError('Audit input provenance is missing.')
+    sources,has_tails=tail_sources(report,meta,profile)
+    dependencies={group:roles for group,roles in DEPENDENCIES.items() if group!='tails'}
+    if has_tails:dependencies['tails']=('baseDwg','tailWorkbookSet',*[role for role in sources if role.startswith('tailWorkbook')])
     for key in ('profile','site','siteName'):
         if meta.get(key) is not None and profile_for_site(meta[key])['key']!=profile['key']:
             raise ValueError('Audit and completion metadata identify different sites.')
@@ -229,12 +322,14 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
     if meta.get('allAnalysisUsedLocalCopies') is not True or meta.get('sourceFilesUnchanged') is not True:
         raise ValueError('The audit must confirm source files were unchanged and analysis used copies.')
     sheets={'Summary','Collar Exceptions','Collar All','Gas Exceptions','Gas All','Source Quality','Audit Basis'}
+    if has_tails:sheets.update(('Tail Exceptions','Tail All','Tail Details','Tail Inputs'))
     verified_sheets={s.get('name') for s in verified.get('sheets',[]) if isinstance(s,dict)} or set(verified.get('renderedSheets',[]))
     if not sheets<=verified_sheets or verified.get('formulaErrors') or verified.get('allCellsVerified') is False:
         raise ValueError('Report verification is incomplete or contains errors.')
     if verified.get('workbook')!=meta.get('report'):raise ValueError('Verification and run metadata refer to different reports.')
     fingerprints={} if fingerprints is None else fingerprints
-    if not isinstance(fingerprints,dict) or set(fingerprints)-set(sources):raise ValueError('Invalid source fingerprints.')
+    allowed_fingerprints=set(sources)|({'tailWorkbookSet'} if has_tails else set())
+    if not isinstance(fingerprints,dict) or set(fingerprints)-allowed_fingerprints:raise ValueError('Invalid source fingerprints.')
     source_meta={}
     for source in meta.get('sources',[]):
         if not isinstance(source,dict):raise ValueError('Source metadata is invalid.')
@@ -252,26 +347,32 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
             analysis_hash=checksum(conversion.get('auditCopyHash'))
             if windows_path(conversion.get('auditCopy'))!=windows_path(report.get('inputs',{}).get('master',{}).get('path')):
                 raise ValueError('Converted master input does not match its completion metadata.')
-        if role in ('master','survey','gasRegister') and checksum(report.get('inputs',{}).get(role,{}).get('sha256'))!=analysis_hash:
+        if role not in ('baseDwg','gasDwg') and checksum(report.get('inputs',{}).get(role,{}).get('sha256'))!=analysis_hash:
             raise ValueError('Audit inputs and completion metadata have different checksums: '+filename)
         current=fingerprints.get(role)
         source_checks[role]='Not rechecked' if current is None else 'Unchanged' if checksum(current)==source_hashes[role] else 'Source changed'
-    manifest_data=validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile) if manifest is not None else None
+    if has_tails:
+        source_hashes['tailWorkbookSet']=tail_set_checksum(report['tailWorkbookSet'])
+        current=fingerprints.get('tailWorkbookSet')
+        source_checks['tailWorkbookSet']='Not rechecked' if current is None else 'Unchanged' if checksum(current)==source_hashes['tailWorkbookSet'] else 'Source changed'
+    manifest_data=validate_manifest(content,metadata,verification,manifest,report,meta,verified,source_meta,profile,sources) if manifest is not None else None
     bound=manifest_data is not None
     local_generated=generated.astimezone(AUDIT_TIMEZONE)
     records=[];seen=set();date=local_generated.date().isoformat();warnings=[]
     checked_at=datetime.now(timezone.utc).isoformat()
-    for group,roles in DEPENDENCIES.items():
+    for group,roles in dependencies.items():
         section=report.get(group,{});rows=section.get('rows')
         if not isinstance(rows,list) or len(rows)>10000 or section.get('rowCount')!=len(rows):raise ValueError('Audit row count does not match its records.')
-        expected=meta.get(group,{}).get('finalPickupBores' if group=='collar' else 'registerBores')
+        expected=meta.get(group,{}).get({'collar':'finalPickupBores','gas':'registerBores','tails':'rowCount'}[group])
         if expected!=len(rows):raise ValueError('Audit and completion metadata have different row counts.')
         fresh=worst_freshness(source_checks[k] for k in roles)
         for index,row in enumerate(rows,1):
             if not isinstance(row,dict):raise ValueError('Audit record is invalid.')
             hole=str(row.get('bore','')).strip().upper()
-            if not hole or len(hole)>200 or (group,hole) in seen or row.get('status') not in ('PASS','FAIL'):
+            if not hole or len(hole)>200 or (group,hole) in seen or row.get('status') not in (('PASS','FAIL','REVIEW') if group=='tails' else ('PASS','FAIL')):
                 raise ValueError('Audit contains a missing/duplicate borehole or invalid status.')
+            if group=='tails' and not re.fullmatch(r'IB[- ]?\d[A-Z0-9 -]*',hole):
+                raise ValueError('Ironbark tail evidence contains a borehole from another site or an invalid identity.')
             seen.add((group,hole));issues=row.get('issues',[])
             if not isinstance(issues,list) or any(not isinstance(i,dict) for i in issues):raise ValueError('Invalid audit findings.')
             evidence_result,reason=evidence_state(group,{**row,'issues':issues})
@@ -281,28 +382,36 @@ def parse_audit(content,metadata,verification,fingerprints=None,manifest=None):
             detail='; '.join([str(i.get('issue','')) for i in issues]+([reason] if reason else [])) or 'Checks passed in the recorded audit.'
             metrics=dict(group=group,site=profile['site'],profile=profile['key'],gas_metric=profile['gas_metric'],state=state,audit_at=generated.isoformat(),run_id=meta.get('runId'),
                          source_check=fresh if bound else 'Unbound legacy audit',checked_at=checked_at,detail=detail,
-                         audit_status=row['status'],manifest_bound=bound,run_groups=list(DEPENDENCIES),source_checks={k:source_checks[k] for k in roles},
+                         audit_status=row['status'],manifest_bound=bound,run_groups=list(dependencies),source_checks={k:source_checks[k] for k in roles},
                          source_hashes={k:source_hashes[k] for k in roles},evidence=row)
             fields={'Borehole':hole,'Audit date':date,'Check':group,'Outcome':status,'Findings':detail,
-                    'Drawing':sources['baseDwg' if group=='collar' else 'gasDwg'].rsplit('/',1)[-1]}
-            cad=row.get('cad' if group=='collar' else 'plot') or {}
+                    'Drawing':sources['gasDwg' if group=='gas' else 'baseDwg'].rsplit('/',1)[-1]}
+            cad=row.get('plot' if group=='gas' else 'cad') or {}
             fields['CAD handle']=cad.get('handle') if isinstance(cad,dict) else None
             if group=='collar':
                 for label,key in [('Final survey','survey'),('Master','master'),('CAD','cad')]:
                     values=row.get(key) or {}
                     for axis in 'xyz':fields[label+' '+axis.upper()]=values.get(axis) if isinstance(values,dict) else None
-            else:fields.update({'Gas metric':profile['gas_metric'],'Expected gas value':row.get('expectedRegisterValue'),'CAD gas value':cad.get('value') if isinstance(cad,dict) else None})
+            elif group=='gas':fields.update({'Gas metric':profile['gas_metric'],'Expected gas value':row.get('expectedRegisterValue'),'CAD gas value':cad.get('value') if isinstance(cad,dict) else None})
+            else:
+                fields.update({'Seam':row.get('seam'),'Tail workbook':row.get('sourceFile')})
+                for key,label in TAIL_LABELS.items():
+                    field_label=label[0].lower()+label[1:]
+                    fields['Expected '+field_label]=row['expected'].get(key) if isinstance(row.get('expected'),dict) else None
+                    fields['CAD '+field_label]=cad.get(key) if isinstance(cad,dict) else None
             records.append(dict(kind='cad_audit',sheet='CAD '+group,source_key=group+':'+hole,identifier=hole,hole_id=hole,
                 site_id='',year=str(local_generated.year),record_date=date,status=status,fields=fields,metrics=metrics,source_row=index))
     if not records:raise ValueError('No CAD audit records were found.')
     if not bound:warnings.append(LEGACY+'. Original three-file imports cannot establish drawing provenance.')
+    if has_tails:
+        warnings.extend('Tail input review — '+(ntpath.basename(item['sourceFile']) if item.get('sourceFile') else 'workbook folder')+': '+str(item['error']) for item in report['tails']['workbookErrors'])
     if any(v!='Unchanged' for v in source_checks.values()):warnings.append('Changed or unchecked sources require a fresh audit before showing a current pass.')
     # A structured digest preserves the boundaries of the original files.
     parts=[hashlib.sha256(v).hexdigest() for v in (content,metadata,verification)]
     parts.extend([hashlib.sha256(manifest).hexdigest() if manifest is not None else None,fingerprints])
     digest=hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest()
     return dict(kind='cad_audit',label='CAD audit',filename=profile['label']+' CAD audit '+str(meta.get('runId','')),sha256=digest,
-                records=records,sheets=['CAD collar','CAD gas'],ignored_sheets=[],warnings=warnings,replace_all=True,
+                records=records,sheets=['CAD '+group for group in dependencies],ignored_sheets=[],warnings=warnings,replace_all=True,
                 generated_at=generated.isoformat(),source_checks=source_checks,source_metadata=meta,manifest=manifest_data,
                 manifest_bound=bound,source_hashes=source_hashes,checked_at=checked_at,profile=profile['key'],site=profile['site'])
 
@@ -362,6 +471,10 @@ def cad_collar_fields(registers):
     result=[]
     for (_,site,hole),rows in sorted(groups.items()):
         fields={'CAD '+r['metrics']['group']+' QAQC':r['status'] for r in rows}
+        for row in rows:
+            if row['metrics']['group']=='tails':
+                fields['CAD tails audit date']=row['record_date']
+                fields['CAD tails findings']=row['metrics'].get('detail','')
         latest=max(rows,key=lambda r:date_key(r['metrics'].get('audit_at')))
         fields['CAD audit date']=latest['record_date']
         fields['CAD source check']=worst_freshness(r['metrics'].get('source_check','Not rechecked') for r in rows)
@@ -445,7 +558,7 @@ def cad_metrics(registers):
     """Input must use the current site snapshot before cohort filtering."""
     from qaqc_trackers import metric
     selected=select_latest_cad_records(registers);result=[]
-    for group,title in [('collar','CAD collar agreement'),('gas','CAD gas annotation agreement')]:
+    for group,title in [('collar','CAD collar agreement'),('gas','CAD gas annotation agreement'),('tails','Coal seam tail and intersection agreement')]:
         rows=[r for r in selected if r['metrics']['group']==group]
         if not rows:continue
         dates=sorted({r['record_date'].isoformat() if hasattr(r['record_date'],'isoformat') else str(r['record_date']) for r in rows})

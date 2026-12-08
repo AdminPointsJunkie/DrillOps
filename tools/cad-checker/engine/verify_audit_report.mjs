@@ -9,7 +9,7 @@ const workbook = await loadWorkbook(input);
 const actual = snapshot(workbook);
 const expected = JSON.parse(await fs.readFile(input + '.expected.json', 'utf8'));
 assert.deepEqual(actual, expected, 'Reopened workbook must preserve every cell, table and merged range');
-assert.deepEqual(actual.map(s => s.name), ['Summary', 'Collar Exceptions', 'Collar All', 'Gas Exceptions', 'Gas All', 'Source Quality', 'Audit Basis']);
+assert.deepEqual(actual.map(s => s.name), ['Summary', 'Collar Exceptions', 'Collar All', 'Gas Exceptions', 'Gas All', 'Tail Exceptions', 'Tail All', 'Tail Details', 'Tail Inputs', 'Source Quality', 'Audit Basis']);
 for (const sheet of actual) for (const row of sheet.values) for (const value of row) {
   if (typeof value === 'string' && /^#(REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|SPILL!|CALC!)$/.test(value)) throw new Error(`Spreadsheet error in ${sheet.name}: ${value}`);
 }

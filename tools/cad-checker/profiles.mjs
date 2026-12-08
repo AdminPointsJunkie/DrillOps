@@ -2,6 +2,7 @@ export const PROFILES = Object.freeze({
   ironbark: Object.freeze({
     key: 'ironbark', name: 'Ironbark', defaultRoot: 'H:\\7. Tech Services', uncRoot: '\\\\IB-FILE-01\\Ironbark_No1\\7. Tech Services',
     masterSheet: 'All Holes Final', reportPrefix: 'Ironbark', masterFormat: '.xlsx',
+    tails: Object.freeze({folder: '12. Exploration/0. 2026/9_Borehole QAQC/AutoCAd Audit/Borehole Tails', seam: 'LHD'}),
     sources: Object.freeze({
       master: '12. Exploration/IB Master Borehole Spreadsheet.xlsx',
       survey: '12. Exploration/2. Survey Request/IB- Survey Requests.xlsx',

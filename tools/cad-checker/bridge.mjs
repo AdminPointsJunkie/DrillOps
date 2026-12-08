@@ -12,7 +12,7 @@ export async function startBridge(config, options = {}) {
   const profile = getProfile(config.profile);
   const secret = crypto.randomBytes(32).toString('hex'), secretBytes = Buffer.from(secret);
   const created = Date.now(); let lastActive = created, port;
-  let currentRun = null, state = {state: 'idle', run_id: '', profile: profile.key, site: profile.name, site_name: profile.name, progress: 0, message: `Ready. ${profile.name} collar and gas checks.`, summary: null, sync: {ok: false, message: 'Not synced'}, history: await (options.historyLoader || loadHistory)()};
+  let currentRun = null, state = {state: 'idle', run_id: '', profile: profile.key, site: profile.name, site_name: profile.name, progress: 0, message: `Ready. ${profile.name} ${profile.tails ? 'collar, gas and coal seam point' : 'collar and gas'} checks.`, summary: null, sync: {ok: false, message: 'Not synced'}, history: await (options.historyLoader || loadHistory)()};
   const reply = (res, code, value, origin) => {
     const headers = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Origin'};
     if (origin && ORIGINS.has(origin)) headers['Access-Control-Allow-Origin'] = origin;
@@ -63,9 +63,10 @@ export async function startBridge(config, options = {}) {
         try { return reply(res, 200, await (options.bundleReader || readBundle)(currentRun.runPath), origin); }
         catch (error) { return reply(res, 409, {error: error.message}, origin); }
       }
-      if (Object.keys(body).some(k => !['ok', 'message'].includes(k)) || typeof body.ok !== 'boolean' || typeof body.message !== 'string' || body.message.length > 1000) return reply(res, 400, {error: 'Invalid sync result'}, origin);
+      if (Object.keys(body).some(k => !['ok', 'message', 'run_id'].includes(k)) || typeof body.ok !== 'boolean' || typeof body.message !== 'string' || body.message.length > 1000 || (Object.hasOwn(body, 'run_id') && (typeof body.run_id !== 'string' || !/^[A-Za-z0-9_-]{5,80}$/.test(body.run_id)))) return reply(res, 400, {error: 'Invalid sync result'}, origin);
       if (state.state !== 'complete') return reply(res, 409, {error: 'Audit is not complete'}, origin);
-      state.sync = {ok: body.ok, message: body.message};
+      if (Object.hasOwn(body, 'run_id') && body.run_id !== state.run_id) return reply(res, 409, {error: 'Sync result belongs to a different audit run'}, origin);
+      state.sync = {ok: body.ok, message: body.message, run_id: state.run_id};
       return reply(res, 200, {saved: true}, origin);
     } catch { if (!res.headersSent) reply(res, 500, {error: 'Local checker request failed'}, origin); else res.end(); }
   });

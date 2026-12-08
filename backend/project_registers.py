@@ -185,7 +185,7 @@ def create_register_router(get_conn):
             with conn.cursor() as cur:
                 access(cur,request)
                 cur.execute("""SELECT id,filename,created_at,summary->'records' AS records,
-                    payload->>'generated_at' AS audit_date,payload->'source_checks' AS source_checks,
+                    payload->>'generated_at' AS audit_date,payload->'source_checks' AS source_checks,payload->'warnings' AS warnings,
                     COALESCE(payload->>'site','Ironbark No.1') AS site
                     FROM project_register_imports WHERE workspace_id=%s AND kind='cad_audit'
                     ORDER BY id DESC LIMIT 20""",(current_business_scope.get().workspace_id,))
@@ -199,7 +199,7 @@ def create_register_router(get_conn):
                 access(cur,request)
                 scope=current_business_scope.get()
                 try:
-                    if len(fingerprints)>2000:raise ValueError('Invalid source fingerprints.')
+                    if len(fingerprints)>131072:raise ValueError('Invalid source fingerprints.')
                     parsed=parse_audit(await audit.read(15*1024*1024+1),await metadata.read(15*1024*1024+1),await verification.read(15*1024*1024+1),json.loads(fingerprints),
                                        await manifest.read(15*1024*1024+1) if manifest else None)
                 except (ValueError,TypeError,KeyError,AttributeError) as exc: raise HTTPException(400,str(exc) if isinstance(exc,ValueError) else 'Audit files have an invalid structure.')
@@ -214,7 +214,7 @@ def create_register_router(get_conn):
                         cur.execute('UPDATE project_register_records SET fields=%s,metrics=%s,status=%s,updated_at=NOW() WHERE import_id=%s AND source_key=%s AND workspace_id=%s AND active',
                                     (Json(record['fields']),Json(record['metrics']),record['status'],old['id'],record['source_key'],scope.workspace_id))
                     cur.execute('UPDATE project_register_imports SET payload=%s WHERE id=%s AND workspace_id=%s',(Json(parsed),old['id'],scope.workspace_id))
-                    return dict(state='unchanged',records=len(parsed['records']),audit_date=parsed['generated_at'],source_checks=parsed['source_checks'],checked_at=parsed['checked_at'],run_id=parsed['source_metadata'].get('runId'),site=parsed['site'],profile=parsed['profile'])
+                    return dict(state='unchanged',records=len(parsed['records']),audit_date=parsed['generated_at'],source_checks=parsed['source_checks'],checked_at=parsed['checked_at'],run_id=parsed['source_metadata'].get('runId'),site=parsed['site'],profile=parsed['profile'],warnings=parsed['warnings'])
                 summary=save_import(cur,parsed,project)
                 return dict(summary,state='imported',audit_date=parsed['generated_at'],source_checks=parsed['source_checks'],checked_at=parsed['checked_at'],run_id=parsed['source_metadata'].get('runId'),site=parsed['site'],profile=parsed['profile'])
 

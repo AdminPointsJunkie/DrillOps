@@ -7,7 +7,17 @@
  let generation=0,report=null,controller=null,detailItems=[],detailMetric=false,chartItems=[];
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Brisbane',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  el('to').value=today;el('to').max=today;el('from').value=today.slice(0,4)+'-01-01';el('from').max=today;
- function clear(){report=null;el('report').hidden=true;el('print').disabled=true;el('detail').close();document.getElementById('qd-print-document')?.remove();}
+ function clear(){report=null;el('report').hidden=true;el('print').disabled=true;el('detail').close();el('export-reminder').hidden=true;document.getElementById('qd-print-document')?.remove();}
+ async function exportReminder(site,token,signal){
+  try{
+   const response=await fetch(API+'/borehole-library/export-status?'+new URLSearchParams({site}),{cache:'no-store',signal});
+   if(!response.ok)throw Error('Export status unavailable');const data=await response.json();if(token!==generation)return;
+   const due=(data.libraries||[]).filter(l=>l.can_download&&l.due);if(!due.length)return;
+   const last=due[0].last_export_prepared_at,reason=due[0].new_import_since_export?'A newer 1Point library has been imported.':last?'Last export prepared '+new Date(last).toLocaleDateString('en-AU',{timeZone:'Australia/Brisbane'})+'.':'No export has been recorded yet.';
+   el('export-reminder-text').textContent='Weekly 1Point export due · '+site+'. '+reason+' Export a fresh version after reviewing the QAQC findings.';
+   el('export-link').href='./data.html?'+new URLSearchParams({view:'data-imports',site});el('export-reminder').hidden=false;
+  }catch(error){if(token===generation&&error.name!=='AbortError'){el('export-reminder-text').textContent='Check whether a fresh 1Point export is due. Export history is temporarily unavailable.';el('export-link').href='./data.html?'+new URLSearchParams({view:'data-imports',site});el('export-reminder').hidden=false;}}
+ }
  function dates(){el('from').disabled=el('mode').value!=='period';el('from').required=el('mode').value==='period';el('to').disabled=el('mode').value==='latest';el('to').required=el('mode').value!=='latest';}
  async function get(path,signal){const response=await fetch(API+'/borehole-library/qaqc/'+path,{cache:'no-store',signal});let data;try{data=await response.json();}catch(_){throw Error('The server returned an unreadable report. Please retry.');}if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Could not load QA/QC data ('+response.status+').');return data;}
  function period(data){return (data.mode==='latest'?'All drilling dates':date(data.start)+' – '+date(data.end))+(data.category?' · '+(data.category==='without-sis'?'All except SIS':data.category):'');}
@@ -66,7 +76,7 @@
   if(mode==='period'&&(!el('from').value||el('from').value>el('to').value)){el('message').textContent='Choose From on or before To.';return;}
   el('message').textContent='Preparing the report…';el('message').setAttribute('aria-busy','true');
   const timer=setTimeout(()=>controller?.abort(),120000);
-  try{const params=new URLSearchParams({source,mode,category:el('category').value,exclude_historical:String(el('exclude-historical').checked),...(mode!=='latest'?{end:el('to').value}:{}),...(mode==='period'?{start:el('from').value}:{})});const data=await get('dashboard?'+params,controller.signal);if(token!==generation)return;report=data;render(data);el('message').textContent='Report ready · '+data.source.name+'. No source records were changed.';}
+  try{const params=new URLSearchParams({source,mode,category:el('category').value,exclude_historical:String(el('exclude-historical').checked),...(mode!=='latest'?{end:el('to').value}:{}),...(mode==='period'?{start:el('from').value}:{})});const data=await get('dashboard?'+params,controller.signal);if(token!==generation)return;report=data;render(data);el('message').textContent='Report ready · '+data.source.name+'. No source records were changed.';await exportReminder(data.source.name,token,controller.signal);}
   catch(e){if(token===generation)el('message').textContent=e.name==='AbortError'?'Report timed out. Press Refresh to retry.':e.message;}
   finally{clearTimeout(timer);if(token===generation)el('message').setAttribute('aria-busy','false');}
  }

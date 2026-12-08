@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { readSheet } from "./portable-workbook.mjs";
+import {auditTails} from './audit_bore_tails.mjs';
 
 const COLLAR_TOLERANCE_METRES = 0.01;
 
@@ -17,6 +18,7 @@ function parseArgs(argv) {
     else if (token === "--out") options.out = argv[++index];
     else if (token === "--site") options.site = argv[++index];
     else if (token === "--master-sheet") options.masterSheet = argv[++index];
+    else if (token === "--tail-inputs") options.tailInputs = argv[++index];
     else throw new Error(`Unknown argument: ${token}`);
   }
   const required = ["master", "survey", "gasRegister", "baseDxf", "gasDxf", "out"];
@@ -696,6 +698,14 @@ const report = {
     plotAssignments: gasPlotAssignments,
   },
 };
+
+if (options.tailInputs) {
+  if(options.site !== 'ironbark') throw new Error('Tail workbooks are configured only for Ironbark.');
+  const descriptor=JSON.parse(await fs.readFile(options.tailInputs,'utf8'));
+  report.tailWorkbookSet=descriptor.tailWorkbookSet;
+  report.tails=await auditTails({workbooks:descriptor.workbooks,dxf:options.baseDxf,seam:descriptor.seam});
+  for(const input of descriptor.workbooks)report.inputs[input.role]={path:path.resolve(input.path),sha256:await sha256(input.path)};
+} else report.tails={supported:false,seam:null,reason:options.site==='carborough'?'Coal seam tail workbooks are not configured for Carborough Downs.':'Tail workbooks were not supplied for this audit.',rows:[],rowCount:0,workbookErrors:[],inputWorkbookCount:0};
 
 await fs.mkdir(path.dirname(options.out), { recursive: true });
 await fs.writeFile(options.out, JSON.stringify(report, null, 2), "utf8");

@@ -49,7 +49,7 @@
 
 <link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261208-cad-checklist"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261208-cad-checklist"><link rel="stylesheet" href="./workspace/cad-runner.css?v=20261208-cad-checklist"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/borehole-collars.css?v=20261208-cad-tails"><link rel="stylesheet" href="./workspace/borehole-library.css?v=20261202-grid7"><link rel="stylesheet" href="./workspace/qaqc-dashboard.css?v=20261208-cad-tails"><link rel="stylesheet" href="./workspace/cad-runner.css?v=20261208-cad-tails"><link rel="stylesheet" href="./workspace/onepoint-reconciliation.css?v=20261208-1point"><link rel="stylesheet" href="./workspace/borehole-qaqc.css?v=20261202-clean1"><link rel="stylesheet" href="./workspace/project-registers.css?v=20261110-1"><link rel="stylesheet" href="./workspace/tracking.css?v=20261108-tracking3"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="data">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Data…</div>
@@ -468,6 +468,11 @@
  </details>
  <details class="tracking-panel" id="bl-history-panel"><summary>Import history</summary><div id="bl-history"></div></details>
  </section>
+ <section class="tracking-panel di-panel" id="op-reconciliation"><div class="cad-heading"><h2>1Point reconciliation &amp; weekly export</h2><button class="btn-secondary" id="op-refresh">Reconcile now</button></div>
+  <div class="qd-actions"><label>Site <select id="op-site" aria-label="Reconciliation site"><option value="">All sites</option></select></label><span id="op-status" role="status" aria-live="polite"></span></div>
+  <div id="op-counts" class="op-counts"></div><div id="op-libraries" class="tracking-table-wrap"></div>
+  <details><summary>Reconciliation findings</summary><div id="op-findings" class="tracking-table-wrap"></div></details>
+ </section>
  <section class="tracking-panel di-panel" id="ib-source-panel"><h2>Fetch Ironbark source files</h2>
   <p>Connect <strong>H:\7. Tech Services</strong> once in this browser. Refresh checks all six workbooks and imports changed records together. Missing gas samples with an unambiguous hole/sample match are added to the 1Point-format Sample Dispatch export. Existing samples are preserved. Source spreadsheets are read only.</p>
   <label>Register destination <select id="ib-destination" aria-label="Ironbark register destination"></select></label>
@@ -476,8 +481,8 @@
  </section>
  <section class="tracking-panel di-panel" id="cad-source-panel">
   <div class="cad-heading"><h2>CAD QAQC checker</h2><span class="cad-state" id="cad-state">Windows checker not connected</span></div>
-  <div class="cad-layout"><p id="cad-site">Choose Ironbark or Carborough Downs in the Windows checker to audit collars and gas drawings.</p>
-   <a class="btn-secondary" id="cad-download" href="https://github.com/AdminPointsJunkie/DrillOps/releases/download/cad-checker-v1.1.1/DrillOps-CAD-QAQC-win-x64.zip">Download Windows checker</a></div>
+  <div class="cad-layout"><p id="cad-site">Audit collars and gas drawings for Ironbark and Carborough Downs, plus Ironbark coal seam intersection points.</p>
+   <a class="btn-secondary" id="cad-download" href="https://github.com/AdminPointsJunkie/DrillOps/releases/download/cad-checker-v1.2.0/DrillOps-CAD-QAQC-win-x64.zip">Download Windows checker</a></div>
   <div class="qd-actions"><button type="button" class="btn-primary" id="cad-run">Run &amp; sync audit</button><button type="button" class="btn-secondary" id="cad-connect">Connect checker</button><button type="button" class="btn-secondary" id="cad-sync">Sync completed audit</button></div>
   <progress id="cad-progress" max="100" value="0" aria-label="CAD audit progress" hidden></progress><div id="cad-summary"></div>
   <details class="cad-checklist" open><summary>Checks covered</summary><p>Ticks show checks performed; findings show the results.</p><ul id="cad-checklist"></ul></details>
@@ -502,6 +507,7 @@
   <button id="qd-apply" class="btn-primary" type="submit">Apply to all pages</button>
  </form>
  <p id="qd-message" role="status" aria-live="polite"></p>
+ <aside id="qd-export-reminder" class="qd-export-reminder" role="status" hidden><span id="qd-export-reminder-text"></span><a class="btn-secondary" id="qd-export-link" href="./data.html?view=data-imports">Review &amp; export 1Point</a></aside>
  <div id="qd-report" hidden></div>
  <dialog id="qd-detail" class="mc-detail"><header><h2 id="qd-detail-title"></h2><button type="button" id="qd-detail-close" class="btn-ghost" aria-label="Close tracker details">×</button></header><label id="qd-detail-filter"><input type="checkbox" id="qd-detail-all"> Show all records</label><p id="qd-detail-count"></p><div class="tracking-table-wrap"><table class="tracking-table"><thead><tr><th>Borehole</th><th>Sample / category</th><th>Status / days waiting</th></tr></thead><tbody id="qd-detail-rows"></tbody></table></div></dialog>
 </section>
@@ -549,13 +555,14 @@
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 
 
-<script src="./workspace/borehole-collars.js?v=20261208-cad-checklist"></script>
+<script src="./workspace/borehole-collars.js?v=20261208-cad-tails"></script>
 <script src="./workspace/borehole-library.js?v=20261204-imports1"></script>
-<script src="./workspace/qaqc-dashboard.js?v=20261208-cad-checklist"></script>
-<script src="./workspace/ironbark-refresh.js?v=20261208-cad-checklist"></script>
-<script src="./workspace/cad-runner.js?v=20261208-cad-checklist"></script>
+<script src="./workspace/qaqc-dashboard.js?v=20261208-cad-tails"></script>
+<script src="./workspace/ironbark-refresh.js?v=20261208-cad-tails"></script>
+<script src="./workspace/cad-runner.js?v=20261208-cad-tails"></script>
+<script src="./workspace/onepoint-reconciliation.js?v=20261208-1point"></script>
 <script src="./workspace/borehole-qaqc.js?v=20261202-clean1"></script>
-<script src="./workspace/project-registers.js?v=20261208-cad-checklist"></script>
+<script src="./workspace/project-registers.js?v=20261208-cad-tails"></script>
 <script src="./workspace/labs-model.js?v=20261108-tracking3"></script>
 <script src="./workspace/labs.js?v=20261204-company1"></script>
 <script src="./workspace/business-platform.js?v=20261207-contractor-scope1"></script>

@@ -56,8 +56,22 @@ test('expired sessions reject valid old keys',async t=>{
   assert.equal((await b.request('/status')).status,410);
 });
 
+test('sync result is bound to the current completed run and rejects stale receipts',async t=>{
+  let sequence=0;
+  const b=await bridge(t,{runner:async()=>({runId:`fixture_${++sequence}`,runPath:'local',summary:{},message:'Complete'})});
+  await b.request('/run',{method:'POST',body:{}});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await b.request('/sync-result',{method:'POST',body:{run_id:'fixture_1',ok:true,message:'First imported'}})).status,200);
+  await b.request('/run',{method:'POST',body:{}});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await b.request('/sync-result',{method:'POST',body:{run_id:'fixture_1',ok:true,message:'Late first receipt'}})).status,409);
+  assert.equal((await b.request('/status')).data.sync.ok,false);
+  for(const run_id of [null,[],{},'', 'a'.repeat(81)])assert.equal((await b.request('/sync-result',{method:'POST',body:{run_id,ok:true,message:'Invalid'}})).status,400);
+  assert.equal((await b.request('/sync-result',{method:'POST',body:{run_id:'fixture_2',ok:true,message:'Current imported'}})).status,200);
+  const status=(await b.request('/status')).data;assert.equal(status.sync.ok,true);assert.equal(status.sync.run_id,'fixture_2');assert.equal(status.sync.message,'Current imported');
+});
+
 test('desktop profile is visible and cannot be changed through a browser request',async t=>{
   const b=await bridge(t,{}, {profile:'carborough'});
   const status=await b.request('/status');assert.equal(status.data.profile,'carborough');assert.equal(status.data.site,'Carborough Downs');
+  assert.doesNotMatch(status.data.message,/coal seam/);
   assert.equal((await b.request('/run',{method:'POST',body:{profile:'ironbark'}})).status,400);
 });

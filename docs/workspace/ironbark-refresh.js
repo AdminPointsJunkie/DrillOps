@@ -36,8 +36,8 @@
   ['audit','metadata','verification'].forEach((key,i)=>body.append(key,selected[i],selected[i].name));body.append('fingerprints',JSON.stringify(hashes));
   if(manifest)body.append('manifest',manifest,manifest.name);
   const result=await request('/project-registers/cad-audit',{method:'POST',body});
-  const sources=config.cad.profiles?.[result.profile]?.sources||config.cad.sources;
-  cadMessage((result.site||'Ironbark No.1')+' CAD audit '+result.state+' · '+result.records+' checks · audited '+new Date(result.audit_date).toLocaleString('en-AU')+'\n'+Object.entries(result.source_checks).map(([role,status])=>sources[role].split('/').at(-1)+': '+status).join('\n'));
+  const counts={};for(const status of Object.values(result.source_checks||{}))counts[status]=(counts[status]||0)+1;
+  cadMessage((result.site||'Ironbark No.1')+' CAD audit '+result.state+' · '+result.records+' checks · audited '+new Date(result.audit_date).toLocaleString('en-AU')+'\nSources: '+Object.entries(counts).map(([status,count])=>count+' '+status.toLowerCase()).join(' · ')+(result.warnings?.length?'\n'+result.warnings.join('\n'):''));
   await window.loadMasterCollars?.();
  }
  el('cad-refresh').onclick=()=>run(async()=>{

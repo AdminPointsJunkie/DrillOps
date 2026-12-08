@@ -10,8 +10,8 @@ export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const SOURCES = PROFILES.ironbark.sources;
 export const DEFAULT_ROOT = PROFILES.ironbark.defaultRoot;
 export const UNC_ROOT = PROFILES.ironbark.uncRoot;
-export const VERSION = '1.1.0';
-const engineNames = ['audit_combined.mjs', 'build_combined_audit_report.mjs', 'portable-workbook.mjs', 'verify_audit_report.mjs'];
+export const VERSION = '1.2.0';
+const engineNames = ['audit_combined.mjs', 'audit_bore_tails.mjs', 'build_combined_audit_report.mjs', 'portable-workbook.mjs', 'verify_audit_report.mjs'];
 export const localDataRoot = () => path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || APP_DIR, 'AppData', 'Local'), 'DrillOps', 'CAD QAQC');
 export async function sha256(file, options = {}) {
   const attempts = options.attempts || 3;
@@ -40,6 +40,19 @@ function safePath(value, label) {
   return path.resolve(value);
 }
 async function exists(file) { try { await fs.access(file); return true; } catch { return false; } }
+export async function enumerateTailWorkbooks(folder) {
+  const entries=await fs.readdir(folder,{withFileTypes:true});
+  const files=entries.filter(e=>/\.xlsx$/i.test(e.name)&&!e.name.startsWith('~$'));
+  if(files.some(e=>!e.isFile()))throw new Error('A tail workbook is not a regular file; shortcuts or symbolic links cannot be audited.');
+  if(files.length>500)throw new Error('The tail workbook folder contains more than 500 XLSX files.');
+  return files.map(e=>e.name).sort((a,b)=>a.toUpperCase().localeCompare(b.toUpperCase())||a.localeCompare(b));
+}
+async function verifyTailSet(set) {
+  if(!set)return;
+  const actual=await enumerateTailWorkbooks(set.path);
+  if(JSON.stringify(actual)!==JSON.stringify(set.files.map(f=>f.name)))throw new Error('The tail workbook folder contents changed. Run the audit again before syncing.');
+  return crypto.createHash('sha256').update(actual.map(name=>name.toLowerCase()).sort().join('\n'),'utf8').digest('hex').toUpperCase();
+}
 export async function resolveSourceRoot(value, profile = getProfile()) {
   let root = safePath(value || profile.defaultRoot, 'Source folder');
   if (!await exists(root) && root.toLowerCase() === path.resolve(profile.defaultRoot).toLowerCase() && await exists(profile.uncRoot)) root = profile.uncRoot;
@@ -75,13 +88,16 @@ export function summarize(audit) {
     const result = {total: rows.length, passed: 0, exceptions: 0, review: 0};
     for (const row of rows) {
       const relevant = (row.issues || []).filter(i => ['Critical', 'High', 'Medium'].includes(i.severity));
-      const state = row.status === 'FAIL' ? 'exceptions' : relevant.length ? 'review' : 'passed';
+      const state = row.status === 'FAIL' ? 'exceptions' : row.status === 'REVIEW' || relevant.length ? 'review' : 'passed';
       result[state]++;
       if (state !== 'passed') findings.push({hole: row.bore, check: label, status: state === 'review' ? 'Review' : 'Exception', detail: relevant.map(i => i.issue).join(' • ') || 'Check the audit workbook.'});
     }
     return result;
   };
-  return {collar: section(audit.collar.rows, 'Collar'), gas: section(audit.gas.rows, 'Gas'), findings};
+  const collar=section(audit.collar.rows,'Collar'),gas=section(audit.gas.rows,'Gas');
+  const tails=audit.tails ? {...section(audit.tails.rows,'Coal seam tails'),supported:audit.tails.supported,workbook_errors:audit.tails.workbookErrors.length,input_workbooks:audit.tails.inputWorkbookCount,reason:audit.tails.reason||''} : undefined;
+  for(const error of audit.tails?.workbookErrors||[])findings.push({hole:error.bore||'Tail input',check:'Tail workbook',status:'Review',detail:`${error.sourceFile ? path.basename(error.sourceFile)+': ' : ''}${error.error}`});
+  return {collar,gas,...(tails?{tails}:{}),findings};
 }
 export async function loadHistory(root = path.join(localDataRoot(), 'runs')) {
   if (!await exists(root)) return [];
@@ -109,14 +125,23 @@ export async function runAudit(config, notify = () => {}, options = {}) {
     for (const name of engineNames) engineFiles.push({name: `engine/${name}`, sha256: await sha256(path.join(engine, name))});
     engineFiles.push({name: 'runner.mjs', sha256: await sha256(fileURLToPath(import.meta.url))});
     engineFiles.push({name: 'profiles.mjs', sha256: await sha256(path.join(APP_DIR, 'profiles.mjs'))});
-    update(2, `Checking five ${profile.name} source files`);
+    update(2, `Checking ${profile.name} source files`);
     const root = await resolveSourceRoot(config.sourceRoot, profile);
     const autoCad = safePath(config.autoCadPath, 'AutoCAD Core Console');
     if (path.basename(autoCad).toLowerCase() !== 'accoreconsole.exe' || !await exists(autoCad)) throw new Error('Choose the installed AutoCAD Core Console accoreconsole.exe. A licensed AutoCAD installation is required.');
     const outputRoot = safePath(config.outputRoot || path.join(localDataRoot(), 'exports'), 'Output folder');
-    const sourceRecords = [], local = {};
-    for (const [role, relative] of Object.entries(profile.sources)) {
+    const sourceRecords = [], local = {}, sourceEntries=Object.entries(profile.sources);
+    let tailWorkbookSet;
+    if(profile.tails){
+      const folder=path.join(root,profile.tails.folder),names=await enumerateTailWorkbooks(folder);
+      tailWorkbookSet={path:folder,files:names.map((name,i)=>({name,role:`tailWorkbook${String(i+1).padStart(3,'0')}`}))};
+      for(const file of tailWorkbookSet.files)sourceEntries.push([file.role,path.join(profile.tails.folder,file.name)]);
+    }
+    const usedNames=new Set();
+    for (const [role, relative] of sourceEntries) {
       const source = path.join(root, relative), copy = path.join(copies, path.basename(relative));
+      if(usedNames.has(path.basename(relative).toUpperCase()))throw new Error('Source filenames collide in the local snapshot. Rename the conflicting source before auditing.');
+      usedNames.add(path.basename(relative).toUpperCase());
       const before = await fs.stat(source);
       if (!before.isFile()) throw new Error(`Source is not a file: ${source}`);
       const sourceHash = await sha256(source);
@@ -126,7 +151,10 @@ export async function runAudit(config, notify = () => {}, options = {}) {
       sourceRecords.push({Role: role, Source: source, Copy: copy, SourceLength: before.size, SourceLastWriteTimeUtc: before.mtime.toISOString(), SourceHashBefore: sourceHash, CopyHash: copyHash, HashVerified: true});
       local[role] = copy;
     }
-    await writeJson(path.join(runPath, 'input-snapshot.json'), {runId, profile: profile.key, site: profile.key, sources: sourceRecords});
+    await verifyTailSet(tailWorkbookSet);
+    await writeJson(path.join(runPath, 'input-snapshot.json'), {runId, profile: profile.key, site: profile.key, sources: sourceRecords,...(tailWorkbookSet?{tailWorkbookSet}:{})});
+    const tailArguments=[];
+    if(tailWorkbookSet){const descriptor=path.join(runPath,'tail-inputs.json');await writeJson(descriptor,{seam:profile.tails.seam,tailWorkbookSet,workbooks:tailWorkbookSet.files.map(f=>({role:f.role,path:local[f.role]}))});tailArguments.push('--tail-inputs',descriptor);}
     let masterLocalConversion;
     if (profile.masterFormat === '.xls') {
       update(12, 'Converting the local Carborough master workbook');
@@ -153,11 +181,13 @@ export async function runAudit(config, notify = () => {}, options = {}) {
     const auditPath = path.join(runPath, 'combined-audit.json'), reportPath = path.join(runPath, `${profile.reportPrefix}_Borehole_Audit_${runId}.xlsx`);
     const metadataPath = path.join(runPath, 'run-metadata.json'), verificationPath = path.join(runPath, 'verification.json');
     const node = path.join(APP_DIR, 'runtime', 'node.exe');
-    await run(node, [path.join(engine, 'audit_combined.mjs'), '--site', profile.key, '--master-sheet', profile.masterSheet, '--master', local.master, '--survey', local.survey, '--gas-register', local.gasRegister, '--base-dxf', local.baseDxf, '--gas-dxf', local.gasDxf, '--out', auditPath], {cwd: runPath, timeoutMs: 180000, logPath: path.join(runPath, 'analysis.log'), label: 'Collar and gas analysis'});
+    await run(node, [path.join(engine, 'audit_combined.mjs'), '--site', profile.key, '--master-sheet', profile.masterSheet, '--master', local.master, '--survey', local.survey, '--gas-register', local.gasRegister, '--base-dxf', local.baseDxf, '--gas-dxf', local.gasDxf, ...tailArguments, '--out', auditPath], {cwd: runPath, timeoutMs: 300000, logPath: path.join(runPath, 'analysis.log'), label: 'Collar, gas and coal seam tail analysis'});
     const audit = JSON.parse(await fs.readFile(auditPath, 'utf8'));
     if (!Array.isArray(audit.collar?.rows) || !Array.isArray(audit.gas?.rows)) throw new Error('The audit engine returned an invalid report.');
     if (audit.site !== profile.key) throw new Error('The audit engine returned the wrong site.');
-    for (const role of ['master', 'survey', 'gasRegister', 'baseDxf', 'gasDxf']) {
+    if(!audit.tails||audit.tails.supported!==!!profile.tails||audit.tails.rowCount!==audit.tails.rows?.length||audit.tails.inputWorkbookCount!==(tailWorkbookSet?.files.length||0))throw new Error('The tail engine returned an invalid or incorrectly configured report.');
+    if(tailWorkbookSet && JSON.stringify(audit.tailWorkbookSet)!==JSON.stringify(tailWorkbookSet))throw new Error('The tail workbook source set was not bound to the audit.');
+    for (const role of ['master', 'survey', 'gasRegister', 'baseDxf', 'gasDxf',...(tailWorkbookSet?.files.map(f=>f.role)||[])]) {
       if (audit.inputs?.[role]?.path !== local[role] || audit.inputs[role].sha256 !== await sha256(local[role])) throw new Error(`Audit input binding failed for ${role}.`);
     }
     update(68, 'Building the DrillOps audit workbook');
@@ -169,15 +199,16 @@ export async function runAudit(config, notify = () => {}, options = {}) {
     if (verification.allCellsVerified !== true || verification.tablesAndMergesVerified !== true || verification.formulaErrors?.length !== 0 || verification.workbook !== reportPath) throw new Error('Workbook verification did not pass.');
     update(92, 'Rechecking source files and binding the evidence');
     for (const [index, source] of sourceRecords.entries()) {
-      update(92 + index, `Rechecking original ${path.basename(source.Source)}`);
+      update(92 + Math.floor(index/sourceRecords.length*5), `Rechecking original ${path.basename(source.Source)}`);
       const stat = await fs.stat(source.Source);
       if (await sha256(source.Source) !== source.CopyHash || stat.size !== source.SourceLength || stat.mtime.toISOString() !== source.SourceLastWriteTimeUtc) throw new Error(`Source changed during the audit: ${source.Source}. Results have not been marked complete; run again.`);
       if (await sha256(source.Copy) !== source.CopyHash) throw new Error(`The audit input copy changed during processing: ${source.Copy}. Results have not been marked complete.`);
     }
+    await verifyTailSet(tailWorkbookSet);
     for (const file of engineFiles) if (await sha256(path.join(APP_DIR, file.name)) !== file.sha256) throw new Error('The audit engine changed during this run. Run again with the completed checker package.');
     if (masterLocalConversion && await sha256(masterLocalConversion.auditCopy) !== masterLocalConversion.auditCopyHash) throw new Error('The converted master workbook changed during this run.');
     const generatedAt = new Date().toISOString();
-    const metadata = {runId, generatedAt, profile: profile.key, site: profile.key, siteName: profile.name, allAnalysisUsedLocalCopies: true, sourceFilesUnchanged: true, scope: `${profile.name} collar and gas drawings`, xrefPolicy: 'Original filenames are copied together. Absolute drawing references may still be resolved by AutoCAD; the checker reads standalone DXF entities and the separately copied base map, not Xref INSERT geometry.', sources: sourceRecords, ...(masterLocalConversion ? {masterLocalConversion} : {}), collar: {finalPickupBores: audit.collar.rowCount, passed: audit.collar.passed, failed: audit.collar.failed}, gas: {registerBores: audit.gas.rowCount, passed: audit.gas.passed, failed: audit.gas.failed}, report: reportPath, verification: verificationPath};
+    const metadata = {runId, generatedAt, profile: profile.key, site: profile.key, siteName: profile.name, allAnalysisUsedLocalCopies: true, sourceFilesUnchanged: true, scope: `${profile.name} collar, gas and configured coal seam tail checks`, xrefPolicy: 'Original filenames are copied together. Absolute drawing references may still be resolved by AutoCAD; the checker reads standalone DXF entities and the separately copied base map, not Xref INSERT geometry.', sources: sourceRecords, ...(masterLocalConversion ? {masterLocalConversion} : {}),...(tailWorkbookSet?{tailWorkbookSet}:{}), tails:{rowCount:audit.tails.rowCount,inputWorkbookCount:audit.tails.inputWorkbookCount,workbookErrorCount:audit.tails.workbookErrors.length}, collar: {finalPickupBores: audit.collar.rowCount, passed: audit.collar.passed, failed: audit.collar.failed}, gas: {registerBores: audit.gas.rowCount, passed: audit.gas.passed, failed: audit.gas.failed}, report: reportPath, verification: verificationPath};
     await writeJson(metadataPath, metadata);
     const inputs = [];
     for (const source of sourceRecords) {
@@ -186,7 +217,7 @@ export async function runAudit(config, notify = () => {}, options = {}) {
       if (source.Role.endsWith('Dwg')) { item.dxf_path = local[source.Role === 'baseDwg' ? 'baseDxf' : 'gasDxf']; item.dxf_sha256 = await sha256(item.dxf_path); }
       inputs.push(item);
     }
-    const manifest = {format: 'drillops-cad-audit/v1', run_id: runId, profile: profile.key, site: profile.key, site_name: profile.name, generated_at: generatedAt, completed: true, files: {audit: {name: 'combined-audit.json', sha256: await sha256(auditPath)}, metadata: {name: 'run-metadata.json', sha256: await sha256(metadataPath)}, verification: {name: 'verification.json', sha256: await sha256(verificationPath)}}, inputs, engine: {version: VERSION, files: engineFiles}};
+    const manifest = {format: 'drillops-cad-audit/v1', run_id: runId, profile: profile.key, site: profile.key, site_name: profile.name, generated_at: generatedAt, completed: true, files: {audit: {name: 'combined-audit.json', sha256: await sha256(auditPath)}, metadata: {name: 'run-metadata.json', sha256: await sha256(metadataPath)}, verification: {name: 'verification.json', sha256: await sha256(verificationPath)}}, inputs,...(tailWorkbookSet?{tail_workbook_set:tailWorkbookSet}:{}), engine: {version: VERSION, files: engineFiles}};
     await writeJson(path.join(runPath, 'manifest.json'), manifest);
     const summary = {...summarize(audit), profile: profile.key, site: profile.name, site_name: profile.name, report_path: reportPath, run_path: runPath, generated_at: generatedAt};
     const history = {run_id: runId, profile: profile.key, site: profile.name, site_name: profile.name, generated_at: generatedAt, report_path: reportPath, summary};
@@ -197,7 +228,7 @@ export async function runAudit(config, notify = () => {}, options = {}) {
       try { await fs.mkdir(outputRoot, {recursive: true}); await fs.cp(runPath, exportPath, {recursive: true, errorOnExist: true, force: false}); summary.export_path = exportPath; }
       catch (error) { exportMessage = ` Local audit is complete, but the extra output copy could not be written: ${error.message}`; }
     }
-    return {runId, runPath, summary, message: `Audit complete. Collar and gas checks verified.${exportMessage}`};
+    return {runId, runPath, summary, message: `Audit complete. Collar, gas${profile.tails?' and coal seam tail':''} checks verified.${exportMessage}`};
   } catch (error) {
     await writeJson(path.join(runPath, 'failure.json'), {run_id: runId, failed_at: new Date().toISOString(), message: error.message}).catch(() => {});
     error.runId = runId; error.runPath = runPath; throw error;
@@ -216,5 +247,6 @@ export async function readBundle(runPath) {
     result.fingerprints[input.role] = await sha256(input.path);
     if (result.fingerprints[input.role] !== input.sha256) throw new Error('A source file has changed since this audit. Run the audit again before syncing.');
   }
+  if(manifest.tail_workbook_set)result.fingerprints.tailWorkbookSet=await verifyTailSet(manifest.tail_workbook_set);
   return result;
 }

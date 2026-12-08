@@ -33,6 +33,7 @@ def test_workbook_export_snapshot_permissions_and_counts(monkeypatch):
         def __exit__(self,*a):pass
         def execute(self,sql,args):calls.append((sql,args))
         def fetchall(self):return jobs
+        def fetchone(self):return {'id':'receipt','prepared_at':'2026-12-08T00:00:00Z'}
         def __iter__(self):return iter([dict(sheet=s,fields={'Borehole':'CD1'}) for s in export.SHEETS])
     class Conn:
         def cursor(self,**kwargs):return Cur()
@@ -47,10 +48,13 @@ def test_workbook_export_snapshot_permissions_and_counts(monkeypatch):
     assert 'CDOWNS - DrillOps.xlsx' in response.headers['content-disposition']
     book=openpyxl.load_workbook(io.BytesIO(response.content),read_only=True)
     assert book.sheetnames==list(export.SHEETS);book.close()
-    assert len(calls)==2 and 'UNION ALL' in calls[-1][0] and 'source_row>0' in calls[-1][0]
-    assert 'r.fields||coalesce(e.patch' in calls[-1][0] and 'LIMIT' not in calls[-1][0]
+    assert len(calls)==3 and 'UNION ALL' in calls[1][0] and 'source_row>0' in calls[1][0]
+    assert 'r.fields||coalesce(e.patch' in calls[1][0] and 'LIMIT' not in calls[1][0]
+    assert 'INSERT INTO borehole_library_export_receipts' in calls[2][0]
+    assert len(calls[2][1][1])==64 and len(calls[2][1][2])==64
     summary['counts']['Drilling']=2
     assert client.get('/borehole-library/export-workbook').status_code==422
+    assert sum('INSERT INTO borehole_library_export_receipts' in sql for sql,_ in calls)==1
     allowed=False;assert client.get('/borehole-library/export-workbook').status_code==403
     allowed=True;jobs.append(jobs[0]);assert client.get('/borehole-library/export-workbook').status_code==409
     jobs.clear();assert client.get('/borehole-library/export-workbook').status_code==404

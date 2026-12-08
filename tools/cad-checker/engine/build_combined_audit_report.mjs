@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Workbook } from "./portable-workbook.mjs";
+import {TAIL_FIELDS} from './audit_bore_tails.mjs';
 
 function parseArgs(argv) {
   const options = {};
@@ -43,6 +44,7 @@ function issuesText(row) {
 }
 
 function displayStatus(row) {
+  if (row.status === 'REVIEW') return 'REVIEW';
   if (row.status === 'FAIL') return 'FAIL';
   return row.issues.some(issue => ['Critical', 'High', 'Medium'].includes(issue.severity)) ? 'REVIEW' : 'PASS';
 }
@@ -117,6 +119,10 @@ const collarExceptions = workbook.worksheets.add("Collar Exceptions");
 const collarAll = workbook.worksheets.add("Collar All");
 const gasExceptions = workbook.worksheets.add("Gas Exceptions");
 const gasAll = workbook.worksheets.add("Gas All");
+const tailExceptions = workbook.worksheets.add('Tail Exceptions');
+const tailAll = workbook.worksheets.add('Tail All');
+const tailDetails = workbook.worksheets.add('Tail Details');
+const tailInputs = workbook.worksheets.add('Tail Inputs');
 const sourceQuality = workbook.worksheets.add("Source Quality");
 const basis = workbook.worksheets.add("Audit Basis");
 
@@ -194,7 +200,7 @@ const gasMetricLabelLower = gasMetricLabel.toLowerCase();
 
 summary.showGridLines = false;
 summary.getRange("A1:H1").merge();
-summary.getRange("A1").values = [[`${report.siteName ?? "Ironbark"} DrillOps | Collar & Gas QAQC`]];
+summary.getRange("A1").values = [[`${report.siteName ?? "Ironbark"} DrillOps | Borehole CAD QAQC`]];
 summary.getRange("A1:H1").format = {
   fill: navy,
   font: { bold: true, color: "#FFFFFF", size: 18 },
@@ -298,6 +304,38 @@ summary.getRange("A18:H22").format = {
 };
 setWidths(summary, [21, 21, 18, 18, 18, 18, 19, 18], 24);
 summary.freezePanes.freezeRows(1);
+
+const tails=report.tails??{supported:false,rows:[],workbookErrors:[],inputWorkbookCount:0,reason:'Tail checks were not included in this audit.'};
+summary.getRange('A25:H25').merge();
+summary.getRange('A25').values=[['Control 3 — Coal seam tails and roof intersection POINTs']];
+summary.getRange('A25:H25').format={fill:navy,font:{bold:true,color:'#FFFFFF'}};
+summary.getRange('A26:F26').values=[['Tail workbooks','Boreholes','Pass','Fail','Review','Workbook errors']];
+summary.getRange('A26:F26').format={fill:blue,font:{bold:true,color:'#FFFFFF'},wrapText:true};
+summary.getRange('A27:F27').values=[[tails.inputWorkbookCount,tails.rows.length,...['PASS','FAIL','REVIEW'].map(status=>tails.rows.filter(r=>r.status===status).length),tails.workbookErrors.length]];
+summary.getRange('A27:F27').format={font:{bold:true,size:15,color:navy},horizontalAlignment:'center'};
+summary.getRange('A29:H31').merge();
+summary.getRange('A29').values=[[tails.supported ? `Seam ${tails.seam}: roof RL, roof depth and thickness at 2 decimal places; roof intersection POINT Easting, Northing and RL at 3 decimal places. Workbook errors remain visible in Tail Inputs. Ambiguous or shared CAD entities require review.` : `NOT CONFIGURED — ${tails.reason}`]];
+summary.getRange('A29:H31').format={fill:tails.supported?paleBlue:amber,wrapText:true,verticalAlignment:'top'};
+
+const tailHeaders=['Bore','Status','Severity','Issues','Seam','Source workbook',...TAIL_FIELDS.flatMap(f=>[`${f.label} expected`,`${f.label} CAD`])];
+const tailRows=tails.rows.map(r=>[r.bore,r.status,r.topSeverity??(r.status==='FAIL'?'High':r.status==='REVIEW'?'Medium':'None'),issuesText(r)||'No exceptions',r.seam,path.basename(r.sourceFile),...TAIL_FIELDS.flatMap(f=>[r.expected[f.field]??'',r.cad[f.field]??''])]);
+const tailWidths=[15,12,12,65,10,40,...TAIL_FIELDS.flatMap(()=>[19,19])];
+styleTableSheet(tailAll,tailHeaders,tailRows,'TailAllTable',tailWidths,[3,5]);
+const tailExceptionRows=tailRows.filter(r=>r[1]!=='PASS');
+styleTableSheet(tailExceptions,tailHeaders,tailExceptionRows,'TailExceptionsTable',tailWidths,[3,5]);
+addStatusFormatting(tailAll,'B','C',Math.max(2,tailRows.length+1));
+addStatusFormatting(tailExceptions,'B','C',Math.max(2,tailExceptionRows.length+1));
+for(const sheet of [tailAll,tailExceptions]){sheet.getRange(`G2:L${Math.max(2,tailRows.length+1)}`).format.numberFormat='0.00';sheet.getRange(`M2:R${Math.max(2,tailRows.length+1)}`).format.numberFormat='0.000';}
+const detailRows=tails.rows.flatMap(r=>r.checks.map(c=>[r.bore,c.label,c.status,c.expected??'',c.cad??'',c.difference??'',c.decimals,c.issue||'',c.cadLayer||'',c.cadHandle||'',c.cadX??'',c.cadY??'',c.anchorHandle||'',c.anchorX??'',c.anchorY??'',path.basename(r.sourceFile)]));
+styleTableSheet(tailDetails,['Bore','Check','Status','Expected','CAD','Difference','Decimals','Issue','CAD layer','CAD handle','CAD Easting','CAD Northing','Bore label handle','Bore label Easting','Bore label Northing','Source workbook'],detailRows,'TailDetailsTable',[15,25,12,18,18,18,10,65,40,15,18,18,18,18,18,40],[7,8,15]);
+tailDetails.getRange(`D2:F${Math.max(2,detailRows.length+1)}`).format.numberFormat='0.000';
+const tailInputRows=(report.tailWorkbookSet?.files||[]).map(file=>{
+  const errors=tails.workbookErrors.filter(e=>e.sourceRole===file.role),matched=tails.rows.filter(r=>(r.sourceRoles||[r.sourceRole]).includes(file.role));
+  return [file.role,file.name,matched.map(r=>r.bore).join(', '),errors.length?'REVIEW':'READ',errors.map(e=>e.error).join(' • '),report.inputs[file.role]?.path||'',report.inputs[file.role]?.sha256||''];
+});
+for(const error of tails.workbookErrors.filter(e=>!e.sourceRole))tailInputRows.push(['','',error.bore||'','REVIEW',error.error,'','']);
+if(!tails.supported)tailInputRows.push(['','','','NOT CONFIGURED',tails.reason,'','']);
+styleTableSheet(tailInputs,['Source role','Workbook','Bore','Read status','Issues','Verified local copy','SHA-256'],tailInputRows,'TailInputsTable',[24,42,20,20,75,85,70],[1,4,5]);
 
 const collarHeaders = [
   "Bore",
