@@ -6,3 +6,16 @@ const eos=(supplier,month,amount=100,project='Example')=>({contractor:supplier,m
 const m=M.build([inv('Mitchells Drilling','2026-09'),inv('DEPCO','2026-10',-20),inv('Weatherfords','2026-10',10.01),inv('Precision','2026-10',20.02),inv('Fortem','2026-12')],[eos('Mitchells','2026-09',100,'Another'),eos('DEPCO Drilling','2026-10'),eos('Mitchells','2026-08',0),eos('DEPCO','2026-11')],{year:'2026',today:'2026-11-08'});
 assert.equal(m.net,210.03);assert.equal(m.count,4);assert.equal(m.gaps.length,2);assert.equal(m.rows[0].cells[8].status,'partial');assert.equal(m.rows[1].cells[9].status,'gap');assert.equal(m.rows[3].cells[11].status,'received');assert.equal(m.rows[2].latestMonth,'2026-10');assert.equal(m.suppliers.find(x=>x.name==='Weatherford / Precision').total,30.03);assert.equal(M.date('31/02/2026'),'');assert.equal(M.period({invoice_date:'8 Nov 2026'}),'2026-11');
 console.log('PASS actuals, credits, aliases, project gaps, zero-charge exclusion and future receipts');
+const late={...inv('DEPCO','2026-12',200),service_start:'2026-09-15',service_end:'2026-11-10'};
+const service=M.build([late],[eos('DEPCO','2026-10')],{year:'2026',today:'2026-12-08'});
+assert.equal(service.rows[1].latestMonth,'2026-11');assert.equal(service.rows[1].cells[9].status,'received');assert.equal(service.gaps.length,0);
+assert.equal(service.totals[11].total,200);assert.equal(service.totals[9].total,0,'Invoice chart retains the ledger month');
+const fields={eos_total:300,invoiced:200,accruals:80,unbilled_eos:100,additional_accruals:0,combined:300};
+const result={groups:[{...fields,contractor:'DEPCO',project:'Example',program:'Exploration',year:'2026',unpriced:2,period_fallbacks:1},{...fields,contractor:'DEPCO',project:'Other',program:'Exploration',year:'2026'}]};
+assert.equal(M.running(result,{year:'2026'}).combined,600);
+assert.equal(M.running(result,{year:'2026',project:M.scope({project:'Example',program:'Exploration'})}).combined,300);
+assert.equal(M.running(result,{year:'2025'}).combined,0);
+assert.equal(M.running(null,{year:'2026'}),null);
+result.groups[0].blocked=true;assert.equal(M.running(result,{year:'2026'}).combined,null);
+assert.equal(M.invoiceEligible({...late,status:'Unapproved'}),false);
+console.log('PASS service-date coverage, late invoices, scoped running costs and unavailable totals');

@@ -47,9 +47,9 @@
 <link rel="stylesheet" href="./public-site.css?v=20261028"/>
 <script defer src="./public-site.js"></script>
 <link rel="stylesheet" href="./invoice-ledger.css?v=20261108-edit1">
-<link rel="stylesheet" href="./workspace/navigation.css?v=20261108">
+<link rel="stylesheet" href="./workspace/navigation.css?v=20261204-data1">
 <link rel="stylesheet" href="./workspace/app-style.css?v=20261108">
-<link rel="stylesheet" href="./workspace/accruals.css?v=20261109-po-close3"><link rel="stylesheet" href="./workspace/accounts-overview.css?v=20261109-total1"><link rel="stylesheet" href="./workspace/reconciliation.css?v=20261108-1"><link rel="stylesheet" href="./workspace/claim-reconciliation.css?v=20261123-daily1"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
+<link rel="stylesheet" href="./workspace/accruals.css?v=20261109-po-close3"><link rel="stylesheet" href="./workspace/accounts-overview.css?v=20261208-service-costs1"><link rel="stylesheet" href="./workspace/reconciliation.css?v=20261108-1"><link rel="stylesheet" href="./workspace/claim-reconciliation.css?v=20261123-daily1"><link rel="stylesheet" href="./workspace/business-platform.css?v=20261207-contractor-scope1"><link rel="stylesheet" href="./brand.css?v=20261108-fieldmaps1">
 <link rel="stylesheet" href="./workspace/suite-style.css?v=20261116-text-links2"><script src="./workspace/report-design.js?v=20261108-suite1"></script></head>
 <body class="workspace-locked" data-workspace-area="account">
 <div id="app-session-loading" role="status" aria-live="polite">Opening Account…</div>
@@ -532,13 +532,14 @@
 
     <!-- Invoices -->
     <section class="page" id="page-accounts-overview">
- <header class="ao-heading"><div><div class="ledger-eyebrow">Account</div><h2>Invoice overview</h2><p id="ao-updated">Loading invoice records…</p></div><div class="ledger-actions"><a class="ledger-button" href="./account.html?view=importer">Import invoices</a><a class="ledger-button" href="./account.html?view=invoices">Open ledger</a><button class="ledger-button" id="ao-print" disabled>Print daily summary</button><button class="ledger-button" onclick="loadAccountsOverview()">Refresh</button></div></header>
+ <header class="ao-heading"><div><div class="ledger-eyebrow">Account</div><h2>Accounts overview</h2><p id="ao-updated">Loading invoice records…</p></div><div class="ledger-actions"><a class="ledger-button" href="./account.html?view=importer">Import invoices</a><a class="ledger-button" href="./account.html?view=invoices">Open ledger</a><button class="ledger-button" id="ao-print" disabled>Print report</button><button class="ledger-button" onclick="loadAccountsOverview()">Refresh</button></div></header>
  <div class="ledger-filters"><label>Year<select id="ao-year"></select></label><label>Project<select id="ao-project"><option value="">All projects</option></select></label></div>
  <p id="ao-message" class="ledger-notice" role="status"></p>
  <div id="ao-content" hidden>
   <div id="ao-kpis" class="ao-kpis"></div>
-  <h3>Latest invoices received</h3><div id="ao-contractors" class="ao-contractors"></div>
-  <section class="ao-panel"><div class="ao-section-title"><h3>Invoice receipt calendar</h3><span id="ao-calendar-year"></span></div>
+  <section class="ao-panel"><h3>Contractor running costs</h3><p class="ao-note">Recorded EOS work, invoiced costs and the remaining estimate · AUD excluding GST</p><div id="ao-running"></div><p class="ao-note" id="ao-running-method"></p><details><summary>Invoice service periods and fallbacks</summary><div id="ao-periods"></div></details></section>
+  <h3>Invoices cover work through</h3><div id="ao-contractors" class="ao-contractors"></div>
+  <section class="ao-panel"><div class="ao-section-title"><h3>Invoice service-period coverage</h3><span id="ao-calendar-year"></span></div>
 
    <div class="ao-legend"><span><b class="received">✓</b> Invoice received</span><span><b class="gap">!</b> Priced EOS charges, no invoice</span><span><b class="partial">!</b> Receipt + EOS gap on another project</span><span><b class="credit">C</b> Credit only</span><span><b class="none">—</b> No invoice recorded</span></div>
    <div class="tbl-scroll" id="ao-calendar"></div>
@@ -547,7 +548,7 @@
   <section id="ao-detail" class="ao-panel" hidden aria-live="polite"></section>
   <div class="ao-charts"><section class="ao-panel"><h3>Monthly invoice actuals</h3><p class="ao-note">Net of credit notes · AUD, ex GST</p><div id="ao-monthly"></div></section><section class="ao-panel"><h3>Invoiced by supplier</h3><div id="ao-suppliers"></div></section></div>
   <section class="ao-panel"><div class="ao-section-title"><h3>Open estimated accruals</h3><a href="./account.html?view=accruals">Manage accruals</a></div><div id="ao-accruals"></div></section>
-  <details class="ao-panel ao-methods"><summary>What these figures mean</summary><p>Actuals come from the invoice ledger, excluding accruals and opening budget adjustments. The net total is not the amount deducted from the annual budget. Credits reduce actuals but do not count as a received invoice. Blank dates and missing amounts are flagged, not treated as evidence of receipt.</p><p>Priced EOS charges comes from the monthly reconciliation summary. A missing invoice means no matching invoice is recorded for that contractor, project, program and month; billing delays or incomplete records may explain it. Invoice dates are not upload dates.</p><p id="ao-quality"></p></details>
+  <details class="ao-panel ao-methods"><summary>What these figures mean</summary><p>The headline running cost includes invoiced work, unbilled EOS charges and any additional manual accruals. It also feeds Project's budget remaining figure. Missing rates and invoice amounts make the total partial; missing service dates make it provisional. Draft, rejected, cancelled and explicitly unapproved invoices, quotes and claims are excluded.</p><p>The coverage calendar uses service periods, with billing/invoice month fallbacks flagged. A tick means an invoice covers at least part of that month; use the service-period table for exact dates. Monthly invoice charts use the ledger billing month or invoice date and do not include EOS estimates.</p><p id="ao-quality"></p></details>
  </div>
 </section>
 
@@ -667,6 +668,10 @@
 
 
 
+
+
+
+
     <!-- Borehole Planning -->
 
 
@@ -682,12 +687,12 @@
 <script src="./workspace/navigation.js?v=20261207-contractor-scope1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/runtime.js?v=20261208-import-checks1"></script>
-<script src="./workspace/project-sites.js?v=20261202-sites1"></script>
+<script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 <script src="./invoice-ledger.js?v=20261108-edit1"></script>
 <script src="./invoice-import.js?v=20261108-import1"></script>
 <script src="./workspace/accruals.js?v=20261109-po-close3"></script>
-<script src="./workspace/accounts-overview-model.js?v=20261108-accruals1"></script>
-<script src="./workspace/accounts-overview.js?v=20261109-total1"></script>
+<script src="./workspace/accounts-overview-model.js?v=20261208-service-costs1"></script>
+<script src="./workspace/accounts-overview.js?v=20261208-service-costs1"></script>
 <script src="./workspace/reconciliation-model.js?v=20261108-1"></script>
 <script src="./workspace/reconciliation.js?v=20261108-fortem1"></script>
 <script src="./workspace/claim-reconciliation.js?v=20261123-daily1"></script>

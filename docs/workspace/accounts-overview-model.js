@@ -15,14 +15,35 @@
  }
  function month(value){const s=text(value);let m=s.match(/^(\d{4})-(0[1-9]|1[0-2])$/);if(m)return s;m=s.match(/^(0?[1-9]|1[0-2])\/(\d{4})$/);return m?`${m[2]}-${m[1].padStart(2,'0')}`:'';}
  const period=r=>month(r.billing_month)||date(r.invoice_date).slice(0,7);
+ function servicePeriod(r){const start=date(r.service_start),end=date(r.service_end);return start&&end&&start<=end?{start,end,basis:'Service dates'}:{start:period(r),end:period(r),basis:month(r.billing_month)?'Billing month fallback':'Invoice month fallback'};}
+ function coverageMonths(r){const p=servicePeriod(r);if(!p.start)return [];const start=p.start.slice(0,7),end=p.end.slice(0,7),months=[];for(let y=Number(start.slice(0,4));y<=Number(end.slice(0,4))&&months.length<240;y++)for(let m=1;m<=12;m++){const v=y+'-'+String(m).padStart(2,'0');if(v>=start&&v<=end)months.push(v);}return months;}
  const scope=r=>JSON.stringify([norm(r.project),norm(r.program)]);
  const workKey=(r,m)=>JSON.stringify([family(r.contractor),scope(r),m]);
+ const invoiceEligible=r=>text(r.invoice_number)&&!['draft','pending','pendingapproval','unapproved','notapproved','rejected','void','voided','cancelled','canceled'].includes(norm(r.status))&&!/^(quote|quotation|claim)(?:\b|\d)/i.test(text(r.invoice_number));
+ function running(result,{year,project=''}){
+  if(!result||!Array.isArray(result.groups))return null;
+  const fields=['eos_total','invoiced','accruals','unbilled_eos','additional_accruals','combined'],suppliers=new Map();
+  const totals=Object.fromEntries(fields.map(k=>[k,0]));totals.unpriced=0;totals.missing_amounts=0;totals.period_fallbacks=0;totals.blocked=false;
+  for(const row of result.groups.filter(r=>String(r.year)===String(year)&&(!project||scope(r)===project))){
+   if(!fields.every(k=>known(row[k])))return null;
+   const key=family(row.contractor);if(!suppliers.has(key))suppliers.set(key,{contractor:row.contractor,...Object.fromEntries(fields.map(k=>[k,0])),unpriced:0,missing_amounts:0,period_fallbacks:0});
+   const supplier=suppliers.get(key);
+   for(const k of fields){totals[k]+=cents(row[k]);supplier[k]+=cents(row[k]);}
+   for(const k of ['unpriced','missing_amounts','period_fallbacks']){totals[k]+=Number(row[k]||0);supplier[k]+=Number(row[k]||0);}
+   totals.blocked||=!!row.blocked;supplier.blocked||=!!row.blocked;
+  }
+  for(const row of [totals,...suppliers.values()])for(const k of fields)row[k]/=100;
+  for(const supplier of suppliers.values())if(supplier.blocked)supplier.combined=null;
+  if(totals.blocked)totals.combined=null;
+  return {...totals,suppliers:[...suppliers.values()].sort((a,b)=>b.combined-a.combined),periods:(result.periods||[]).filter(r=>(!project||scope(r)===project)&&r.start.slice(0,4)<=String(year)&&r.end.slice(0,4)>=String(year)),method:result.method,quality:result.quality||{},coverage_notes:result.coverage_notes||[]};
+ }
  function build(invoices,eos,{year,project='',today,accruals=[]}){
   const within=r=>!project||scope(r)===project;
-  const records=invoices.filter(within),eligible=records.filter(r=>period(r).startsWith(year+'-'));
+  const records=invoices.filter(r=>within(r)&&invoiceEligible(r)),eligible=records.filter(r=>period(r).startsWith(year+'-'));
   const usable=r=>text(r.invoice_number)&&known(r.subtotal)&&period(r);
   const received=eligible.filter(r=>usable(r)&&Number(r.subtotal)>=0),credits=eligible.filter(r=>known(r.subtotal)&&Number(r.subtotal)<0);
-  const invoiceKeys=new Set(received.map(r=>workKey(r,period(r))));
+  const coverage=records.filter(r=>text(r.invoice_number)&&known(r.subtotal)&&Number(r.subtotal)>=0&&coverageMonths(r).some(m=>m.startsWith(year+'-')));
+  const invoiceKeys=new Set(coverage.flatMap(r=>coverageMonths(r).map(m=>workKey(r,m))));
   const work=eos.filter(r=>within(r)&&text(r.month).startsWith(year+'-')&&Number(r.eos_total)>0);
   const gaps=[...new Map(work.filter(r=>r.month<today.slice(0,7)&&!invoiceKeys.has(workKey(r,r.month))).map(r=>[workKey(r,r.month),r])).values()];
   const openAccruals=(accruals||[]).filter(r=>r.status==='Open'&&within(r)&&String(r.period).startsWith(year+'-'));
@@ -32,9 +53,9 @@
   for(const row of totals){row.accruals=accruals===null?null:openAccruals.filter(r=>String(r.period).slice(0,7)===row.month).reduce((s,r)=>s+cents(r.amount),0)/100;row.combined=row.accruals===null?null:(cents(row.total)+cents(row.accruals))/100;}
   const suppliers=new Map();for(const r of eligible){const key=family(r.contractor);if(!suppliers.has(key))suppliers.set(key,{name:tracked.find(t=>t.id===key)?.name||r.contractor,total:0});if(known(r.subtotal))suppliers.get(key).total+=cents(r.subtotal);}
   const rows=tracked.map(t=>{
-   const own=received.filter(r=>family(r.contractor)===t.id).sort((a,b)=>period(b).localeCompare(period(a))||date(b.invoice_date).localeCompare(date(a.invoice_date)));
-   return {...t,latest:own[0]||null,latestMonth:own[0]?period(own[0]):'',fallback:own[0]?!month(own[0].billing_month):false,
-    cells:months.map(m=>{const entries=eligible.filter(r=>family(r.contractor)===t.id&&period(r)===m),receipts=own.filter(r=>period(r)===m),missing=gaps.filter(r=>family(r.contractor)===t.id&&r.month===m),reports=work.filter(r=>family(r.contractor)===t.id&&r.month===m);
+   const own=coverage.filter(r=>family(r.contractor)===t.id).sort((a,b)=>servicePeriod(b).end.localeCompare(servicePeriod(a).end)||date(b.invoice_date).localeCompare(date(a.invoice_date)));
+   return {...t,latest:own[0]||null,latestMonth:own[0]?servicePeriod(own[0]).end.slice(0,7):'',fallback:own[0]?servicePeriod(own[0]).basis!=='Service dates':false,
+    cells:months.map(m=>{const entries=eligible.filter(r=>family(r.contractor)===t.id&&period(r)===m),receipts=own.filter(r=>coverageMonths(r).includes(m)),missing=gaps.filter(r=>family(r.contractor)===t.id&&r.month===m),reports=work.filter(r=>family(r.contractor)===t.id&&r.month===m);
      return {month:m,entries,receipts,gaps:missing,reports,status:missing.length?(receipts.length?'partial':'gap'):receipts.length?'received':entries.some(r=>known(r.subtotal)&&Number(r.subtotal)<0)?'credit':m>today.slice(0,7)?'future':'none'};})};
   });
   const closed=months.filter(m=>m<today.slice(0,7)).at(-1)||'';
@@ -43,5 +64,5 @@
    closed,receivedClosed:rows.filter(r=>r.cells.some(c=>c.month===closed&&c.receipts.length)).length,
    undated:records.filter(r=>!period(r)).length,incomplete:eligible.filter(r=>!usable(r)).length,fallbacks:eligible.filter(r=>!month(r.billing_month)).length};
  }
- const api={tracked,family,date,month,period,scope,build};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AccountsOverview=api;
+ const api={tracked,family,date,month,period,scope,build,running,invoiceEligible,servicePeriod,coverageMonths};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AccountsOverview=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

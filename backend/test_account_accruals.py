@@ -15,7 +15,9 @@ def test_invalid_estimates(change):
 def client(rows,apps=('account',)):
     cur=MagicMock();cur.fetchone.side_effect=rows;conn=MagicMock();conn.cursor.return_value.__enter__.return_value=cur
     @contextmanager
-    def get_conn(**kwargs):yield conn
+    def get_conn(**kwargs):
+        cur.connection_mode=kwargs
+        yield conn
     app=FastAPI()
     @app.middleware('http')
     async def auth(request,call_next):request.state.auth_user=SimpleNamespace(user_id='owner',owner=False,apps=apps);return await call_next(request)
@@ -41,10 +43,12 @@ def test_project_access_cannot_edit_estimates():
     c,cur=client([],('project',));assert c.post('/account-accruals',json=base).status_code==403;assert not cur.execute.called
 
 def test_project_summary_is_read_only_scoped_and_available_to_project_users():
-    c,cur=client([{'id':1,'invoiced':Decimal('1000'),'accruals':Decimal('500'),'missing_amounts':0}],('project',))
+    c,cur=client([{'id':1,'name':'Ironbark','program':'Exploration','year':'2026'}],('project',))
+    cur.fetchall.side_effect=[[],[{'contractor':'Fortem','project':'Ironbark','program':'Exploration','invoice_number':'INV-1','billing_month':'2026-10','subtotal':1000}],
+                              [{'supplier':'Fortem','project':'Ironbark','program':'Exploration','period':'2026-11-01','status':'Open','amount':500}],[]]
     r=c.get('/account-accruals/project-summary?project_id=1')
     assert r.status_code==200 and r.json()['combined']==1500
-    assert cur.execute.call_args.args[1]==(1,)
+    assert cur.execute.call_args_list[0].args[1]==(1,)
 
 
 def test_po_descriptions_are_returned_for_cards():
@@ -56,6 +60,25 @@ def test_po_descriptions_are_returned_for_cards():
 
 
 def test_project_summary_combines_legacy_float_invoices_with_decimal_accruals():
-    c,_=client([{'id':4,'invoiced':100.10,'accruals':Decimal('20.25'),'missing_amounts':0}],apps=('project',))
+    c,cur=client([{'id':4,'name':'Ironbark','program':'Exploration','year':'2026'}],apps=('project',))
+    cur.fetchall.side_effect=[[],[{'contractor':'Fortem','project':'Ironbark','program':'Exploration','invoice_number':'INV-1','billing_month':'2026-10','subtotal':100.10}],
+                              [{'supplier':'Fortem','project':'Ironbark','program':'Exploration','period':'2026-11-01','status':'Open','amount':Decimal('20.25')}],[]]
     r=c.get('/account-accruals/project-summary?project_id=4')
     assert r.status_code==200 and r.json()['combined']==120.35
+
+def test_running_costs_requires_accounts_access():
+    c,cur=client([],('project',))
+    assert c.get('/account-accruals/running-costs').status_code==403
+    assert not cur.execute.called
+
+def test_running_costs_uses_service_periods_and_no_mutations():
+    c,cur=client([])
+    cur.fetchall.side_effect=[
+        [dict(contractor='DEPCO',project='Ironbark',program='Exploration',date='2026-10-05',month='2026-10',eos_total=300,line_count=1,unpriced=0)],
+        [dict(contractor='DEPCO',project='Ironbark',program='Exploration',invoice_number='INV-1',billing_month='2026-12',service_start='2026-10-01',service_end='2026-10-10',subtotal=200)],[],[]]
+    result=c.get('/account-accruals/running-costs')
+    assert result.status_code==200
+    assert result.json()['groups'][0]['combined']==300
+    assert result.json()['groups'][0]['unbilled_eos']==100
+    assert cur.connection_mode=={'read_only':True}
+    assert all(call.args[0].lstrip().startswith(('SELECT','WITH')) for call in cur.execute.call_args_list)

@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from psycopg2.errors import UniqueViolation
 from audit import record_audit_event
 from security import current_auth_user
+from account_running_costs import read_running_costs, project_totals
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS account_accruals (
@@ -40,25 +41,27 @@ def values(p):
     if not supplier or len(supplier)>200 or len(description)>2000 or status not in ('Open','Cleared'):raise HTTPException(400,'Check the supplier, status and description.')
     return dict(project_id=pid,period=period,amount=amount,po_id=po_id,supplier=supplier,description=description,status=status)
 
-def create_accrual_router(get_conn):
+def create_accrual_router(get_conn, mcc_filter='FALSE'):
     router=APIRouter(prefix='/account-accruals')
     def authorize(request):
         auth=current_auth_user(request)
         if not auth.owner and 'account' not in auth.apps:raise HTTPException(403,'Accounts access required.')
         return auth
+    @router.get('/running-costs')
+    def running_costs(request:Request):
+        authorize(request)
+        with get_conn(read_only=True) as conn:
+            with conn.cursor() as cur:
+                return read_running_costs(cur,mcc_filter)
     @router.get('/project-summary')
     def project_summary(project_id:int,request:Request):
         auth=current_auth_user(request)
         if not auth.owner and not set(auth.apps)&{'account','project'}:raise HTTPException(403,'Project access required.')
         with get_conn(read_only=True) as conn:
             with conn.cursor() as cur:
-                cur.execute("""SELECT p.id,
-                  COALESCE((SELECT sum(i.subtotal) FROM invoices i WHERE lower(trim(i.project))=lower(trim(p.name)) AND lower(trim(i.program))=lower(trim(p.program))),0) invoiced,
-                  COALESCE((SELECT sum(a.amount) FROM account_accruals a WHERE a.project_id=p.id AND a.status='Open' AND left(a.period::text,4)=p.year::text),0) accruals,
-                  (SELECT count(*) FROM invoices i WHERE lower(trim(i.project))=lower(trim(p.name)) AND lower(trim(i.program))=lower(trim(p.program)) AND i.subtotal IS NULL) missing_amounts
-                  FROM projects p WHERE p.id=%s""",(project_id,));row=cur.fetchone()
+                cur.execute('SELECT id,name,program,year FROM projects WHERE id=%s',(project_id,));row=cur.fetchone()
                 if not row:raise HTTPException(404,'Project not found.')
-                return dict(row,combined=Decimal(str(row['invoiced']))+Decimal(str(row['accruals'])))
+                return project_totals(read_running_costs(cur,mcc_filter),row)
     @router.get('')
     def read(request:Request):
         """Read accruals and purchase order descriptions for monthly planning."""
