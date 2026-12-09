@@ -89,3 +89,8 @@ body.lmp-staging-mode main{padding-top:12px!important}
 #page-lmp .lmp-edit-grid .lmp-cell-task{min-width:350px}
 #page-lmp .lmp-edit-grid :is(.lmp-cell-notes,.lmp-cell-review_note,.lmp-cell-report_notes){min-width:310px}
 #page-lmp .lmp-edit-grid :is(.lmp-cell-activity_code,.lmp-cell-labour_rate_id,.lmp-cell-equipment_rate_id){min-width:240px}
+/* Keep unassigned reports reachable alongside the selected project. */
+.lmp-scope-notice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 16px;margin:12px 0;border:1px solid #d7e4de;border-radius:6px;background:#eef5f1}
+.lmp-scope-notice[hidden]{display:none}
+.lmp-scope-notice p{flex:1 1 280px;margin:0;font-size:13px;line-height:1.5}
+.lmp-scope-notice button{white-space:normal;text-align:left}

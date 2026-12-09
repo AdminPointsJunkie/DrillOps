@@ -19,9 +19,11 @@
  }
  function persist(){localStorage.setItem(key,JSON.stringify(selection));}
  window.businessScopeLabel=()=>[workspace()?.name,context.projects.find(p=>p.id===selection.project_id)?.name||'All projects',context.campaigns.find(c=>c.id===selection.campaign_id)?.name].filter(Boolean).join(' / ');
+ window.businessScopeIsFiltered=()=>!!(selection?.project_id||selection?.campaign_id);
  window.showAllBusinessProjects=()=>{
   if((typeof ocrReviewActive!=='undefined'&&ocrReviewActive)||(typeof reportImportBusy!=='undefined'&&reportImportBusy)){toast('Save your draft edits and finish the current import before changing project','warn');return;}
-  selection.project_id='';selection.campaign_id='';persist();location.reload();
+  selection.project_id='';selection.campaign_id='';persist();
+  if(document.body.dataset.workspaceLanding)location.assign('./'+currentApp()+'.html');else location.reload();
  };
  function apply(){
   const campaign=companyData?null:context.campaigns.find(c=>c.id===selection.campaign_id);
@@ -49,7 +51,7 @@
     selection.campaign_id=e.target.value;persist();apply();
     if(WORKSPACE_APP==='eos'&&page==='importer'){
      // Keep the importer, contractor and queued files; only change their destination.
-     render();renderEosScopeControls();syncReportImporter();return;
+     render();renderEosScopeControls();if(!window.loadLmpContractorPage?.(page))syncReportImporter();return;
     }
     // Refresh the current view without restarting authentication or contractor selection.
     if(typeof eosScopeVersion!=='undefined')eosScopeVersion++;
@@ -107,6 +109,11 @@
   const visibleProjects=projects().filter(p=>!(selection.workspace_id==='a7ecd88b-8ba9-4c5f-80c8-872fcc50f34f'&&p.name==='SIS'));
   const campaignCards=project?campaigns().filter(c=>c.project_id===project.id).map(c=>`<article><button class="campaign-open" data-open-campaign="${c.id}" data-project="${project.id}"><span>${escape(c.name)}</span><span aria-hidden="true">→</span></button></article>`).join(''):'';
   page.innerHTML=`<div class="eos-page-heading"><div><p>COMPANY WORKSPACE</p><label>Company <select id="workspace-home-company">${options(context.workspaces,selection.workspace_id)}</select></label><h1>${escape(project?.name||workspace().name)}</h1><p>${project?'Choose a campaign.':'Choose a project.'}</p>${project?'<a href="./workspace.html">All projects</a>':''}</div><div class="workspace-home-actions"><button id="workspace-home-settings">Workspace settings</button></div></div><div class="workspace-projects${project?' workspace-campaigns':''}">${project?(campaignCards||'<p>No campaigns yet.</p>'):visibleProjects.map(p=>`<article><h2>${escape(p.name)}</h2><button data-open-project="${p.id}">Open project</button></article>`).join('')||'<p>No projects are available in this workspace.</p>'}</div>`;
+  if(!project){
+   page.querySelector('.eos-page-heading h1+p').textContent='Choose a project, or view all projects and unassigned reports.';
+   page.querySelector('.workspace-projects').insertAdjacentHTML('afterbegin','<article><h2>All projects</h2><p>View all reports you can access, including reports without a project or campaign assignment.</p><button type="button" id="workspace-open-all-projects">Open all projects</button></article>');
+   document.getElementById('workspace-open-all-projects').onclick=window.showAllBusinessProjects;
+  }
   page.querySelectorAll('[data-open-project]').forEach(b=>b.onclick=()=>{selection.project_id=b.dataset.openProject;selection.campaign_id='';persist();location.assign('./'+currentApp()+'.html');});
   mountCreator(page.querySelector('.workspace-home-actions'),project,showWorkspaceHome);
   document.getElementById('workspace-home-company').onchange=e=>{selection.workspace_id=e.target.value;selection.project_id='';selection.campaign_id='';persist();location.assign('./workspace.html');};

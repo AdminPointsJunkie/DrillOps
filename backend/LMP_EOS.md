@@ -12,7 +12,11 @@ and Mitchells are Drilling contractors. They do not define projects or campaigns
 The former `Earthworks / LMP Combined 2026` import container has been removed.
 Its mixed-site source reports are retained without a campaign assignment, including
 original PDF bytes, page IDs, OCR, documents, revisions and edit history. Choose LMP
-in the normal EOS contractor selector and **All projects** to see them. Existing
+in the normal EOS contractor selector and **All projects** to see them. Workspace
+home has an **Open all projects** card, and filtered LMP screens show an **All
+projects, including unassigned** button directly above the report/review grid.
+Changing campaign while reviewing LMP refreshes the saved rows for that scope;
+unsaved edits and active reviews must be finished before changing scope. Existing
 workspace administrators retain access; campaign-only grants do not gain access to
 unassigned reports. New uploads still require an actual selected campaign.
 The LMP **Rate library** includes fleet mapping. Imported call signs appear as

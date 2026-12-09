@@ -87,7 +87,7 @@
    catalog=cat;report=data;pages=all;if(mappings)fleet=mappings;$('lmp-upload').disabled=!cat.can_import||busy;
    if(currentPage==='importer'&&!busy)$('lmp-upload-panel').open=!pages.length;
    $('lmp-destination').textContent=window.businessImportDestination?.()?.label||'Choose the actual project and campaign from Workspace home before uploading a new PDF. Existing reports remain available below.';
-   $('lmp-scope-description').textContent=(window.businessScopeLabel?.()||'Selected workspace scope')+'. Reports without a campaign assignment are available in All projects; their written sites and work details are preserved.';
+   $('lmp-scope-description').textContent=(window.businessScopeLabel?.()||'Selected workspace scope')+(window.businessScopeIsFiltered?.()?'. Project filters exclude reports without a campaign assignment.':'. Showing all LMP reports you can access, including reports without a campaign assignment.');
    status('');render();
   }catch(error){if(seq===request&&key===scope()){report={rows:[],periods:[],page_states:[]};pages=[];fleet={fleet:[],can_manage:false};render();status(error.message);}}
  }
@@ -185,6 +185,7 @@
  }
  document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.lmpTab;render();});
  $('lmp-refresh').onclick=load;$('lmp-upload').onclick=upload;$('lmp-csv').onclick=csv;$('lmp-search').oninput=render;
+ $('lmp-all-projects').onclick=()=>window.showAllBusinessProjects();
  for(const id of ['lmp-from','lmp-to','lmp-period'])$(id).onchange=load;
  let printState=null;
  function preparePrint(){
@@ -226,6 +227,7 @@
   panel.hidden=!enabled;
   if(!enabled){request++;weatherRequest++;weatherKey='';weather={loading:false,data:null,error:''};weatherPending=Promise.resolve();document.body.classList.remove('lmp-report-mode','lmp-print');return false;}
   const host=$('page-'+page);host.append(panel);host.classList.add('lmp-contractor-mode');
+  $('lmp-scope-notice').hidden=!window.businessScopeIsFiltered?.();
   $('eos-scope-selection-label').textContent='Earthworks reports';
   tab=mode[0];$('lmp-page-title').textContent=mode[1];$('lmp-page-description').textContent=mode[2];
   $('lmp-upload-panel').hidden=page!=='importer';$('lmp-upload-panel').open=page==='importer';

@@ -123,13 +123,17 @@ try{
  const requestsBeforeGrouping=weatherRequests.length;
  await page.locator('#lmp-period').selectOption('week');await page.waitForFunction(()=>document.querySelector('#lmp-content').textContent.includes('2026-11-30'));
  assert.equal(weatherRequests.length,requestsBeforeGrouping,'changing summary grouping reuses the same daily weather window');
- await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#page-rates.lmp-contractor-mode #lmp-content tbody tr');assert.equal(await page.locator('#lmp-sor tbody tr').count(),52);
+ await page.locator('.drawer-nav-item[data-page=rates]').click();await page.waitForSelector('#lmp-sor tbody tr');
+ await page.getByLabel('Rate rows per page').selectOption('100');assert.equal(await page.locator('#lmp-sor tbody tr').count(),45);
+ await page.locator('#lmp-sor [data-section=Personnel]').click();assert.equal(await page.locator('#lmp-sor tbody tr').count(),7);
+ await page.locator('.eos-lmp-fleet summary').click();
  await page.locator('[data-lmp-fleet="ABI09"]').click();await page.waitForSelector('#lmp-fleet-dialog[open]');
  await page.locator('#lmp-fleet-form [name=description]').fill('25 tonne excavator');
  const equipmentRate=fixture.catalog.rates.find(r=>r.name==='Excavator 25T').id;
  await page.locator('#lmp-fleet-form [name=equipment_rate_id]').selectOption(equipmentRate);
  await page.locator('#lmp-fleet-save').click();await page.waitForSelector('#lmp-fleet-dialog[open]',{state:'hidden'});
  await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Fleet mapping saved'));
+ await page.locator('.eos-lmp-fleet summary').click();
  assert.equal(savedMapping.revision,0);assert.equal(savedMapping.equipment_rate_id,equipmentRate);assert.equal(savedMapping.labour_rate_id,'');
  assert.match(await page.locator('.lmp-fleet').innerText(),/25 tonne excavator/);
  await page.locator('#lmp-apply-fleet').click();await page.waitForFunction(()=>document.querySelector('#lmp-status').textContent.startsWith('Applied mappings'));
