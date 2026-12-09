@@ -185,7 +185,7 @@
  }
  document.querySelectorAll('[data-lmp-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.lmpTab;render();});
  $('lmp-refresh').onclick=load;$('lmp-upload').onclick=upload;$('lmp-csv').onclick=csv;$('lmp-search').oninput=render;
- $('lmp-all-projects').onclick=()=>window.showAllBusinessProjects();
+ $('lmp-all-projects')?.addEventListener('click',()=>window.showAllBusinessProjects());
  for(const id of ['lmp-from','lmp-to','lmp-period'])$(id).onchange=load;
  let printState=null;
  function preparePrint(){
@@ -227,7 +227,7 @@
   panel.hidden=!enabled;
   if(!enabled){request++;weatherRequest++;weatherKey='';weather={loading:false,data:null,error:''};weatherPending=Promise.resolve();document.body.classList.remove('lmp-report-mode','lmp-print');return false;}
   const host=$('page-'+page);host.append(panel);host.classList.add('lmp-contractor-mode');
-  $('lmp-scope-notice').hidden=!window.businessScopeIsFiltered?.();
+  if($('lmp-scope-notice'))$('lmp-scope-notice').hidden=!window.businessScopeIsFiltered?.();
   $('eos-scope-selection-label').textContent='Earthworks reports';
   tab=mode[0];$('lmp-page-title').textContent=mode[1];$('lmp-page-description').textContent=mode[2];
   $('lmp-upload-panel').hidden=page!=='importer';$('lmp-upload-panel').open=page==='importer';

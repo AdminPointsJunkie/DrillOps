@@ -80,6 +80,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.goto(origin+'/workspace.html');
   await page.locator('#workspace-open-all-projects').waitFor();
   assert.equal(await page.locator('#workspace-open-all-projects').isVisible(),true,'all-projects entry is available on mobile');
+  await page.route('**/eos.html?legacy=1&view=importer',route=>route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(docs,'eos.html'),'utf8').replace(/ <div id="lmp-scope-notice"[^\n]+\n/,'')}));
+  await page.goto(origin+'/eos.html?legacy=1&view=importer');await ready();
+  assert.equal(await page.locator('.lmp-edit-grid tbody tr').count(),2,'cached HTML without the new controls still loads the review queue');
   assert.deepEqual(mutations,[],'browsing and clearing filters must not assign or import reports');
   assert.deepEqual(errors,[]);
   console.log('PASS: project/campaign filters, campaign refresh, draft protection, unassigned review and source preview, scoped request headers, upload restriction, workspace entry, mobile, no report mutations');
