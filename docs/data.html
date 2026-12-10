@@ -424,7 +424,7 @@
    <label>Site<select id="mc-site"><option value="">All sites</option></select></label>
    <label>Drilling from<input type="date" id="mc-start"></label><label>To<input type="date" id="mc-end"></label>
   </div>
-  <div class="mc-options"><label><input type="checkbox" id="mc-historical"> Exclude historical holes <small>All EF · IB below 458 · CD below 1700</small></label><label><input type="checkbox" id="mc-differences"> Show rows needing review</label><label><input type="checkbox" id="mc-all-columns"> All collar fields</label><label><input type="checkbox" id="mc-removed"> Removed rows</label><button class="btn-secondary" id="mc-export">Export collar table</button></div>
+  <div class="mc-options"><label><input type="checkbox" id="mc-historical"> Exclude historical holes <small>All EF and BC · IB below 458 · CD below 1700</small></label><label><input type="checkbox" id="mc-differences"> Show rows needing review</label><label><input type="checkbox" id="mc-all-columns"> All collar fields</label><label><input type="checkbox" id="mc-removed"> Removed rows</label><button class="btn-secondary" id="mc-export">Export collar table</button></div>
   <div id="mc-summary" class="mc-summary"></div><div class="mc-feedback"><p id="mc-message" role="status" aria-live="polite"></p><span id="mc-save-status" role="status" aria-live="polite"></span><button id="mc-undo" class="btn-secondary" hidden>Undo removal</button></div>
   <div class="tracking-table-wrap mc-table-wrap"><table class="tracking-table mc-table" aria-label="Master borehole collar table"><thead id="mc-head"></thead><tbody id="mc-rows"></tbody></table></div>
   <div class="bl-pagination"><span id="mc-page"></span><button class="btn-secondary" id="mc-prev" disabled>Previous</button><button class="btn-secondary" id="mc-next" disabled>Next</button></div>
@@ -504,7 +504,7 @@
   <label>Hole category<select id="qd-category"><option value="without-sis">All except SIS</option><option value="">All categories</option><option>Exploration</option><option>Gas Riser</option><option>SIS</option><option>Service Hole</option><option>Other</option></select></label>
   <label>View<select id="qd-mode"><option value="latest">All drilling dates</option><option value="period">Drilling date range</option></select></label>
   <label>From<input id="qd-from" type="date" disabled></label><label>To<input id="qd-to" type="date" disabled></label>
-  <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Exclude all EF, IB below 458 and CD below 1700</small></label>
+  <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Exclude all EF and BC, IB below 458 and CD below 1700</small></label>
   <button id="qd-apply" class="btn-primary" type="submit">Apply to all pages</button>
  </form>
  <p id="qd-message" role="status" aria-live="polite"></p>

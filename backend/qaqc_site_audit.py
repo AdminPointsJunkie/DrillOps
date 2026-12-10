@@ -23,7 +23,7 @@ def borehole_correction_status(value):
 
 
 def historical_hole(value):
-    if hole_key(value).startswith('EF'): return True
+    if hole_key(value).startswith(('EF', 'BC')): return True
     match = re.fullmatch(r'(IB|CD)[\s-]*(\d+)(?:[A-Z][A-Z0-9-]*)?', hole_key(value))
     return bool(match and int(match[2]) < {'IB':458, 'CD':1700}[match[1]])
 
@@ -89,7 +89,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
     historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
     if exclude_historical:
         headers = [h for h in headers if not historical_hole(h['borehole'])]
-    historical_note = (f'Historical holes excluded: all EF holes; IB below 458; CD below 1700. {historical_removed:,} borehole versions removed.'
+    historical_note = (f'Historical holes excluded: all EF holes and all BC holes; IB below 458; CD below 1700. {historical_removed:,} borehole versions removed.'
                        if exclude_historical else 'Historical holes included.')
     undated = 0
     if mode == 'period':

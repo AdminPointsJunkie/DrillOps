@@ -48,7 +48,7 @@ def test_borehole_corrected_respects_population_and_version():
 
 
 def test_historical_boundaries_and_suffixes():
-    for hole in ('IB457','ib457c','IB-0457CR','CD1699','CD1699C','EF1',' ef-001c ','EF99999','EFA'):
+    for hole in ('IB457','ib457c','IB-0457CR','CD1699','CD1699C','EF1',' ef-001c ','EF99999','EFA','BC0023',' bc0315r '):
         assert historical_hole(hole),hole
     for hole in ('IB458','IB458C','IB459','CD1700','CD1700CR','CD1701','IB-GR18','OTHER123','IB458/invalid','XEF001'):
         assert not historical_hole(hole),hole
