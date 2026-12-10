@@ -161,10 +161,34 @@ def create_borehole_library_router(get_conn):
                 cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(job['workspace_id'])+job['site_name'],))
                 cur.execute('SELECT * FROM borehole_library_imports WHERE id=%s FOR UPDATE',(str(import_id),))
                 job=cur.fetchone()
-                if job['active']: return job
+                if job['active'] or job['summary'].get('merge'): return job
                 if job['status'] not in ('ready','published'): raise HTTPException(409,'Wait for successful validation before publishing.')
-                cur.execute('UPDATE borehole_library_imports SET active=false WHERE workspace_id=%s AND site_name=%s AND active',(job['workspace_id'],job['site_name']))
-                cur.execute("UPDATE borehole_library_imports SET active=true,status='published',updated_at=now() WHERE id=%s RETURNING *",(str(import_id),))
+                cur.execute("""SELECT * FROM borehole_library_imports WHERE workspace_id=%s AND site_name=%s
+                    AND active FOR UPDATE""",(job['workspace_id'],job['site_name']))
+                active=cur.fetchone()
+                if active:
+                    if job['status'] != 'ready' or active['business_project_id'] != job['business_project_id']:
+                        raise HTTPException(409,'Choose a validated export for the current site library.')
+                    cur.execute(Path(__file__).with_name('borehole_merge.sql').read_text(encoding='utf-8-sig'),
+                                dict(active=str(active['id']),incoming=str(import_id)))
+                    report=dict(cur.fetchone())
+                    summary=dict(active['summary'])
+                    for sheet,cols in job['summary']['columns'].items():
+                        summary['columns'][sheet]=list(dict.fromkeys([*summary['columns'].get(sheet,[]),*cols]))
+                    summary['sheet_order']=list(dict.fromkeys([*summary['sheet_order'],*job['summary']['sheet_order']]))
+                    cur.execute("SELECT count(*) boreholes,count(*) FILTER (WHERE source_row>0) source_headers,array_agg(DISTINCT source_project) source_projects FROM borehole_library_headers WHERE import_id=%s",(active['id'],))
+                    summary.update(cur.fetchone())
+                    cur.execute("SELECT sheet,count(*) n FROM borehole_library_records WHERE import_id=%s GROUP BY sheet",(active['id'],))
+                    counts={r['sheet']:r['n'] for r in cur.fetchall()}
+                    counts['Borehole Header']=summary['source_headers']
+                    summary.update(counts={s:counts.get(s,0) for s in summary['sheet_order']},
+                                   records=sum(counts.values()),missing_headers=summary['boreholes']-summary['source_headers'])
+                    cur.execute('UPDATE borehole_library_imports SET summary=%s,updated_at=now() WHERE id=%s',(Json(summary),active['id']))
+                    job['summary']['merge']={**report,'library_id':str(active['id'])}
+                    cur.execute("""UPDATE borehole_library_imports SET status='published',summary=%s,
+                        progress='Merged into site library',updated_at=now() WHERE id=%s RETURNING *""",(Json(job['summary']),str(import_id)))
+                else:
+                    cur.execute("UPDATE borehole_library_imports SET active=true,status='published',updated_at=now() WHERE id=%s RETURNING *",(str(import_id),))
                 result=cur.fetchone()
                 record_audit_event(cur,action='import',entity_type='borehole_library',entity_key=str(import_id),details={'site':job['site_name'],'summary':job['summary']})
                 return result

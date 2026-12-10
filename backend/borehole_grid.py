@@ -97,7 +97,7 @@ def grid_query(imports,sheet,columns,filters,search,sort,direction):
 def save_cell(cur,request,body):
     if body.sheet not in SHEETS or body.source_row<1:raise HTTPException(400,'Invalid source cell.')
     if body.column in IDENTITY:raise HTTPException(400,'Borehole identity columns are read-only to preserve record links.')
-    cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published'",(str(body.import_id),));job=cur.fetchone()
+    cur.execute("SELECT * FROM borehole_library_imports WHERE id=%s AND status='published' AND active FOR SHARE",(str(body.import_id),));job=cur.fetchone()
     if not job:raise HTTPException(404,'Library not found.')
     library_scope(cur,request,True,job['business_project_id'])
     if body.column not in job['summary'].get('columns',{}).get(body.sheet,[]):raise HTTPException(400,'Unknown column.')

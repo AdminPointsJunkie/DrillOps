@@ -23,9 +23,18 @@
  function setBusy(on){busy=on;el('upload').disabled=on;el('file').disabled=on;el('import-site').disabled=on;el('publish').disabled=on;}
  function preview(value){
   job=value;const s=value.summary||{};
-  el('publish').hidden=!['ready','published'].includes(value.status)||value.active;
+  el('publish').hidden=!['ready','published'].includes(value.status)||value.active||Boolean(s.merge);
   el('import-message').textContent=value.interrupted?'Validation was interrupted. Upload this workbook again.':value.status==='failed'?value.error:value.status==='processing'?'Validating in background. '+(value.progress||'Reading workbook…'):value.active?'This workbook is the current published library.':'Validation complete. Check the source projects and row counts below before publishing.';
+  if(s.merge){
+   const m=s.merge;
+   el('import-message').textContent=`Merged into the site library. ${m.filled.toLocaleString()} blank cells filled, ${m.unchanged.toLocaleString()} matching populated cells, ${m.conflicts.toLocaleString()} conflicting cells retained in DrillOps. ${m.added_rows.toLocaleString()} rows added or supplied with headers. ${m.held_rows.toLocaleString()} unmatched or ambiguous rows held for review. ${m.version_differences.toLocaleString()} borehole version differences.`;
+  }
   el('preview').innerHTML=s.counts?'<strong>'+esc(value.filename)+'</strong><p>'+Number(s.boreholes).toLocaleString()+' borehole versions · '+Number(s.records).toLocaleString()+' source rows · Source projects: '+esc((s.source_projects||[]).join(', '))+'</p><table><thead><tr><th>Worksheet</th><th>Rows</th></tr></thead><tbody>'+Object.entries(s.counts).map(([n,c])=>'<tr><td>'+esc(n)+'</td><td>'+Number(c).toLocaleString()+'</td></tr>').join('')+'</tbody></table>'+(s.warnings||[]).map(w=>'<p>'+esc(w)+'</p>').join(''):'';
+  if(s.merge?.conflicts_by_field){
+   const breakdown=Object.entries(s.merge.conflicts_by_field).map(([sheet,fields])=>
+    '<p><strong>'+esc(sheet)+'</strong> · '+Object.entries(fields).map(([field,n])=>esc(field)+' ('+Number(n).toLocaleString()+')').join(', ')+'</p>').join('');
+   el('preview').insertAdjacentHTML('beforeend','<details><summary>Conflicts by field</summary>'+breakdown+'</details>');
+  }
  }
  async function poll(id,g,p){
   clearTimeout(timer);

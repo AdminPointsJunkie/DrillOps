@@ -2,7 +2,7 @@
  <header class="tracking-heading"><div><h1>Data imports</h1><p>Upload 1Point data and refresh linked source spreadsheets.</p></div><div class="qd-actions"><button class="btn-secondary" id="di-refresh">Refresh status</button><a class="btn-secondary" href="./data.html?view=borehole-library">Borehole database</a></div></header>
  <section id="bl-import-dialog" class="tracking-panel di-panel"><h2>1Point imports</h2><p id="bl-import-scope"></p>
  <details class="tracking-panel" id="bl-import-panel" open><summary>Import 1Point drillhole export</summary>
-  <p>Choose an Excel workbook or ZIP of 1Point CSV files with Borehole Header and detail categories (up to 60 MB). Validation runs in the background. Publishing replaces this site’s library snapshot; previous imports remain in history.</p>
+  <p>Choose an Excel workbook or ZIP of 1Point CSV files with Borehole Header and detail categories (up to 60 MB). Validation runs in the background. Publishing fills empty cells and adds identifiable new records. Existing values take priority. Import history shows how many cells differed.</p>
   <label>Site library<select id="bl-import-site" aria-label="Import site"></select></label>
   <label class="bl-file">Workbook / ZIP <input type="file" id="bl-file" accept=".xlsx,.zip"></label><button class="btn-primary" id="bl-upload">Upload and validate</button>
   <p id="bl-import-message" role="status"></p><div id="bl-preview"></div><button class="btn-primary" id="bl-publish" hidden>Publish to site library</button>
