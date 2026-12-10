@@ -16,7 +16,7 @@ from borehole_export import write_workbook, download
 from project_sites import source_site, normalise_site_id, is_ironbark_site_id
 from project_register_parser import number, day
 from qaqc_eos_audit import eos_day, expectations
-from qaqc_site_audit import historical_hole
+from qaqc_site_audit import historical_hole, excluded_from_review
 from pydantic import BaseModel, Field
 from psycopg2.extras import Json
 from borehole_grid import CellEdit, save_cell, converted
@@ -399,7 +399,7 @@ def select_collars(rows, site='', campaign='', search='', exclude_historical=Fal
         if category and category!='without-sis' and f['Hole category']!=category: continue
         if site and f['Site'] != ('Unassigned' if site=='unassigned' else site): continue
         if campaign and not (not row['campaign_ids'] if campaign=='unassigned' else campaign in row['campaign_ids']): continue
-        if exclude_historical and row['historical']: continue
+        if exclude_historical and excluded_from_review(f['Borehole'], f['Hole category']): continue
         if differences and not f['Checks']: continue
         dt=f.get('Completion date') or f.get('Start date')
         if (start or end) and (not dt or start and dt<start or end and dt>end): continue

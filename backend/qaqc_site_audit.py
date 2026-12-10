@@ -28,6 +28,10 @@ def historical_hole(value):
     return bool(match and int(match[2]) < {'IB':458, 'CD':1700}[match[1]])
 
 
+def excluded_from_review(hole, category):
+    return historical_hole(hole) or category == "SIS" or hole_key(hole) in {"CD1737CA", "IB544CA"}
+
+
 def rehab_evidence(value, when=None):
     raw=str(value or '').strip().lower()
     if raw in ('not applicable','n/a','na','do not rehab'): return 'excluded'
@@ -72,7 +76,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         by_id[hole].append(r)
     # Calculations use resolved identities; uploaded records remain unchanged.
     registers=[{**r,'hole_id':hole} for hole,group in by_id.items() for r in group]
-    if category:
+    if category or exclude_historical:
         categories=defaultdict(list)
         for h in headers:
             f=h['fields']
@@ -84,11 +88,11 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
                 categories[token(r['hole_id'])].append({'fields':{'Type':f.get('Hole Type'),'Purpose':f.get('Purpose')}})
         resolved={hole:hole_category(hole,items) for hole,items in categories.items()}
         resolved.update({token(e['borehole']):e['value'] for e in collar_cells if e['column_name']=='Hole category'})
-        headers=[h for h in headers if (resolved[token(h['borehole'])]!='SIS' if category=='without-sis' else resolved[token(h['borehole'])]==category)]
+        if category: headers=[h for h in headers if (resolved[token(h['borehole'])]!='SIS' if category=='without-sis' else resolved[token(h['borehole'])]==category)]
     total = len(headers)
     historical_removed = sum(historical_hole(h['borehole']) for h in headers) if exclude_historical else 0
     if exclude_historical:
-        headers = [h for h in headers if not historical_hole(h['borehole'])]
+        headers = [h for h in headers if not excluded_from_review(h['borehole'], resolved[token(h['borehole'])])]
     historical_note = (f'Historical holes excluded: all EF holes and all BC holes; IB below 458; CD below 1700. {historical_removed:,} borehole versions removed.'
                        if exclude_historical else 'Historical holes included.')
     undated = 0
@@ -242,7 +246,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         row['counts']['incomplete'] += row['counts']['unknown']
         row['counts']['unknown']=0
     out.notes += [f'{len(headers):,} borehole versions selected from {total:,}. Saved library edits and linked DrillOps master records are included.',
-               historical_note + ' Other hole naming patterns are retained.',
+               historical_note + (' SIS/SV, CD1737CA and IB544CA also excluded.' if exclude_historical else ''),
                'Dates select holes by CompleteDate, falling back to StartDate or the master spud date. All available status evidence for those holes is retained.',
                f'{undated:,} borehole versions without a drilling date excluded from the selected date range.' if mode=='period' else 'All drilling dates included.',
                'Not recorded means absent from the available DrillOps records; it does not assert that field work was not done.',

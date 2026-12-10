@@ -2,10 +2,10 @@
  <header class="tracking-heading"><div><div class="tracking-eyebrow">DATA / QA/QC</div><h1>QA/QC dashboard</h1><p>Site preparation, drill hole data, samples and results.</p></div><div class="qd-actions"><button class="btn-secondary" id="qd-refresh">Refresh</button><button class="btn-primary" id="qd-print" disabled>Print report / PDF</button><a class="btn-secondary" href="./data.html?view=borehole-qaqc">Data quality findings</a></div></header>
  <form id="qd-form" class="tracking-toolbar qd-filters">
   <label>Site<select id="qd-source" required aria-label="Site"></select></label>
-  <label>Hole category<select id="qd-category"><option value="without-sis">All except SIS</option><option value="">All categories</option><option>Exploration</option><option>Gas Riser</option><option>SIS</option><option>Service Hole</option><option>Other</option></select></label>
+  <label>Hole category<select id="qd-category"><option value="without-sis">All except SIS</option><option value="" selected>All categories</option><option>Exploration</option><option>Gas Riser</option><option>SIS</option><option>Service Hole</option><option>Other</option></select></label>
   <label>View<select id="qd-mode"><option value="latest">All drilling dates</option><option value="period">Drilling date range</option></select></label>
   <label>From<input id="qd-from" type="date" disabled></label><label>To<input id="qd-to" type="date" disabled></label>
-  <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical holes</span><small>Exclude all EF and BC, IB below 458 and CD below 1700</small></label>
+  <label class="qd-history-filter"><span><input id="qd-exclude-historical" type="checkbox" checked> Exclude historical and ignored holes</span><small>Exclude all EF and BC, IB below 458 and CD below 1700 · SIS/SV · CD1737CA · IB544CA</small></label>
   <button id="qd-apply" class="btn-primary" type="submit">Apply to all pages</button>
  </form>
  <p id="qd-message" role="status" aria-live="polite"></p>
