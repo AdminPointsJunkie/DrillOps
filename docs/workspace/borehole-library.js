@@ -203,7 +203,7 @@
  };
  el('publish').onclick=async()=>{
   if(busy||!job)return;const g=generation,p=pid(),id=job.id;setBusy(true);
-  try{const result=await api('/imports/'+id+'/publish',{site:p},{method:'POST'});if(!valid(g,p))return;preview(result);offset=0;await Promise.all([!el('collar-view')?.hidden&&window.loadMasterCollars?window.loadMasterCollars():list(g,p),history(g,p)]);}
+  try{const result=await api('/imports/'+id+'/merge',{site:p},{method:'POST'});if(!valid(g,p))return;preview(result);offset=0;await Promise.all([!el('collar-view')?.hidden&&window.loadMasterCollars?window.loadMasterCollars():list(g,p),history(g,p)]);}
   catch(e){if(valid(g,p))el('import-message').textContent=e.message;}finally{setBusy(false);}
  };
  el('sheet-tabs').onclick=async e=>{const b=e.target.closest('[data-sheet]');if(!b||!await finishEdit())return;clearTimeout(searchTimer);category=b.dataset.sheet;columnFilters={};sortColumn='';columns=[];offset=0;el('grid-head').innerHTML='';await list();};

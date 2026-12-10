@@ -150,6 +150,7 @@ def create_borehole_library_router(get_conn):
                 if not result: raise HTTPException(404,'Import not found.')
                 return result
 
+    @router.post('/imports/{import_id}/merge')
     @router.post('/imports/{import_id}/publish')
     def publish(request:Request, import_id:UUID):
         with get_conn() as conn:
