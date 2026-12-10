@@ -12,6 +12,16 @@ def hole_key(value):
     return str(value or '').strip().upper()
 
 
+def borehole_correction_status(value):
+    """1Point workflow progress; custom statuses need an explicit mapping."""
+    raw = str(value or '').strip()
+    defaults = {'R': ('Raw (R)', False), 'A': ('Adjusted (A)', True), 'F': ('Final (F)', True)}
+    for code, (label, corrected) in defaults.items():
+        if raw.upper() in (code, label.upper(), label.split(' (')[0].upper()):
+            return corrected, label
+    return None, (raw + ' (custom / unmapped)' if raw else 'Not recorded')
+
+
 def historical_hole(value):
     if hole_key(value).startswith('EF'): return True
     match = re.fullmatch(r'(IB|CD)[\s-]*(\d+)(?:[A-Z][A-Z0-9-]*)?', hole_key(value))
@@ -118,6 +128,7 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
 
     values = defaultdict(list)
     details = []
+    correction_holes = []
     for h in headers:
         f, rows = h['fields'], sheets[key(h)]
         is_cored = cored_hole(f, rows)
@@ -139,6 +150,13 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         known=[r for r in rehab if r[0] is not None]
         obs['rehabbed']=combined(known) if known else (None,None)
         obs['corrected']=combined(observed(m.get('Geophys Corrected')) for m in masters)
+        corrected, status_label = borehole_correction_status(f.get('DataStatus'))
+        obs['borehole-corrected'] = (corrected, None)
+        correction_holes.append(dict(hole=h['borehole'], version=h['version'],
+            state=out.state(obs['borehole-corrected']),
+            detail=f"1Point: {status_label} · " +
+                   ('Corrected' if corrected is True else 'Uncorrected' if corrected is False else 'Unknown') +
+                   f" · Version {h['version']}"))
         logs=[flag(m.get(k)) for m in masters for k in ('Density','Sonic','Res','Vert','Scan')]
         obs['logged']=(bool(any(v is True for v in logs) or obs['corrected'][0] is True or any(f.get('GeophysLog'+str(i)) for i in range(1,13))),None)
         obs['approved']=(bool(str(f.get('DataStatus') or '').strip()),None)
@@ -171,6 +189,12 @@ def site_report(headers, records, registers, source, mode='latest', start='', en
         out.add(m['id'],m['page'],title,values[m['id']],'cored borehole versions' if core_only else 'borehole versions',
                 (CORE_POPULATION+' ' if core_only else '')+definitions[m['id']])
         if m['id']=='rehabbed': out.metrics[-1]['labels']={'complete':'Complete','incomplete':'Outstanding','unknown':'Not recorded'}
+        if m['id']=='corrected':
+            out.add('borehole-corrected', 2, 'Borehole corrected', values['borehole-corrected'], 'borehole versions',
+                    '1Point DataStatus: Raw (R) is uncorrected; Adjusted (A) and Final (F) are corrected. '
+                    'Missing and custom statuses remain unknown. This is workflow status, not geophysical correction certification.')
+            out.metrics[-1].update(center='corrected', holes=correction_holes,
+                labels={'complete':'Corrected (A / F)', 'incomplete':'Raw (R)', 'unknown':'Unknown'})
     # Linked site records are included regardless of their campaign or year label.
     # No second copy from Labs is added to the master-register batches.
     linked=[{**r,'year':'all'} for r in registers]

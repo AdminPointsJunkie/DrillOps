@@ -4,7 +4,7 @@ from datetime import date, datetime
 import math
 from zoneinfo import ZoneInfo
 
-VERSION = 'qaqc-core-applicability-20261204'
+VERSION = 'qaqc-borehole-corrected-20261210'
 STATES = ('complete', 'incomplete', 'unknown', 'earlier')
 CORE_METRICS = {'geotech', 'photos', 'pointload'}
 CORE_POPULATION = ('Cored holes only: recorded cored hole type (PC / FC / C), positive core size or recovery, '

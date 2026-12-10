@@ -4,6 +4,7 @@ const repo=path.join(__dirname,'..'),base=path.join(repo,'docs/workspace');
 const fixtureRun=spawnSync('python',['-c',`import sys,json;sys.path.insert(0,'backend');from qaqc_site_audit import site_report
 r=[dict(kind='samples',hole_id='CORE-TESTED',year='2026',fields={'Geotech Report Received date UCS (Uniaxial) & SLAKE':'03/11/2026'},metrics={'batches':[{'category':'Geotech','status':'Dispatched','sent_on':'02/11/2026'}]})]
 h=[dict(source_project='X',borehole=name,version='1',fields={'BoreholeType':kind}) for name,kind in [('CORE-TESTED','PC'),('CORE-MISSING','FC'),('CHIP-ONLY','OC')]]
+for header,status in zip(h,['A','R','Custom <img src=x>']): header['fields']['DataStatus']=status
 data=site_report(h,[{**h[0],'sheet':'Point Loads','source_row':1,'fields':{}}],r,{'kind':'site','name':'Test <img src=x>','filename':'Test site'})
 data.update(eos_check={'count':0,'holes_checked':3,'findings':[],'note':'test'},alignment={'count':0,'missing_sources':['test.xlsx'],'findings':[],'note':'test'})
 print(json.dumps(data))`],{cwd:repo,encoding:'utf8'});
@@ -18,6 +19,13 @@ const pageCount=fixture.metrics.some(m=>m.page===4)||(fixture.trackers&&(fixture
 (async()=>{
  await w.loadQaqcDashboard();assert.match(lastReport(),/exclude_historical=true/);el('exclude-historical').checked=false;el('exclude-historical').dispatchEvent(new w.Event('change'));await tick();assert.match(lastReport(),/exclude_historical=false/);assert.equal(el('report').querySelectorAll('.qd-document').length,pageCount);assert.equal(el('report').querySelectorAll('.qd-ring').length,fixture.metrics.filter(m=>!m.unavailable).length);assert.equal(el('report').querySelectorAll('img').length,0);
  assert.equal(el('checks'),null);assert.equal(el('evidence'),null);assert.equal(el('report').querySelectorAll('.qd-definition,.qd-report-notes').length,0);assert.doesNotMatch(el('report').textContent,/EOS cross-check|Spreadsheet alignment/);
+ const corrected=fixture.metrics.find(m=>m.id==='borehole-corrected');assert(corrected);
+ const correctionButton=el('report').querySelector('[data-metric="borehole-corrected"]');assert.equal(correctionButton.textContent,'Borehole corrected');
+ assert.match(correctionButton.closest('.qd-metric').textContent,/corrected \(a \/ f\)/i);correctionButton.click();
+ assert.equal(el('detail-rows').querySelectorAll('a').length,corrected.holes.filter(h=>h.state!=='complete').length);
+ assert.equal(el('detail-rows').querySelectorAll('img').length,0);
+ el('detail-all').checked=true;el('detail-all').dispatchEvent(new w.Event('change'));
+ assert.equal(el('detail-rows').querySelectorAll('a').length,corrected.holes.length);el('detail-close').click();
  assert.equal(el('export-reminder').hidden,false);assert.match(el('export-reminder-text').textContent,/Weekly 1Point export due/);assert.equal(el('export-reminder').querySelectorAll('img').length,0);assert.equal(new URL(el('export-link').href).searchParams.get('site'),fixture.source.name);
  exportDue=false;await w.loadQaqcDashboard();assert.equal(el('export-reminder').hidden,true,'recent export suppresses weekly reminder');exportDue=true;
  assert.match(lastReport(),/category=without-sis/);el('category').value='Exploration';el('category').dispatchEvent(new w.Event('change'));await tick();assert.match(lastReport(),/category=Exploration/);

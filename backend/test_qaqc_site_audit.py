@@ -1,4 +1,50 @@
-from qaqc_site_audit import site_report, rehab_evidence, historical_hole
+from qaqc_site_audit import site_report, rehab_evidence, historical_hole, borehole_correction_status
+
+
+def test_borehole_correction_default_and_custom_statuses():
+    for status in ('R', ' raw ', 'Raw (R)'):
+        assert borehole_correction_status(status) == (False, 'Raw (R)')
+    for status in ('A', ' adjusted ', 'Adjusted (A)'):
+        assert borehole_correction_status(status) == (True, 'Adjusted (A)')
+    for status in ('F', ' final ', 'Final (F)'):
+        assert borehole_correction_status(status) == (True, 'Final (F)')
+    for status in (None, '', ' ', 'Reviewed', 'Corrected', 'Approved', 'False', 'RF'):
+        assert borehole_correction_status(status)[0] is None
+
+
+def test_borehole_corrected_counts_details_and_geophysics_are_separate():
+    statuses = ['R', 'A', 'F', '', 'Custom <status>']
+    headers = [dict(source_project='X', borehole=f'H{i}', version='1', fields={'DataStatus':s})
+               for i,s in enumerate(statuses)]
+    master = dict(kind='boreholes', hole_id='H0', fields={'Geophys Corrected':'Yes'})
+    data = site_report(headers, [], [master], {})
+    metrics = {m['id']:m for m in data['metrics']}
+    corrected = metrics['borehole-corrected']
+    assert corrected['counts'] == dict(complete=2, incomplete=1, unknown=2, earlier=0)
+    assert corrected['total'] == 5 and corrected['percent'] == 40
+    assert len(corrected['holes']) == 5
+    assert 'Raw (R)' in corrected['holes'][0]['detail']
+    assert 'Custom <status> (custom / unmapped)' in corrected['holes'][4]['detail']
+    assert metrics['corrected']['counts']['complete'] == 1
+    assert metrics['logged']['counts']['complete'] == 1  # A/F alone does not prove geophysical logging.
+    assert data['holes'][0]['statuses']['borehole-corrected'] == 'incomplete'
+
+
+def test_borehole_corrected_respects_population_and_version():
+    def header(hole, status, version='1', date='01/06/2026'):
+        return dict(source_project='X', borehole=hole, version=version,
+                    fields={'DataStatus':status, 'CompleteDate':date, 'BoreholeType':'PC'})
+    headers = [header('IB457', 'F'), header('IB458', 'R'), header('IB458', 'F', '2'),
+               header('IB459', 'A', date='01/06/2025'), header('IB460', 'F')]
+    data = site_report(headers, [], [], {}, 'period', '2026-01-01', '2026-12-03',
+                       exclude_historical=True, category='Exploration',
+                       collar_cells=[dict(borehole='IB460', column_name='__removed__', value=True)])
+    corrected = next(m for m in data['metrics'] if m['id']=='borehole-corrected')
+    assert corrected['total'] == 2 and corrected['percent'] == 50
+    assert [(h['hole'], h['version']) for h in corrected['holes']] == [('IB458','1'), ('IB458','2')]
+    empty = site_report([], [], [], {})
+    metric = next(m for m in empty['metrics'] if m['id']=='borehole-corrected')
+    assert metric['total'] == 0 and metric['percent'] is None
 
 
 def test_historical_boundaries_and_suffixes():

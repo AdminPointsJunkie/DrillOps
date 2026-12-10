@@ -59,7 +59,8 @@ def test_site_core_population_uses_saved_drilling_corrections():
         def fetchone(self):return dict(id=iid,site_name='Ironbark No.1',filename='IB.xlsx',sha256='test')
         def fetchall(self):
             if 'FROM borehole_library_cells WHERE import_id' in self.sql:
-                return [dict(sheet='Drilling',source_row=1,column_name='RecovLength',value=1,revision=1)]
+                return [dict(sheet='Drilling',source_row=1,column_name='RecovLength',value=1,revision=1),
+                        dict(sheet='Borehole Header',source_row=1,column_name='DataStatus',value='A',revision=1)]
             if 'FROM borehole_library_headers' in self.sql:return [row('IB458',1),row('IB459',2)]
             if 'FROM borehole_collar_cells' in self.sql:
                 return [dict(borehole='IB458',column_name='Basemap updated',value='Yes')]
@@ -76,6 +77,9 @@ def test_site_core_population_uses_saved_drilling_corrections():
         data=response.json()
         assert next(m for m in data['metrics'] if m['id']=='pointload')['total']==1
         assert data['holes'][1]['statuses']['pointload']=='not_applicable'
+        corrected=next(m for m in data['metrics'] if m['id']=='borehole-corrected')
+        assert corrected['counts']['complete']==1 and corrected['counts']['unknown']==1
+        assert 'Adjusted (A)' in corrected['holes'][0]['detail']
         assert next(m for m in data['metrics'] if m['id']=='closeout-basemap-updated')['percent']==100
         cell_sql,cell_args=next((sql,args) for sql,args in conn.calls if 'FROM borehole_collar_cells' in sql)
         assert 'workspace_id=%s AND site_name=%s' in cell_sql and cell_args==(wid,'Ironbark No.1')
