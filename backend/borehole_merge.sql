@@ -93,6 +93,11 @@ SELECT m.sheet,m.borehole,m.version,m.source_project,m.target_row,m.source_row,e
  d.vals->e.key AS previous,
  CASE WHEN nullif(btrim(d.vals->>e.key,E' \t\r\n'),'') IS NULL THEN 'fill'
       WHEN e.value=d.vals->e.key OR btrim(m.vals->>e.key,E' \t\r\n')=btrim(d.vals->>e.key,E' \t\r\n') THEN 'equal'
+      WHEN e.key IN ('Easting','Northing','Elevation') THEN
+        CASE WHEN m.vals->>e.key ~ '^[+-]?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)([.][0-9]+)?$'
+              AND d.vals->>e.key ~ '^[+-]?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)([.][0-9]+)?$'
+             THEN CASE WHEN replace(m.vals->>e.key,',','')::numeric=replace(d.vals->>e.key,',','')::numeric
+                       THEN 'equal' ELSE 'conflict' END ELSE 'conflict' END
       WHEN e.key IN ('TestId','TimeStarted','TimeCompleted') AND m.vals->>e.key ~ '^[0-9]+$' AND d.vals->>e.key ~ '^[0-9]+$'
         AND ltrim(m.vals->>e.key,'0')=ltrim(d.vals->>e.key,'0') THEN 'equal'
       ELSE 'conflict' END AS outcome
