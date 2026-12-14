@@ -60,6 +60,7 @@ from report_holes import ocr_activity_hole, ocr_activity_notes, ocr_hole_warning
 from depco_ocr_pages import merge_ocr_pages
 from depco_ocr_resources import ocr_resource_rows
 from depco_rates import catalogue as depco_catalogue, contract_rates as depco_contract_rates, price_depco_activity, suggest_depco_rows, preview_depco_ocr, enrich_depco_preview, is_depco_report, normalise_ocr_date, normalise_depco_rig, SCOPES as DEPCO_SCOPES
+from depco_activity_codes import expand_depco_activity_rates
 from mcc_rates import (
     MCC_CUSTOM_RATE_CODES,
     MCC_RATE_TABLE,
@@ -10397,7 +10398,13 @@ def get_rig_rate_schedules():
                   AND contractor='DEPCO Drilling'
                 ORDER BY (status='Active' AND rig_no<>'') DESC,rig_no,name,id
             """)
-            return [dict(row) for row in cur.fetchall()]
+            schedules=[]
+            for row in cur.fetchall():
+                schedule=dict(row)
+                schedule['rates']=expand_depco_activity_rates(schedule.get('rates'),schedule.get('rig_no'))
+                schedule['rate_count']=len(schedule['rates'])
+                schedules.append(schedule)
+            return schedules
 
 
 @app.get("/rate-library-summary")

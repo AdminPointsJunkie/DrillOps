@@ -26,6 +26,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   {name:'Unavailable drilling',section:'Drilling Rates',depth_from:0,depth_to:100,charge:null,charge_basis:'not_applicable',unit:'metre'},
   {name:'Consumables at cost',section:'Consumables',charge:null,charge_basis:'at_cost',unit:'actual cost'}
  ]});
+ rigSchedules.push({id:8,name:'DR28 Package A',contractor:'DEPCO Drilling',rig_no:'DR28',rig_model:'UDR1200',status:'Active',pricing_available:true,start_date:'2026-09-01',rates:[
+  {name:'Site move',section:'Time Activities',rig_no:'DR28',rig_type:'UDR1200',charge:873,unit:'hour',status:'Active',cost_code:'DEPCO_DR28_A_SITE_MOVE',source_cost_code:'ARGO_SOR_A_048',source_rate_name:'UDR1200 — Active Rig Rate',conditions:'Site move uses the active rig rate; not an additional charge.',reference_name:'ARGO Contract SOR.pdf | Table C1.3 | p. 16'},
+  {name:'Tripping rods',section:'Time Activities',charge:873,unit:'hour',status:'Active',cost_code:'DEPCO_DR28_A_TRIPPING_RODS',source_cost_code:'ARGO_SOR_A_048',source_rate_name:'UDR1200 — Active Rig Rate'}
+ ]});
  let writes=[],failWrite=false,failLibrary=false,holdContract=false,release;
  await context.addInitScript(()=>{
   localStorage.setItem('drillops_supabase_session',JSON.stringify({access_token:'test',expires_at:9999999999,user:{id:'test-user'}}));
@@ -100,6 +104,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   failLibrary=true;await page.getByRole('button',{name:'2025',exact:true}).click();await page.locator('#eos-library-workspace [role="alert"]').waitFor();assert.equal(await page.getByRole('button',{name:'0 – 100',exact:true}).count(),0);failLibrary=false;await page.getByRole('button',{name:'Try again',exact:true}).click();await page.getByRole('button',{name:'0 – 100',exact:true}).waitFor();
   await page.evaluate(()=>switchContractor('DEPCO Drilling'));await page.getByRole('button',{name:'DR17 approved schedule',exact:true}).click();await page.getByRole('button',{name:'Active Rig Rate',exact:true}).click();assert.equal(await sheet.locator('input,select,button[type=submit]').count(),0);await sheet.getByRole('button',{name:'Close',exact:true}).click();
   assert.match(await page.locator('#depco-rig-rates').innerText(),/All Example company sites, projects and campaigns/);await category('Drilling Rates');assert.match(await page.locator('.page.active .eos-rate-grid:visible').innerText(),/50 – 100/);
+  await page.locator('#depco-rig-rates [data-back]').click();await page.getByRole('button',{name:'DR28 Package A',exact:true}).click();
+  await page.getByRole('button',{name:'Site move',exact:true}).click();
+  assert.match(await sheet.innerText(),/Underlying contract rate\s*UDR1200 — Active Rig Rate/);
+  assert.match(await sheet.innerText(),/Source contract code\s*ARGO_SOR_A_048/);
+  assert.match(await sheet.innerText(),/\$873\.00/);
+  assert.match(await sheet.innerText(),/DEPCO_DR28_A_SITE_MOVE/);
+  await sheet.getByRole('button',{name:'Close',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Tripping rods',exact:true}).count(),1);
   await page.locator('#depco-rig-rates [data-back]').click();await page.getByRole('button',{name:'Sample PDF source',exact:true}).click();
   await page.getByText('Contract conditions and source',{exact:true}).click();assert.match(await page.locator('.eos-source-conditions').innerText(),/Written approval required/);assert.equal(await page.locator('.eos-source-conditions img').count(),0);
   await category('Equipment');assert.match(await page.locator('.page.active .eos-rate-grid:visible').innerText(),/At cost \(estimate \$555\.00\/day\)/);assert.match(await page.locator('.page.active .eos-rate-grid:visible').innerText(),/\$1,200\.00 \+ VEMP charges/);

@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime
 from pathlib import Path
 from report_holes import ocr_activity_hole
+from depco_activity_codes import expand_depco_activity_rates
 
 CATALOG = json.loads((Path(__file__).parent / 'data' / 'depco_26038_rates.json').read_text(encoding='utf-8'))
 BY_CODE = {r['cost_code']: r for r in CATALOG['rates']}
@@ -102,7 +103,7 @@ which equipment worked or limit a workspace-wide rig contract to one site.
              '_start_date': schedule.get('start_date'), '_end_date': schedule.get('end_date'),
              '_rig_no': actual_rig, '_rig_model': schedule.get('rig_model'),
              '_schedule_name': schedule.get('name'), '_rate_schedule_id': schedule['id']}
-            for index, rate in enumerate(schedule.get('rates') or [])]
+            for index, rate in enumerate(expand_depco_activity_rates(schedule.get('rates'), actual_rig))]
 
 
 LEGACY = {
@@ -219,6 +220,11 @@ def suggest_depco_activity(row, lines):
     row=dict(row)
     code=str(row.get('code') or '').strip()
     if code and any(r.get('cost_code')==code for r in lines or []):
+        children={r['cost_code'] for r in lines if r.get('source_cost_code')==code}
+        if children:
+            detailed=suggest_depco_activity({**row,'code':''},lines)
+            if detailed.get('code') in children:
+                return detailed
         return price_depco_activity(row,lines)
     if not lines:
         return price_depco_activity(row,lines)
