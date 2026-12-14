@@ -184,7 +184,7 @@ def _drilling_candidates(row, lines, text):
     candidates=[]
     for rate in lines:
         if rate.get('section') != 'Drilling Rates' or rate.get('status') == 'Inactive': continue
-        meta=BY_CODE.get(rate.get('cost_code'),{})
+        meta={**BY_CODE.get(rate.get('cost_code'),{}), **{k:rate[k] for k in ('bit','size') if rate.get(k)}}
         name=rate.get('name') or ''
         if core:
             sizes={c[:2].upper() for c in core}
@@ -248,7 +248,8 @@ def suggest_depco_activity(row, lines):
             if names and code in ('H_Active','H_Inactive'):
                 exact=False
             description_exact=bool(text and norm(text)==norm(name))
-            if name in names or any(equivalents.get(n)==name for n in names) or exact or description_exact:
+            aliases=set(rate.get('activity_aliases') or [])
+            if name in names or names.intersection(aliases) or any(equivalents.get(n)==name for n in names) or exact or description_exact:
                 candidates.append(rate)
     # Do not discard a conditional or missing-price candidate to manufacture a match.
     unique={r['cost_code']:r for r in candidates}
@@ -411,6 +412,10 @@ def price_depco_activity(row, lines):
     if rate.get('status') != 'Active' or number(rate.get('charge')) is None:
         return pending(str(rate.get('reference_name') or rate.get('category') or 'confirm charge conditions and price'))
     unit = str(rate.get('unit') or '').lower()
+    if rate.get('morning_travel_review'):
+        text=str(row.get('notes') or row.get('comments') or '').lower()
+        if not re.search(r'\b(?:travel.*(?:camp|accommodation)|off[ -]lease travel)\b',text):
+            return pending('confirm daily morning travel allowance and avoid overlapping rig charges; first 30 minutes are included')
     if not unit:
         return pending('set the contract billing unit')
     quantity = hours(row.get('total_time')) if unit == 'hour' else number(row.get('total_metres')) if unit == 'metre' else number(row.get('quantity'))
