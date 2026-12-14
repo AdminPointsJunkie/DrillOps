@@ -4,7 +4,7 @@ try{({JSDOM}=require('jsdom'));}catch{({JSDOM}=require('../fieldops-maps/node_mo
 const runtime=fs.readFileSync(require('node:path').join(__dirname,'../docs/workspace/runtime.js'),'utf8');
 const source=runtime.slice(runtime.indexOf('function ocrInput('),runtime.indexOf('async function importReviewedOcrFile('));
 function setup(change){
- const dom=new JSDOM('<div id="ocr-preview-panel"></div>');
+ const dom=new JSDOM('<button id="ocr-import-btn"></button><div id="ocr-import-log"></div><div data-ocr-import-status hidden></div><div id="ocr-preview-panel"></div>');
  const data={date:'01/12/2026',rig_no:'DR17',shift:'Day',hole_num:'CD1839C',source_pages:[
   {page:1,date:'1/12/26',rig_no:'17',shift:'day',log_number:'101799',activity_count:1,report_comments:'Steering ram leaking',consumables_notes:null},
   {page:2,date:'01/12/2026',rig_no:'Rig 017',shift:'Day shift',log_number:'101798',activity_count:1,report_comments:'Waiting for water',consumables_notes:'6 x PVC PN12 casing used'}
@@ -207,6 +207,47 @@ test('directly invoking import cannot bypass the unresolved identity guard',asyn
  context.toast=text=>{message=text;};
  await context.importReviewedOcrFile();
  assert.equal(requests,0);assert.match(message,/Enter the report date/);
+});
+
+test('failed import is visible beside retry, preserves edits, and prevents duplicate requests while saving',async()=>{
+ const {context,document}=setup();
+ vm.runInContext(runtime.slice(runtime.indexOf('async function importReviewedOcrFile('),runtime.indexOf('function finishOcrPreviews(')),context);
+ context.FormData=class {append(){}set(){}};context.API='http://fixture';
+ let release,requests=0;
+ context.fetch=()=>{requests++;return new Promise(resolve=>{release=resolve;});};
+ const field=document.querySelector('[data-ocr-row="0"][data-ocr-field="bit_type"]');field.value='PQ';
+ const pending=context.importReviewedOcrFile();
+ assert.equal(field.disabled,true);
+ assert.equal(document.querySelector('#ocr-refresh-prices').disabled,true);
+ assert.match(document.querySelector('#ocr-import-btn').textContent,/Importing/);
+ context.updateOcrIdentityReview();assert.equal(document.querySelector('#ocr-confirm-import').disabled,true);
+ await context.importReviewedOcrFile();assert.equal(requests,1);
+ release({ok:false,status:400,json:async()=>({detail:'Activity 1: Bit / core is PQ, but the comments mention PCD.'})});await pending;
+ const footer=document.querySelector('[data-ocr-review-actions]');
+ assert.match(footer.textContent,/Import blocked — this file is not saved/);
+ assert.match(footer.textContent,/comments mention PCD/);
+ assert.match(footer.textContent,/Go to activity 1/);
+ assert.equal(document.querySelector('#ocr-import-btn .spinner'),null);
+ assert.equal(field.value,'PQ');assert.equal(field.disabled,false);
+ assert.equal(document.querySelector('#ocr-confirm-import').disabled,false);
+ assert.equal(context.ocrPreviewIndex,0);
+ context.ocrCurrentData=context.readOcrPreviewData();context.renderOcrPreview();
+ assert.match(document.querySelector('[data-ocr-review-actions]').textContent,/comments mention PCD/);
+ context.fetch=async()=>({ok:true,json:async()=>({status:'imported',rows:2,date:'01/12/2026'})});
+ context.updateDbCount=async()=>{};
+ await context.importReviewedOcrFile();
+ assert.equal(context.ocrPreviewIndex,1);
+ assert.match(document.querySelector('#ocr-import-log').textContent,/2 activities/);
+});
+
+test('network failure reports an unconfirmed result instead of claiming nothing was saved',async()=>{
+ const {context,document}=setup();
+ vm.runInContext(runtime.slice(runtime.indexOf('async function importReviewedOcrFile('),runtime.indexOf('function finishOcrPreviews(')),context);
+ context.FormData=class {append(){}set(){}};context.API='http://fixture';
+ context.fetch=async()=>{throw Error('Connection lost');};await context.importReviewedOcrFile();
+ assert.match(document.querySelector('[data-ocr-review-actions]').textContent,/Import not confirmed/);
+ assert.match(document.querySelector('[data-ocr-review-actions]').textContent,/Connection lost/);
+ assert.equal(document.querySelector('#ocr-import-btn .spinner'),null);
 });
 
 test('people and materials can be reviewed, added and removed without losing source references',()=>{

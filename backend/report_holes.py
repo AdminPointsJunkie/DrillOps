@@ -58,6 +58,9 @@ def ironbark_ocr_rules(data, project, filename='', today=None):
         if hole and not hole.startswith('IB'):
             warn(f'Activity {i}: Ironbark hole {hole} must begin with IB.')
         bit = str(row.get('bit_type') or '')
+        if re.search(r'\bPCD\b', str(row.get('comments') or ''), re.I) and re.search(r'\b(core|coring|[HNP]Q3?)\b', bit, re.I):
+            warn(f'Activity {i}: Bit / core is {bit}, but the comments mention PCD. Check the drilling type against the source PDF; PCD is not core drilling.')
+            continue
         if hole and re.search(r'\b(core|coring|[HNP]Q3?)\b', bit, re.I) and not hole.endswith('C'):
             warn(f'Activity {i}: core hole {hole} must end with C.')
     return warnings

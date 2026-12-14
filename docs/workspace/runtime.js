@@ -5964,6 +5964,41 @@ function ocrInput(value, field, rowIndex) {
   return '<input type="text" data-ocr-field="' + field + '"' + rowAttr + ' value="' + attr(value == null ? '' : value) + '" style="display:block;box-sizing:border-box;width:100%;min-width:72px;padding:6px;border:1px solid var(--border);border-radius:4px;font:12px var(--font);">';
 }
 
+var ocrImportState='review';
+var ocrImportError='';
+function updateOcrImportStatus(state,message) {
+  if(state)ocrImportState=state;
+  if(message!==undefined)ocrImportError=message;
+  var labels={reading:'Reading PDF…',review:'Waiting for review — this file is not saved',saving:'Importing — please wait…',saved:'Import confirmed — see result below',blocked:'Import blocked — this file is not saved',uncertain:'Import not confirmed — check the error before retrying',complete:'Batch finished — see results below'};
+  var failed=ocrImportState==='blocked'||ocrImportState==='uncertain';
+  var title=labels[ocrImportState]||labels.review;
+  var html='<strong>'+esc(title)+'</strong>'+(ocrImportError?'<div style="margin-top:5px;white-space:normal;overflow-wrap:anywhere;">'+esc(ocrImportError)+'</div>':'');
+  var match=/Activity (\d+):/i.exec(ocrImportError);
+  if(failed&&match)html+='<button type="button" data-ocr-error-row="'+(Number(match[1])-1)+'" style="margin-top:6px;">Go to activity '+Number(match[1])+'</button>';
+  document.querySelectorAll('[data-ocr-import-status]').forEach(function(node){
+    node.hidden=false;
+    node.innerHTML=html;node.setAttribute('role',failed?'alert':'status');
+    node.style.cssText='padding:10px 12px;border:1px solid '+(failed?'#d9a0a0':'#c6d6df')+';border-radius:6px;background:'+(failed?'#fff0f0':'#f2f7fa')+';color:'+(failed?'#9b2020':'#24485c')+';font-size:13px;';
+    node.querySelectorAll('[data-ocr-error-row]').forEach(function(button){button.onclick=function(){
+      var row=document.querySelector('[data-ocr-activity="'+button.dataset.ocrErrorRow+'"]');
+      if(row){row.scrollIntoView({block:'center',behavior:'instant'});var input=row.querySelector('[data-ocr-field="bit_type"]')||row.querySelector('input');if(input)input.focus({preventScroll:true});}
+    };});
+  });
+  document.querySelectorAll('[data-ocr-activity]').forEach(function(row){row.style.outline=failed&&match&&Number(row.dataset.ocrActivity)===Number(match[1])-1?'2px solid #c63838':'';});
+  var start=document.getElementById('ocr-import-btn');
+  if(start)start.innerHTML=(ocrImportState==='reading'||ocrImportState==='saving'?'<span class="spinner"></span>':'')+esc(title);
+  var retry=document.getElementById('ocr-confirm-import');
+  if(retry)retry.textContent=ocrImportState==='saving'?'Importing…':failed?'Retry reviewed import':'Import reviewed data';
+  var badge=document.querySelector('[data-ocr-save-badge]');
+  if(badge)badge.textContent=ocrImportState==='uncertain'?'Save not confirmed':ocrImportState==='saving'?'Saving this file…':ocrImportState==='saved'?'Import confirmed':'This file is not saved';
+}
+function setOcrSaving(saving){
+  document.querySelectorAll('#ocr-preview-panel input,#ocr-preview-panel select,#ocr-preview-panel button').forEach(function(control){
+    if(saving){control.dataset.ocrWasDisabled=String(control.disabled);control.disabled=true;}
+    else if(control.dataset.ocrWasDisabled!==undefined){control.disabled=control.dataset.ocrWasDisabled==='true';delete control.dataset.ocrWasDisabled;}
+  });
+}
+
 function ocrIdentityDate(value) {
   var text=String(value == null?'':value).trim(), match, year, month, day;
   if((match=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text))){year=Number(match[1]);month=Number(match[2]);day=Number(match[3]);}
@@ -6009,7 +6044,7 @@ function updateOcrIdentityReview() {
   var details=panel.querySelector('[data-ocr-source-details]');
   if(details&&state.required&&!state.ready)details.open=true;
   var button=panel.querySelector('#ocr-confirm-import');
-  if(button){button.disabled=!state.ready;button.title=state.ready?'':state.message;}
+  if(button){button.disabled=ocrImportState==='saving'||!state.ready;button.title=state.ready?'':state.message;}
   return state;
 }
 
@@ -6087,7 +6122,7 @@ function renderOcrIntegrityCheck(check) {
   var warnings = (check && check.warnings) || [];
   if (!warnings.length) return '<div style="margin:0 0 12px;padding:8px 10px;background:#effaf4;color:#17663c;border-radius:4px;font-size:11px;">OCR integrity check passed. Still compare important values with the source PDF.</div>';
   return '<div style="margin:0 0 12px;padding:8px 10px;background:#fff7e6;color:#8a5600;border-radius:4px;font-size:11px;">'
-    + '<strong>Review ' + warnings.length + ' item(s) before import</strong>'
+    + '<strong>Initial PDF check: ' + warnings.length + ' item(s) to review</strong><div>These are the original readings. Your edited fields will be checked again when you import.</div>'
     + warnings.map(function(w) { return '<div style="margin-top:4px;">• ' + esc(w.issue || '') + ' ' + esc(w.recommendation || '') + '</div>'; }).join('')
     + '</div>';
 }
@@ -6112,6 +6147,7 @@ function depcoOcrContractWarning(data,rates){
 
 var ocrPricingRequestId=0;
 async function refreshDepcoOcrPrices(){
+  if(ocrImportState==='saving')return;
   const requestId=++ocrPricingRequestId,file=ocrCurrentFile;
   const button=document.getElementById('ocr-refresh-prices');
   if(button){button.disabled=true;button.textContent='Matching code suggestions...';}
@@ -6171,7 +6207,7 @@ function renderOcrPreview() {
   var html = '<div style="border:1.5px solid var(--accent);border-radius:var(--radius-sm);padding:14px;background:#fff;">'
     + '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;">'
     + '<div><strong>Review before import</strong><div style="font-size:11px;color:var(--muted);margin-top:3px;">' + esc(ocrCurrentFile ? ocrCurrentFile.name : '') + ' \u00b7 File ' + (ocrPreviewIndex + 1) + ' of ' + ocrPendingFiles.length + '</div></div>'
-    + '<span style="font-size:11px;color:#a05a00;background:#fff7e6;padding:4px 7px;border-radius:4px;">Nothing saved yet</span></div>'
+    + '<span data-ocr-save-badge style="font-size:11px;color:#a05a00;background:#fff7e6;padding:4px 7px;border-radius:4px;">This file is not saved</span></div><div data-ocr-import-status style="margin-bottom:12px;"></div>'
     + '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;">';
   fields.forEach(function(item) {
     html += '<label style="font-size:10px;color:var(--muted);">' + item[1]
@@ -6216,12 +6252,13 @@ function renderOcrPreview() {
       + '<td>' + ocrInput(activity.bit_type, 'bit_type', index) + '</td><td>' + ocrInput(activity.diameter, 'diameter', index) + '</td>'
       + '<td><button type="button" data-remove-ocr-row="' + index + '" title="Remove row" style="border:none;background:none;color:var(--red);cursor:pointer;font-size:16px;">\u00d7</button></td></tr>';
   });
-  html += '</tbody></table></div>'+renderOcrResources(data)+'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap;">'
+  html += '</tbody></table></div>'+renderOcrResources(data)+'<div data-ocr-review-actions style="position:sticky;bottom:0;z-index:4;background:white;padding:10px 0;box-shadow:0 -3px 8px #0001;"><div data-ocr-import-status></div><div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap;">'
     + '<button type="button" id="ocr-add-row" style="padding:7px 10px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;">+ Add activity</button>'
-    + '<div style="display:flex;gap:8px;"><button type="button" style="display:'+(depcoPricing?'inline-block':'none')+'" id="ocr-refresh-prices" onclick="refreshDepcoOcrPrices()">Refresh code suggestions</button><button type="button" id="ocr-skip-preview" style="padding:8px 12px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;">Skip file</button>'
-    + '<button type="button" id="ocr-confirm-import" style="padding:8px 12px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:600;cursor:pointer;">Import reviewed data</button></div></div></div>';
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" style="display:'+(depcoPricing?'inline-block':'none')+'" id="ocr-refresh-prices" onclick="refreshDepcoOcrPrices()">Refresh code suggestions</button><button type="button" id="ocr-skip-preview" style="padding:8px 12px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;">Skip file</button>'
+    + '<button type="button" id="ocr-confirm-import" style="padding:8px 12px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:600;cursor:pointer;">Import reviewed data</button></div></div></div></div>';
   panel.innerHTML = html;
   panel.style.display = 'block';
+  updateOcrImportStatus();
   panel.oninput = function(e){
     if(e.target.matches('[data-ocr-page-field]')){
       var confirm=panel.querySelector('[data-ocr-page-confirm="'+e.target.getAttribute('data-ocr-page-index')+'"]');
@@ -6276,17 +6313,16 @@ function renderOcrPreview() {
 }
 
 async function importReviewedOcrFile() {
-  var button = document.getElementById('ocr-confirm-import');
+  if(ocrImportState==='saving')return;
+  var pricingButton=document.getElementById('ocr-refresh-prices');
+  if(pricingButton&&pricingButton.disabled){toast('Code suggestions are still loading. Please wait before importing.');return;}
   var log = document.getElementById('ocr-import-log');
   var identityState=updateOcrIdentityReview();
   if(!identityState.ready){toast(identityState.message,'err');return;}
   if(ocrPricingDirty){await refreshDepcoOcrPrices();if(!ocrPricingDirty)toast('Suggestions refreshed. Review the updated prices, then import.');return;}
   ocrCurrentData = readOcrPreviewData();
-  button.disabled = true;
-  button.innerHTML = '<span class="spinner"></span>Importing...';
-  document.getElementById('ocr-skip-preview').disabled = true;
-  document.getElementById('ocr-add-row').disabled = true;
-  document.querySelectorAll('[data-remove-ocr-row]').forEach(function(removeButton) { removeButton.disabled = true; });
+  updateOcrImportStatus('saving','');
+  setOcrSaving(true);
   var fd = new FormData();
   fd.append('file', ocrCurrentFile);
   fd.append('contractor', ocrImportScope.contractor);
@@ -6298,7 +6334,7 @@ async function importReviewedOcrFile() {
   try {
     var res = await fetch(API + '/import/ocr', {method:'POST', body:fd});
     var d = await res.json();
-    if (!res.ok) throw new Error(d.detail || 'Import failed');
+    if (!res.ok) {var failure=new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||'Import failed'));failure.rejected=res.status>=400&&res.status<500;throw failure;}
     if (d.status === 'imported') {
       log.innerHTML += '<div style="color:var(--green);">\u2713 ' + esc(d.hole_num || ocrCurrentFile.name) + ' \u2014 ' + esc(d.date) + ' \u2014 ' + d.rows + ' activities, '+(d.crew||0)+' people and '+(d.consumables||0)+' consumables imported</div>';
       if(d.pricing_summary)log.innerHTML+='<div>'+d.pricing_summary.priced+' lines priced; '+d.pricing_summary.review+' need code/rate review.</div>';
@@ -6310,19 +6346,21 @@ async function importReviewedOcrFile() {
     }
   } catch (err) {
     log.innerHTML += '<div style="color:var(--red);">\u2717 ' + esc(ocrCurrentFile.name) + ': ' + esc(err.message) + '</div>';
-    button.disabled = false;
-    button.textContent = 'Retry reviewed import';
-    document.getElementById('ocr-skip-preview').disabled = false;
-    document.getElementById('ocr-add-row').disabled = false;
-    document.querySelectorAll('[data-remove-ocr-row]').forEach(function(removeButton) { removeButton.disabled = false; });
+    setOcrSaving(false);
+    updateOcrImportStatus(err.rejected?'blocked':'uncertain',err.message);
+    updateOcrIdentityReview();
+    log.scrollTop=log.scrollHeight;
     return;
   }
   ocrPreviewIndex++;
-  await updateDbCount();
+  updateOcrImportStatus('saved','');
+  log.scrollTop=log.scrollHeight;
+  try{await updateDbCount();}catch(error){toast('Import confirmed. The report count could not refresh.','err');}
   previewNextOcrFile();
 }
 
 function finishOcrPreviews() {
+  updateOcrImportStatus('complete','');
   document.getElementById('ocr-preview-panel').style.display = 'none';
   document.getElementById('ocr-preview-panel').innerHTML = '';
   ocrPendingFiles = [];
@@ -6343,7 +6381,8 @@ async function previewNextOcrFile() {
   }
   ocrCurrentFile = ocrPendingFiles[ocrPreviewIndex];
   ocrPreviewContractor = '';
-  ocrImportBtn.innerHTML = '<span class="spinner"></span>AI reading...';
+  document.getElementById('ocr-preview-panel').style.display='none';
+  updateOcrImportStatus('reading','');
   var log = document.getElementById('ocr-import-log');
   log.innerHTML += '<div style="color:var(--accent);">\u23f3 Previewing ' + esc(ocrCurrentFile.name) + ' with OpenAI...</div>';
   var fd = new FormData();
@@ -6360,6 +6399,7 @@ async function previewNextOcrFile() {
     ocrContractRates = d.contract_rates || [];
     ocrPricingDirty = false;
     ocrCurrentIntegrityCheck = d.integrity_check || null;
+    updateOcrImportStatus('review','');
     renderOcrPreview();
   } catch (err) {
     log.innerHTML += '<div style="color:var(--red);">\u2717 ' + esc(ocrCurrentFile.name) + ': ' + esc(err.message) + '</div>';

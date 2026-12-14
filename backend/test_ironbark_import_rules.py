@@ -34,6 +34,18 @@ class IronbarkImportRules(unittest.TestCase):
             self.assertEqual(data['date'], day)
         self.assertTrue(self.check(day='', filename='scan.pdf')[1][0]['blocking'])
 
+    def test_pcd_comments_with_core_bit_explain_conflict_without_renaming_hole(self):
+        data = {'date': '12/12/2026', 'activities': [{'hole_num': 'IB679', 'bit_type': 'PQ', 'comments': 'drill 39m PCD'}]}
+        warnings = ironbark_ocr_rules(data, 'Ironbark', today=date(2026, 12, 14))
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0]['blocking'])
+        self.assertIn('Bit / core is PQ, but the comments mention PCD', warnings[0]['issue'])
+        self.assertNotIn('must end with C', warnings[0]['issue'])
+        self.assertEqual(data['activities'][0]['hole_num'], 'IB679')
+        self.assertEqual(data['activities'][0]['bit_type'], 'PQ')
+        data['activities'][0]['bit_type'] = 'PCD'
+        self.assertEqual(ironbark_ocr_rules(data, 'Ironbark', today=date(2026, 12, 14)), [])
+
     def test_other_projects_unchanged(self):
         data = {'date': '22/11/2018', 'client': 'Other'}
         self.assertEqual(ironbark_ocr_rules(data, 'Other'), [])

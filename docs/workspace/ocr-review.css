@@ -1,0 +1,3 @@
+/* Let the import review actions stick to the viewport during long PDF reviews. */
+body[data-workspace-area=eos]:has(#page-importer.active){overflow-x:clip;}
+body[data-workspace-area=eos] main:has(#page-importer.active){overflow:visible;}

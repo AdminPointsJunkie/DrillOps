@@ -43,6 +43,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="./workspace/base.css?v=20261108">
+<link rel="stylesheet" href="./workspace/ocr-review.css?v=20261214">
 <link rel="stylesheet" href="./drillops-theme.css"/>
 <link rel="stylesheet" href="./public-site.css?v=20261028"/>
 <script defer src="./public-site.js"></script>
@@ -422,6 +423,7 @@
             <button id="ocr-audit-btn" type="button" style="padding:8px;background:#fff;color:var(--accent);border:1px solid var(--accent);font-family:var(--font);font-size:11px;font-weight:600;cursor:pointer;border-radius:var(--radius-sm);">Audit imported OCR</button>
             <button id="ocr-safe-fix-btn" type="button" style="padding:8px;background:#fff;color:var(--accent);border:1px solid var(--accent);font-family:var(--font);font-size:11px;font-weight:600;cursor:pointer;border-radius:var(--radius-sm);">Apply safe fixes</button>
           </div>
+          <div data-ocr-import-status hidden style="margin-top:8px;"></div>
           <div id="ocr-import-log" style="margin-top:8px;font-family:var(--font-mono);font-size:11px;line-height:1.8;color:var(--muted);max-height:160px;overflow-y:auto;"></div>
         </div>
         <!-- Tax Invoices -->
@@ -909,7 +911,7 @@
 <script src="./workspace/navigation.js?v=20261208-contractor-navigation1"></script>
 <script src="./auth/unified-client.bundle.js?v=20261108-account1"></script><script src="./auth-session.js?v=20261204-company1"></script>
 <script src="./workspace/eos-production-model.js?v=20261201-report-clarity1"></script>
-<script src="./workspace/runtime.js?v=20261214-depco-auto-suggestions"></script>
+<script src="./workspace/runtime.js?v=20261214-import-status"></script>
 <script src="./workspace/project-sites.js?v=20261202-sitearchive3"></script>
 <script src="./invoice-ledger.js?v=20261108-edit1"></script>
 <script src="./invoice-import.js?v=20261108-import1"></script>

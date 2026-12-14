@@ -11906,6 +11906,7 @@ IMPORTANT RULES:
 - Read the bottom COMMENTS and margins. Copy relevant completion wording into completion_note on the matching activity and hole only. Preserve negatives, planned work, abandonment and partial cementing. Never invent EOH or infer completion solely from logging, pack-up or a move.
 - Also preserve all footer/margin explanations in report_comments and consumables handwriting in consumables_notes, even when they refer to an activity on another sheet. Do not turn these notes into extra activity rows or invent material charges.
 - Read the DRILLING section table carefully - each row has: COMMENTS, TIME FROM, TIME TO, TOTAL TIME, METERS FROM, METERS TO, TOTAL METERS
+- PCD is an open-hole drilling bit, not PQ core. When an activity explicitly says PCD, read it as PCD; never convert it to PQ or infer Core from the hole depth, rig or another row. Read bit_type separately for each activity. Leave an unclear bit type null rather than guessing a core size.
 - Times are in 24hr format (e.g. 0530 means 05:30, 1415 means 14:15)
 - Some handwritten rows use a 12-hour clock without AM/PM. Use the stated shift and header start/finish times to read afternoon times (e.g. 3:45 during a 5:30am-5:30pm day shift is 15:45). Never change the written duration to make it match the clock interval: preserve the discrepancy for review.
 - Total Time is usually in fractions like 2, 1/2, 3/4 etc. Convert: 1/2=0:30, 1/4=0:15, 3/4=0:45
