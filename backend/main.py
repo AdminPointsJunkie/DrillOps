@@ -573,6 +573,10 @@ def contract_hourly_rows(contractor: str, year: str):
             elif code.startswith("D_") or code == "D_Accommodation":
                 desc = f"{desc}; Mitchells schedule recharges are cost plus 10%"
         rows.append((contractor, year, code, desc, rate, unit))
+    if contractor == "Mitchells Drilling":
+        parent = next(row for row in rows if row[2] == "H_Standby_Logger")
+        rows.append((contractor, year, "H_Standby_Logger_Verticality",
+                     "Standby — Logger Verticality Check", parent[4], parent[5]))
     return rows
 
 
@@ -2741,7 +2745,7 @@ def parse_activities(text, header, filename, contractor):
         "D_Water_Cart_Standby", "D_Backhoe", "D_Backhoe_Day_Rate",
         "D_Backhoe_Standby", "H_Standby_Cement_Set", "H_Standby_Cement_set",
         "H_Standby_Sumps", "H_Standby_AAC", "H_Standby_Fatigue", "H_Standby_Logger",
-        "H_Standby_Grout", "H_Water_Flow_Measure",
+        "H_Standby_Grout", "H_Water_Flow_Measure", "H_Standby_Logger_Verticality",
         "Drill_Core", "Drill_Chip_or_Open_hole",
         "H_Tripping_Rods", "H_Circulation_Flush", "H_Circulation_Lost",
         "H_Reaming", "H_Change_Drill_Mthd", "H_Surface_Setup",

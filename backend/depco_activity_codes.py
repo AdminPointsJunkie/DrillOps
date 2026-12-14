@@ -1,4 +1,4 @@
-"""Activity-level codes derived from approved DR28 Package A source rates.
+"""Activity-level codes derived from approved DEPCO rig source rates.
 
 The source schedule remains the single authority for prices, dates and conditions.
 These codes record what happened; they do not introduce additional charges.
@@ -61,6 +61,19 @@ ACTIVITY_GROUPS = {
 def expand_depco_activity_rates(rates, rig_no):
     """Return source rows plus specific activity choices, without mutating input."""
     result = [dict(rate) for rate in rates or []]
+    if rig_no == 'DR17':
+        code = 'DEPCO_DR17_STANDBY_LOGGER_VERTICALITY'
+        parent = next((r for r in result if r.get('cost_code') == 'DEPCO_A_STANDBY_LOGGER_048'), None)
+        if parent and not any(r.get('cost_code') == code for r in result):
+            result.append({
+                **parent, 'cost_code': code, 'name': 'Standby — Logger Verticality Check',
+                'activity_aliases': ['Standby Logger Verticality Check'],
+                'aliases': ['Standby Logger Verticality Check'],
+                'source_cost_code': parent['cost_code'], 'source_rate_name': parent['name'],
+                'conditions': 'Logger verticality check standby. Uses the approved logger standby rate; not an additional charge. '
+                    + str(parent.get('conditions') or ''),
+            })
+        return result
     if rig_no != 'DR28':
         return result
     existing = {rate.get('cost_code') for rate in result}
