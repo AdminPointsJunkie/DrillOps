@@ -572,6 +572,10 @@ def contract_hourly_rows(contractor: str, year: str):
                 desc = "Minimum shift rate: 12 hours at active rate"
             elif code.startswith("D_") or code == "D_Accommodation":
                 desc = f"{desc}; Mitchells schedule recharges are cost plus 10%"
+            elif code == "H_Standby_Logger":
+                desc = "Standby — waiting for logger to arrive"
+            elif code == "H_Standby_Logging":
+                desc = "Standby — logger end-of-hole (EOH) logging"
         rows.append((contractor, year, code, desc, rate, unit))
     if contractor == "Mitchells Drilling":
         parent = next(row for row in rows if row[2] == "H_Standby_Logger")

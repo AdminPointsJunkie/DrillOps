@@ -31,9 +31,9 @@ ACTIVE_ACTIVITIES = [
 ]
 STANDBY_ACTIVITIES = [
     ('STANDBY_CLIENT', 'Standby — client-directed delay', 'Standby AAC'),
-    ('STANDBY_LOGGER', 'Standby — waiting for logger', 'Standby Logger'),
+    ('STANDBY_LOGGER', 'Standby — waiting for logger to arrive', 'Standby Logger'),
     ('STANDBY_LOGGER_VERTICALITY', 'Standby — Logger Verticality Check', 'Standby Logger Verticality Check'),
-    ('STANDBY_LOGGING', 'Standby — logging', 'Standby Logging'),
+    ('STANDBY_LOGGING', 'Standby — logger end-of-hole (EOH) logging', 'Standby Logging'),
     ('STANDBY_WATER', 'Standby — waiting for water', 'Standby Water'),
     ('STANDBY_BLASTING', 'Standby — blasting', 'Standby Blasting'),
     ('STANDBY_CEMENT', 'Standby — cement setting', 'Standby Cement Set'),
@@ -73,6 +73,14 @@ def expand_depco_activity_rates(rates, rig_no):
                 'conditions': 'Logger verticality check standby. Uses the approved logger standby rate; not an additional charge. '
                     + str(parent.get('conditions') or ''),
             })
+        for rate in result:
+            labels = {
+                'DEPCO_A_STANDBY_LOGGER_048': ('Standby — waiting for logger to arrive', 'Standby Logger'),
+                'DEPCO_A_STANDBY_LOGGING_049': ('Standby — logger end-of-hole (EOH) logging', 'Standby Logging'),
+            }
+            if rate.get('cost_code') in labels:
+                rate['name'], alias = labels[rate['cost_code']]
+                rate['activity_aliases'] = list(dict.fromkeys([*(rate.get('activity_aliases') or []), alias]))
         return result
     if rig_no != 'DR28':
         return result
