@@ -20,7 +20,7 @@ class Dr28PackageATests(unittest.TestCase):
 
     def test_schedule_contains_only_shared_and_udr1200_source_rates(self):
         self.assertEqual(len(SCHEDULE['rates']), 62)
-        self.assertEqual(len(self.rates), 101)
+        self.assertEqual(len(self.rates), 102)
         self.assertEqual({r['rig_type'] for r in self.rates}, {'All','UDR1200'})
         self.assertNotIn('ARGO_SOR_A_046', {r['cost_code'] for r in self.rates})
         self.assertEqual(SCHEDULE['start_date'], '2026-09-01')
@@ -69,7 +69,7 @@ class Dr28PackageATests(unittest.TestCase):
         env={'get_conn':get_conn,'expand_depco_activity_rates':expand_depco_activity_rates}
         exec(compile(ast.Module(body=[route],type_ignores=[]),'main.py','exec'),env)
         output=env['get_rig_rate_schedules']()
-        self.assertEqual(output[0]['rate_count'],101)
+        self.assertEqual(output[0]['rate_count'],102)
         self.assertIn('DEPCO_DR28_A_FLUSHING',{r['cost_code'] for r in output[0]['rates']})
         self.assertEqual(output[1]['rates'],[{'name':'Existing rate','cost_code':'DR17'}])
 
@@ -80,6 +80,26 @@ class Dr28PackageATests(unittest.TestCase):
         result=self.suggest('travel to camp',code='ARGO_SOR_A_051')
         self.assertEqual(result['code'],'DEPCO_DR28_A_CREW_TRAVEL_OFF')
         self.assertEqual(result['line_cost'],175)
+
+    def test_logger_verticality_standby_uses_specific_code_and_standby_rate(self):
+        for text in ['Standby — Logger Verticality Check',
+                     'standby for logger verticality check',
+                     'waiting on logging crew for verticality checks',
+                     'logger verticality check - stand by']:
+            with self.subTest(text=text):
+                result=self.suggest(text)
+                self.assertEqual(result['code'],'DEPCO_DR28_A_STANDBY_LOGGER_VERTICALITY')
+                self.assertEqual(result['unit_rate'],630.50)
+                self.assertEqual(result['line_cost'],315.25)
+        result=self.suggest('standby for logger verticality check',code='ARGO_SOR_A_049')
+        self.assertEqual(result['code'],'DEPCO_DR28_A_STANDBY_LOGGER_VERTICALITY')
+        without_specific=[r for r in self.rates if r['cost_code']!='DEPCO_DR28_A_STANDBY_LOGGER_VERTICALITY']
+        fallback=suggest_depco_activity({'notes':'standby for logger verticality check',
+            'drill_rig':'DR28','date':'09/12/2026','total_time':'0:30'},without_specific)
+        self.assertEqual(fallback['code'],'DEPCO_DR28_A_STANDBY_LOGGER')
+        for text in ['no standby for logger verticality check',
+                     'standby for logger verticality check and flushing hole']:
+            self.assertIsNone(self.suggest(text)['line_cost'])
 
     def test_source_pcd_metadata_matches_actual_report_inches(self):
         result=self.suggest('pre collar 3 5/8 PCD', bit_type='PCD', diameter='3 5/8', metres_from=0, metres_to=23.8, total_metres=23.8)

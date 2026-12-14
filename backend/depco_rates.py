@@ -140,6 +140,7 @@ DESCRIPTION_RULES = [
     ('Circulation Lost', r'\b(?:lost circulation|regain\w* circulation)\b'),
     ('Mud Mixing', r'\b(?:mix\w* (?:drilling )?(?:mud|fluids?)|mud mixing)\b'),
     ('Standby Logger', r'\b(?:wait\w*|stand[ -]?by)\b.*\b(?:for (?:the )?)?logger\b'),
+    ('Standby Logger Verticality Check', r'^(?=.*\b(?:wait\w*|stand[ -]?by)\b)(?=.*\b(?:logger|logging)\b)(?=.*\bverticality\s+check\w*\b)'),
     ('Standby Logging', r'\b(?:wait\w*|stand[ -]?by)\b.*\blogging\b'),
     ('Standby Water', r'\b(?:wait\w*|stand[ -]?by)\b.*\bwater\b'),
     ('Standby Wet Weat', r'\b(?:wet weather|rain delay|standby.*rain|wait.*rain)\b'),
@@ -244,6 +245,10 @@ def suggest_depco_activity(row, lines):
         if re.search(r'\b(?:no|not|without|cancelled)\b',text):
             return {**price_depco_activity({**row,'code':''},lines),'rate_basis':'DEPCO review required: confirm the activity described by this qualified or negative statement'}
         names={name for name,pattern in DESCRIPTION_RULES if re.search(pattern,text,re.I)}
+        if 'Standby Logger Verticality Check' in names and any(
+                'Standby Logger Verticality Check' in (rate.get('activity_aliases') or [])
+                or rate.get('name') == 'Standby Logger Verticality Check' for rate in lines):
+            names.difference_update({'Standby Logger', 'Standby Logging'})
         # SIS has a different naming system. Use only equivalent, specific activities.
         equivalents={'Mob Demob site to site':'Site move on site'}
         for rate in lines:

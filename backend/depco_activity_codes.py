@@ -32,6 +32,7 @@ ACTIVE_ACTIVITIES = [
 STANDBY_ACTIVITIES = [
     ('STANDBY_CLIENT', 'Standby — client-directed delay', 'Standby AAC'),
     ('STANDBY_LOGGER', 'Standby — waiting for logger', 'Standby Logger'),
+    ('STANDBY_LOGGER_VERTICALITY', 'Standby — Logger Verticality Check', 'Standby Logger Verticality Check'),
     ('STANDBY_LOGGING', 'Standby — logging', 'Standby Logging'),
     ('STANDBY_WATER', 'Standby — waiting for water', 'Standby Water'),
     ('STANDBY_BLASTING', 'Standby — blasting', 'Standby Blasting'),
