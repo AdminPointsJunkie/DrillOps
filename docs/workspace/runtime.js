@@ -6110,15 +6110,26 @@ function depcoOcrContractWarning(data,rates){
     +'Rig contracts apply across the workspace\'s sites, projects and campaigns.</div>';
 }
 
+var ocrPricingRequestId=0;
 async function refreshDepcoOcrPrices(){
+  const requestId=++ocrPricingRequestId,file=ocrCurrentFile;
+  const button=document.getElementById('ocr-refresh-prices');
+  if(button){button.disabled=true;button.textContent='Matching code suggestions...';}
   try{
     const data=readOcrPreviewData();
     const response=await fetch(API+'/import/depco/suggestions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ocr_data:data,project:ocrImportScope.project,program:ocrImportScope.program})});
     if(!response.ok)throw new Error(await response.text());
     const result=await response.json();
+    if(requestId!==ocrPricingRequestId||file!==ocrCurrentFile)return;
     if(JSON.stringify(data)!==JSON.stringify(readOcrPreviewData())){toast('The report changed while matching. Refresh suggestions again.','err');return;}
     ocrCurrentData=result.ocr_data;ocrContractRates=result.contract_rates||[];ocrPricingDirty=false;renderOcrPreview();
-  }catch(error){toast('Could not refresh code suggestions: '+error.message,'err');}
+  }catch(error){if(requestId===ocrPricingRequestId&&file===ocrCurrentFile)toast('Could not refresh code suggestions: '+error.message,'err');}
+  finally{
+    if(requestId===ocrPricingRequestId&&file===ocrCurrentFile){
+      const currentButton=document.getElementById('ocr-refresh-prices');
+      if(currentButton){currentButton.disabled=false;currentButton.textContent='Refresh code suggestions';}
+    }
+  }
 }
 
 function importCodeGroup(rate){
@@ -6222,7 +6233,15 @@ function renderOcrPreview() {
     if(!depcoPricing||e.target.matches('[data-ocr-page-field],[data-ocr-page-confirm]'))return;
     ocrPricingDirty=true;panel.querySelectorAll('[data-ocr-pricing]').forEach(function(cell){cell.textContent='Edited — refresh suggestions';});
   };
-  panel.onchange = function(e){updateOcrIdentityReview();if(depcoPricing&&e.target.matches('select[data-ocr-field="code"]'))refreshDepcoOcrPrices();};
+  panel.onchange = function(e){
+    updateOcrIdentityReview();
+    if(!depcoPricing)return;
+    if(e.target.matches('select[data-ocr-field="code"]')){refreshDepcoOcrPrices();return;}
+    if(e.target.matches('[data-ocr-header="date"],[data-ocr-header="rig_no"]')){
+      const reviewed=readOcrPreviewData();
+      if(ocrIdentityDate(reviewed.date)&&String(reviewed.rig_no||'').trim())refreshDepcoOcrPrices();
+    }
+  };
   updateOcrIdentityReview();
 
   panel.onclick = function(e) {

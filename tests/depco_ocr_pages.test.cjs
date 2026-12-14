@@ -57,6 +57,67 @@ function input(fixture,selector,value){
  const element=fixture.document.querySelector(selector);element.value=value;
  element.dispatchEvent(new fixture.window.Event('input',{bubbles:true}));
 }
+function change(fixture,selector,value){
+ input(fixture,selector,value);
+ fixture.document.querySelector(selector).dispatchEvent(new fixture.window.Event('change',{bubbles:true}));
+}
+
+test('correcting missing date and rig automatically matches codes without confirming source sheets',async()=>{
+ const fixture=setup(data=>{data.date=null;data.rig_no=null;data.identity_review_required=true;});
+ const {context,document}=fixture;let requests=0;
+ context.API='http://fixture';context.fetch=async(url,options)=>{
+  requests++;const data=JSON.parse(options.body).ocr_data;
+  assert.equal(data.date,'01/12/2026');assert.equal(data.rig_no,'DR17');
+  data.activities[0].pricing={code:'TEST_TRAVEL',unit_rate:350,line_cost:0};
+  return {ok:true,json:async()=>({ocr_data:data,contract_rates:[]})};
+ };
+ change(fixture,'[data-ocr-header="date"]','31/11/2026');
+ change(fixture,'[data-ocr-header="rig_no"]','DR17');
+ assert.equal(requests,0,'incomplete or invalid identities do not request matching');
+ change(fixture,'[data-ocr-header="date"]','01/12/2026');
+ assert.equal(requests,1);assert.equal(document.querySelector('#ocr-refresh-prices').disabled,true);
+ assert.match(document.querySelector('#ocr-refresh-prices').textContent,/Matching/);
+ await new Promise(setImmediate);
+ assert.match(document.querySelector('[data-ocr-pricing]').textContent,/TEST_TRAVEL/);
+ assert.equal(document.querySelector('#ocr-refresh-prices').disabled,false);
+ assert.equal(document.querySelector('#ocr-confirm-import').disabled,true,'matching never confirms source sheets');
+ assert.equal(context.readOcrPreviewData().source_pages[0].date,'1/12/26');
+});
+
+test('a later rig correction wins over a slow earlier suggestions response',async()=>{
+ const fixture=setup(),{context,document}=fixture;const pending=[];
+ context.API='http://fixture';context.fetch=(url,options)=>new Promise(resolve=>pending.push({data:JSON.parse(options.body).ocr_data,resolve}));
+ change(fixture,'[data-ocr-header="rig_no"]','DR18');
+ change(fixture,'[data-ocr-header="rig_no"]','DR17');
+ assert.equal(pending.length,2);
+ pending[1].resolve({ok:true,json:async()=>({ocr_data:pending[1].data,contract_rates:[]})});
+ await new Promise(setImmediate);
+ pending[0].resolve({ok:true,json:async()=>({ocr_data:pending[0].data,contract_rates:[]})});
+ await new Promise(setImmediate);
+ assert.equal(context.ocrCurrentData.rig_no,'DR17');
+ assert.equal(document.querySelector('[data-ocr-header="rig_no"]').value,'DR17');
+});
+
+test('failed automatic matching preserves edits and allows a manual retry',async()=>{
+ const fixture=setup(),{context,document}=fixture;let message='';
+ context.API='http://fixture';context.toast=text=>{message=text;};
+ context.fetch=async()=>{throw Error('Network unavailable');};
+ change(fixture,'[data-ocr-header="rig_no"]','DR18');
+ await new Promise(setImmediate);
+ assert.equal(context.readOcrPreviewData().rig_no,'DR18');assert.equal(context.ocrPricingDirty,true);
+ assert.equal(document.querySelector('#ocr-refresh-prices').disabled,false);
+ assert.match(message,/Could not refresh code suggestions/);
+});
+
+test('a suggestions response cannot overwrite a newly opened file',async()=>{
+ const {context}=setup();let resolve;
+ context.API='http://fixture';context.fetch=()=>new Promise(done=>{resolve=done;});
+ const request=context.refreshDepcoOcrPrices();
+ context.ocrCurrentFile={name:'next-report.pdf'};
+ context.ocrCurrentData={date:'02/12/2026',rig_no:'DR18',activities:[]};context.renderOcrPreview();
+ resolve({ok:true,json:async()=>({ocr_data:{date:'01/12/2026',rig_no:'DR17',activities:[]},contract_rates:[]})});
+ await request;assert.equal(context.ocrCurrentData.rig_no,'DR18');
+});
 function confirmPages(fixture){
  fixture.document.querySelectorAll('[data-ocr-page-confirm]').forEach(element=>{
   if(!element.checked)element.click();
