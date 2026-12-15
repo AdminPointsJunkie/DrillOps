@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {standardPage,resizePage,exportSize,imageExportSize,tokens,moveItem,placeCompanyLogo,isCompanyLogo,sampleLayouts} from '../src/print-model.js';
+import {standardPage,permitPage,paperSize,resizePage,exportSize,imageExportSize,tokens,moveItem,placeCompanyLogo,isCompanyLogo,sampleLayouts} from '../src/print-model.js';
 import {isArgoWorkspace} from '../src/workspace-logo.js';
 const context={title:'Exploration map',description:'Current plan',center:[-27,153],zoom:12,layers:[{id:'one'}]};
 test('the built-in logo is scoped to the Argo NR workspace',()=>{
@@ -35,15 +35,48 @@ test('large posters respect pixel and memory ceilings without silently promising
 test('quick export preserves selected aspect ratio and reports resolution limits',()=>{const d=imageExportSize(1920,1080,2);assert.equal(d.width,3840);assert.equal(d.height,2160);assert.equal(d.reduced,false);assert.ok(imageExportSize(9600,9600,4).reduced);assert.throws(()=>imageExportSize(50,1080,2));});
 test('text tokens render current map values without interpreting HTML',()=>{assert.equal(tokens('{{ map.title }} — {{ map.description }}',context),'Exploration map — Current plan');assert.equal(tokens('{{ map.title }}',{title:'<script>text</script>'}),'<script>text</script>');});
 
-test('sample layouts keep map frames and all page items inside printable margins',async()=>{
- const {sampleLayouts}=await import('../src/print-model.js');
- const templates=sampleLayouts({center:[-27,153],zoom:12,layers:[{id:'one'}]});
- assert.equal(templates.length,4);
- for(const {page} of templates){for(const item of page.items){assert.ok(item.x>=0&&item.y>=0);assert.ok(item.x+item.w<=page.width);assert.ok(item.y+item.h<=page.height);if(item.type==='map')assert.equal(item.frame,true);}}
+test('only six permit frames are offered, with linked legends and non-overlapping printable boxes',()=>{
+ const templates=sampleLayouts(context),ids=new Set();
+ assert.equal(templates.length,6);
+ for(const [size,short,long] of [['A4',210,297],['A3',297,420],['A0',841,1189]]){
+  for(const [orientation,width,height] of [['Portrait',short,long],['Landscape',long,short]]){
+   const {page}=templates.find(t=>t.name===`Permit map frame (${size} ${orientation})`);
+   assert.equal(paperSize(page),size);
+   assert.deepEqual([page.width,page.height],[width,height]);
+   assert.equal(page.items.find(i=>i.label==='Sheet size').text,size);
+   assert.equal(page.items.find(i=>i.type==='legend').target,page.items.find(i=>i.type==='map').id);
+   assert.equal(page.items.length,12);
+   for(const item of page.items){
+    assert.ok(!ids.has(item.id));ids.add(item.id);
+    assert.ok(item.frame&&item.w>0&&item.h>0);
+    assert.ok(item.x>=2&&item.y>=2&&item.x+item.w<=width-2&&item.y+item.h<=height-2);
+    for(const b of page.items)if(item!==b)assert.ok(item.x+item.w<=b.x||b.x+b.w<=item.x||item.y+item.h<=b.y||b.y+b.h<=item.y);
+   }
+   const dims=exportSize(width,height,page.dpi);
+   assert.ok(dims.width*dims.height<=32000000);
+  }
+ }
 });
 
-test('permit frame uses current map and optional workspace logo without copying permit data',async()=>{
- const {permitPage}=await import('../src/print-model.js');
+test('resizing a permit sheet adapts its register without resetting custom text, names, logo or map',()=>{
+ const page=permitPage({...context,workspaceLogo:'image'}),map=page.items[0];
+ page.name='North lease';
+ const title=page.items.find(i=>i.label==='Drawing title');title.text='Rehab';title.fontSize=14;
+ map.zoom=16;
+ for(const {page:target} of sampleLayouts(context)){
+  resizePage(page,target.width,target.height);
+  assert.equal(page.name,'North lease');assert.equal(map.zoom,16);assert.equal(title.text,'Rehab');assert.equal(title.fontSize,14);
+  assert.equal(page.items.find(isCompanyLogo).src,'image');
+  assert.equal(page.items.find(i=>i.label==='Sheet size').text,paperSize(target));
+  const frame=({x,y,w,h})=>[x,y,w,h];
+  assert.deepEqual(page.items.map(frame),target.items.map(frame));
+ }
+ const named=permitPage(context);
+ resizePage(named,841,1189);
+ assert.equal(named.name,'Permit map frame (A0 Portrait)');
+});
+
+test('permit frame uses current map and optional workspace logo without copying permit data',()=>{
  const page=permitPage({...context,workspaceLogo:'data:image/png;base64,example'}),map=page.items.find(i=>i.type==='map');
  assert.deepEqual([page.width,page.height],[420,297]);
  assert.deepEqual(map.center,context.center);assert.notEqual(map.center,context.center);
