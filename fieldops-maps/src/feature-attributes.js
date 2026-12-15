@@ -1,7 +1,7 @@
 import {normaliseDate} from './field-expression.js';
 import {toolDialog,escapeHTML as esc} from './explore-dialogs.js';
-export function editFeatureAttributes(features,onApply,{fieldTypes={}}={}){
- const fields=[...new Set(features.flatMap(f=>Object.keys(f.properties||{})))].filter(k=>!k.startsWith('_'));
+export function editFeatureAttributes(features,onApply,{fieldTypes={},fields:layerFields=[]}={}){
+ const fields=[...new Set([...layerFields,...features.flatMap(f=>Object.keys(f.properties||{}))])].filter(k=>!k.startsWith('_')&&!['constructor','prototype'].includes(k));
  const d=toolDialog(features.length===1?'Feature attributes':`Attributes · ${features.length} selected`, '<p>Change a value to apply it to the selected features. Unchanged fields are kept.</p><div data-fields></div><button type="button" data-add>Add attribute</button>'),q=s=>d.querySelector(s);
  const changes=new Map();
  function addRow(name,value,mixed=false){

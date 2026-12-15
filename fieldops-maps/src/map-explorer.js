@@ -71,7 +71,7 @@ export function installMapExplorer({L,map,canOpenTable=()=>true,getLayers,isVisi
  q('[data-add-column]').onclick=()=>{const l=layer();if(l&&canEdit(l)&&saveAttributes)openAddColumn(l,attributeSave(l));};
  q('[data-delete-column]').onclick=()=>{const l=layer();if(l&&canEdit(l)&&saveAttributes)openDeleteColumn(l,attributeSave(l));};
  q('[data-calculator]').onclick=()=>{const l=layer();if(l&&canEdit(l)&&saveAttributes)openFieldCalculator(l,currentRows().map(row=>row.index),attributeSave(l));};
- q('[data-edit-row]').onclick=()=>{const l=layer(),index=selected?.index;if(!l||selected?.id!==l.id||!canEdit(l)||!saveAttributes)return;const save=attributeSave(l),original=l.fc;editFeatureAttributes([original.features[index]],async changes=>{const fc=structuredClone(original);fc.features[index].properties={...fc.features[index].properties,...changes};await save(fc);},{fieldTypes:l.metadata?.field_types});};
+ q('[data-edit-row]').onclick=()=>{const l=layer(),index=selected?.index;if(!l||selected?.id!==l.id||!canEdit(l)||!saveAttributes)return;const save=attributeSave(l),original=l.fc;editFeatureAttributes([original.features[index]],async changes=>{const fc=structuredClone(original);fc.features[index].properties={...fc.features[index].properties,...changes};await save(fc);},{fieldTypes:l.metadata?.field_types,fields:attributeFields(original)});};
  q('[data-info-settings]').onclick=()=>{const l=layer();if(l&&canEdit(l))popupDialog(l,config=>saveStyle(l,'popup',config));};
  q('[data-extent]').onchange=()=>{page=0;renderTable();};
  q('[data-close-table]').onclick=()=>{table.hidden=true;root.classList.remove('table-open');};

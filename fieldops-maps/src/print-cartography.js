@@ -13,8 +13,87 @@ export function symbolSVG(style,x,y){const size=style.pointSize||12,r=size/2,col
  const paths={square:'M2 2H22V22H2Z',triangle:'M12 2L22 22H2Z',diamond:'M12 1L23 12L12 23L1 12Z',cross:'M8 2H16V8H22V16H16V22H8V16H2V8H8Z'};
  return `<svg x="${n(x-r)}" y="${n(y-r)}" width="${size}" height="${size}" viewBox="0 0 24 24"><path d="${paths[style.symbol]||paths.square}" ${attrs}/></svg>`;
 }
+// Inspect geometry in the same projected, rotated frame as the printed map.
+// A line can cross the frame without a vertex inside it. A polygon can also
+// enclose the whole frame, or have a hole that contains the whole frame.
+function frameIntersection(map){
+ const {width,height}=map._printFrame;
+ const project=([lng,lat])=>framePoint(map,[lat,lng]);
+ const inside=([x,y])=>x>=0&&x<=width&&y>=0&&y<=height;
+ function crosses(a,b){
+  let start=0,end=1;
+  for(let axis=0;axis<2;axis++){
+   const max=axis===0?width:height,delta=b[axis]-a[axis];
+   if(delta===0){if(a[axis]<0||a[axis]>max)return false;continue;}
+   const t0=-a[axis]/delta,t1=(max-a[axis])/delta;
+   start=Math.max(start,Math.min(t0,t1));
+   end=Math.min(end,Math.max(t0,t1));
+   if(start>end)return false;
+  }
+  return true;
+ }
+ function line(coords){
+  let previous;
+  for(const c of coords){
+   const p=project(c);
+   if(inside(p)||previous&&crosses(previous,p))return true;
+   previous=p;
+  }
+  return false;
+ }
+ function polygon(rings){
+  let containsCorner=false;
+  for(const ring of rings){
+   if(!ring.length)continue;
+   let a=project(ring.at(-1));
+   for(const c of ring){
+    const b=project(c);
+    if(inside(b)||crosses(a,b))return true;
+    if((a[1]>0)!==(b[1]>0)&&a[0]-a[1]*(b[0]-a[0])/(b[1]-a[1])>0)containsCorner=!containsCorner;
+    a=b;
+   }
+  }
+  return containsCorner;
+ }
+ function intersects(g){
+  const c=g?.coordinates;
+  switch(g?.type){
+   case 'Point':return inside(project(c));
+   case 'MultiPoint':return c.some(p=>inside(project(p)));
+   case 'LineString':return line(c);
+   case 'MultiLineString':return c.some(line);
+   case 'Polygon':return polygon(c);
+   case 'MultiPolygon':return c.some(polygon);
+   case 'GeometryCollection':return g.geometries.some(intersects);
+   default:return false;
+  }
+ }
+ return intersects;
+}
+
+const visibleFeatures=Symbol('visible features');
+export function legendLayersInView(layers,map){
+ if(!map?._printFrame)return [];
+ const intersects=frameIntersection(map),visible=[];
+ for(const layer of layers){
+  if(layer.opacity===0)continue;
+  if(layer.kind==='raster'||layer.metadata?.xyz||!layer.fc){
+   if(layer.bounds?.length===4){
+    const [w,s,e,n]=layer.bounds;
+    if(!intersects({type:'Polygon',coordinates:[[[w,s],[e,s],[e,n],[w,n]]]}))continue;
+   }
+   visible.push(layer);
+  }else{
+   const features=layer.fc.features.filter(f=>intersects(f.geometry));
+   // Retain the original rules and class indices for custom labels and hidden entries.
+   if(features.length)visible.push({...layer,[visibleFeatures]:features});
+  }
+ }
+ return visible;
+}
+
 export function legendEntries(layer,collapsed=false){
- const rules=layer.metadata?.style?.rules,features=layer.fc?.features||[],kinds=[...geometryKinds(layer.fc)],base=layerStyle(layer);
+ const rules=layer.metadata?.style?.rules,features=layer[visibleFeatures]||layer.fc?.features||[],kinds=[...geometryKinds({features})],base=layerStyle(layer);
  const entry=(key,label,appearance,count)=>({...base,color:layer.color,...appearance,key:`${layer.id}:${key}`,label,count,kinds:kinds.length?kinds:['raster']});
  if(!rules||rules.mode==='single')return [entry('single',layer.name,{},features.length)];
  if(collapsed)return [entry('summary',layer.name,{},features.length)];
@@ -23,7 +102,8 @@ export function legendEntries(layer,collapsed=false){
   const classes=rules.classes||[],counts=classes.map(()=>0);let missing=0;
   for(const f of features){const v=f.properties?.[rules.field],i=rules.mode==='categorized'?classes.findIndex(c=>c.key===categoryKey(v)):v==null||String(v).trim()===''||!Number.isFinite(Number(v))?-1:classes.findIndex((c,i)=>Number(v)>=c.min&&(Number(v)<c.max||(i===classes.length-1&&Number(v)<=c.max)));if(i<0)missing++;else counts[i]++;}
   const entries=classes.map((c,i)=>entry(String(i),c.label||(rules.mode==='graduated'?`${c.min} – ${c.max}${i===classes.length-1?' (inclusive)':''}`:c.key),c,counts[i]));
-  if(missing)entries.push(entry('other','Other / missing',{},missing));return entries;
+  if(missing)entries.push(entry('other','Other / missing',{},missing));
+  return layer[visibleFeatures]?entries.filter(e=>e.count>0):entries;
  }
  // Expression rules may produce continuous styles: enumerate the actual displayed combinations.
  const styles=new Map();for(const f of features){const a=featureAppearance(layer,f),s=layerStyle(a),key=[a.color,s.symbol,s.pointSize].join('/');const existing=styles.get(key);if(existing)existing.count++;else styles.set(key,entry(key,`${a.color} · ${s.symbol} · ${s.pointSize}px`,{...s,color:a.color},1));}
@@ -63,6 +143,7 @@ export function legendSVG(layers,item,width,height,{title='Legend',description='
  if(!item.hideTitle){out+=textSVG(title,8,y,width-16,size,'font-weight="bold"');y+=wrapText(title,width-16,size).length*size*1.25+7;}else y=4;
  if(description){out+=textSVG(description,8,y,width-16,size);y+=wrapText(description,width-16,size).length*size*1.25+7;}
  for(const layer of layers){if(item.hiddenLayers?.includes(layer.id))continue;const entries=legendEntries(layer,item.collapsed).filter(e=>!item.hiddenEntries?.includes(e.key)),classified=!item.collapsed&&layer.metadata?.style?.rules&&layer.metadata.style.rules.mode!=='single';
+  if(!entries.length)continue;
   if(classified){out+=textSVG(layer.name,8,y,width-16,size,'font-weight="bold"');y+=wrapText(layer.name,width-16,size).length*size*1.25+5;}
   for(const entry of entries){if(entry.gradient){const id='gradient-'+(item.gradientPrefix||'')+layers.indexOf(layer);out+=`<defs><linearGradient id="${id}">${entry.gradient.map((c,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(c)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${y}" width="${width-16}" height="12" fill="url(#${id})"/>`;y+=27;out+=textSVG(entry.min,8,y,width/2-8,size)+`<text x="${width-8}" y="${y}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;y+=14;continue;}const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:''),lines=wrapText(label,width-72,size),row=Math.max(size*1.25*lines.length,entry.kinds.includes('point')?entry.pointSize+4:18),cy=y+row/2-size*.35;
    if(entry.kinds.includes('point'))out+=symbolSVG(entry,34,cy);

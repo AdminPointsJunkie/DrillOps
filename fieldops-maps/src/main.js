@@ -844,7 +844,7 @@ async function openDrawing(target){
  if(fieldTools?.pending)return toast('Finish the current annotation first.');
  if(!activeMap){await ensureMap();return;}
  fieldTools?.reset();identify(false);
- if(!geometryEditor){const {installGeometryEditor}=await import('./geometry-editor.js');geometryEditor=installGeometryEditor({L,map,getLayers:()=>layers,isVisible,canEdit:l=>canEditLayer(l)&&!busy&&!syncing,notify:toast,onPreviewLayer:l=>{geometryEditingId=l?.id||null;syncStack();},save:async(old,values)=>{
+ if(!geometryEditor){const {installGeometryEditor}=await import('./geometry-editor.js');geometryEditor=installGeometryEditor({L,map,getEngine:gdal,getLayers:()=>layers,isVisible,canEdit:l=>canEditLayer(l)&&!busy&&!syncing,notify:toast,onPreviewLayer:l=>{geometryEditingId=l?.id||null;syncStack();},save:async(old,values)=>{
   if(!canEditLayer(old))throw Error('Your account cannot edit this layer.');
   setBusy(true,'Saving drawing…');
   try{if(old&&!values.fc.features.length){const result=await selectionDeletion.delete(old.fc.features.map((_,index)=>({layer:old,index})));if(result.errors.length)throw Error(result.errors.join(' '));await saveLayout();explorer?.reset();updateEmpty();}

@@ -8,7 +8,7 @@ import {readPrintLayout,writePrintLayout} from './print-storage.js';
 import {vectorStyle,pointMarker} from './layer-style.js';
 import {annotationLayer} from './field-tools.js';
 import {pointLabels} from './point-labels.js';
-import {bearing,rotatePoint,frameLatLng,footprint,legendSVG,fittedLegendSVG,legendEntries} from './print-cartography.js';
+import {bearing,rotatePoint,frameLatLng,footprint,legendSVG,fittedLegendSVG,legendEntries,legendLayersInView} from './print-cartography.js';
 import {pageSVG,vectorPDF,downloadBlob} from './print-vector.js';
 import {workspaceBranding} from './workspace-logo.js';
 import {applyMapConstraints} from './project-controls.js';
@@ -61,19 +61,30 @@ export async function openPrintEditor(context,{quick=false,temporary=false}={}){
    if(item.type==='text'){const text=document.createElement('div');text.className='print-formatted-text';text.innerHTML=renderText(item);content.append(text);}
    else if(item.type==='section'){content.style.background=item.color||'#e8eee9';}
    else if(item.type==='image'){const image=document.createElement('img');image.className='print-logo';image.src=item.src;image.alt=item.workspaceLogo?'Company logo':'Layout image';content.append(image);}
-   else if(item.type==='legend'){
-    const shown=orderedPrintLayers(targetFor(item),context.layers);
-    const legend=fittedLegendSVG(shown,item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});
-    content.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${item.w*px} ${item.h*px}">${legend.markup}</svg>`;
-    if(legend.scale<1){
-     el.dataset.fittedLegend='true';
-     el.title=`Legend scaled to ${Math.max(1,Math.round(legend.scale*100))}% to fit. Enlarge the box or use Fit legend height for larger text.`;
-    }
-   }
    else if(item.type==='map'||item.type==='locator'){renderMap(item,content);}
    const frame=itemFrame(item);if(frame.enabled){const border=document.createElement('div');border.className='print-neatline';border.style.borderColor=frame.color;border.style.borderWidth=frame.width+'px';content.append(border);}
   }
-  updateLocators();
+  // A legend may sit behind its linked map in the page order.
+  updateLocators();updateLegends();
+ }
+ function legendLayers(item){
+  const target=targetFor(item);
+  return legendLayersInView(orderedPrintLayers(target,context.layers),maps.get(target?.id));
+ }
+ function updateLegends(changedMap){
+  for(const item of page.items){
+   if(item.type!=='legend'||item.hidden||changedMap&&targetFor(item)?.id!==changedMap)continue;
+   const el=sheet.querySelector(`[data-item="${item.id}"]`),content=el.querySelector('.print-content');
+   const legend=fittedLegendSVG(legendLayers(item),item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});
+   content.querySelector('svg')?.remove();
+   content.insertAdjacentHTML('afterbegin',`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${item.w*px} ${item.h*px}">${legend.markup}</svg>`);
+   if(legend.scale<1){
+    el.dataset.fittedLegend='true';
+    el.title=`Legend scaled to ${Math.max(1,Math.round(legend.scale*100))}% to fit. Enlarge the box or use Fit legend height for larger text.`;
+   }else{
+    delete el.dataset.fittedLegend;el.removeAttribute('title');
+   }
+  }
  }
  function updateLocators(){for(const item of page.items.filter(i=>i.type==='locator')){const m=maps.get(item.id),target=maps.get(targetFor(item)?.id);if(!m||!target)continue;m.setView(target.getCenter(),Math.max(0,target.getZoom()-4));m._footprint?.remove();m._footprint=L.polygon(footprint(target),{color:'#c33',weight:2,fillOpacity:.08}).addTo(m);}}
  function renderMap(item,content){
@@ -102,7 +113,7 @@ export async function openPrintEditor(context,{quick=false,temporary=false}={}){
    }
    if(item.scale)L.control.scale({position:'bottomleft',metric:item.measurement!=='us',imperial:item.measurement==='us'}).addTo(m);
    if(item.north){const arrow=document.createElement('div');arrow.className='print-north';arrow.innerHTML='<span>N<br>▲</span>';arrow.firstChild.style.transform=`rotate(${angle}deg)`;content.append(arrow);}
-   m.on('moveend',()=>{if(!quick&&editing!==item.id)return;item.center=[m.getCenter().lat,m.getCenter().lng];item.zoom=m.getZoom();persist();updateLocators();});
+   m.on('moveend',()=>{if(!quick&&editing!==item.id)return;item.center=[m.getCenter().lat,m.getCenter().lng];item.zoom=m.getZoom();persist();updateLocators();updateLegends(item.id);});
   }
   const cover=document.createElement('div');cover.className='print-map-edit';content.append(cover);
   const interactive=()=>!exporting&&(quick||editing===item.id);
@@ -145,7 +156,7 @@ export async function openPrintEditor(context,{quick=false,temporary=false}={}){
     body+=field('Scale units',`<select data-field="measurement"><option value="metric">Metric</option><option value="us" ${item.measurement==='us'?'selected':''}>US</option></select>`)+`<div class="print-layer-list print-layer-order"><strong>Layer order</strong><p class="print-help">Top of list draws on top. Use arrows to reorder.</p>${orderedPrintLayers(item,context.layers,true).map((l,index,all)=>`<div class="print-layer-row"><label><input type="checkbox" data-layer="${esc(l.id)}" ${(item.layers||[]).includes(l.id)?'checked':''}>${esc(l.name)}</label><button type="button" data-layer-up="${esc(l.id)}" aria-label="Move ${esc(l.name)} up" ${index===0?'disabled':''}>↑</button><button type="button" data-layer-down="${esc(l.id)}" aria-label="Move ${esc(l.name)} down" ${index===all.length-1?'disabled':''}>↓</button></div>`).join('')}</div>`;
    }
    if(['legend','locator'].includes(item.type))body+=field('Target map',`<select data-field="target">${activeMaps().map((m,i)=>`<option value="${m.id}" ${targetFor(item)?.id===m.id?'selected':''}>Map ${i+1}</option>`).join('')}</select>`);
-   if(item.type==='legend'){body+=number('Legend columns','columns',item.columns||1,1,4)+number('Legend text size','fontSize',item.fontSize||12,6,40)+`<label><input type="checkbox" data-field="showCounts" ${item.showCounts?'checked':''}>Show feature counts</label><div class="print-layer-list"><strong>Legend entries</strong>${orderedPrintLayers(targetFor(item),context.layers).map(l=>`<label><input type="checkbox" data-legend="${esc(l.id)}" ${!(item.hiddenLayers||[]).includes(l.id)?'checked':''}><b>${esc(l.name)}</b></label>${item.collapsed?'':legendEntries(l).map(entry=>`<label><input type="checkbox" data-entry="${esc(entry.key)}" ${!item.hiddenEntries?.includes(entry.key)?'checked':''}>${esc(entry.label)}<input aria-label="Legend label ${esc(entry.label)}" data-entry-label="${esc(entry.key)}" value="${esc(item.entryLabels?.[entry.key]??entry.label)}"></label>`).join('')}`).join('')}</div><button data-command="fit-legend">Fit legend height</button>`;}
+   if(item.type==='legend'){body+=number('Legend columns','columns',item.columns||1,1,4)+number('Legend text size','fontSize',item.fontSize||12,6,40)+`<label><input type="checkbox" data-field="showCounts" ${item.showCounts?'checked':''}>Show feature counts</label><div class="print-layer-list"><strong>Legend entries in view</strong>${legendLayers(item).map(l=>`<label><input type="checkbox" data-legend="${esc(l.id)}" ${!(item.hiddenLayers||[]).includes(l.id)?'checked':''}><b>${esc(l.name)}</b></label>${item.collapsed?'':legendEntries(l).map(entry=>`<label><input type="checkbox" data-entry="${esc(entry.key)}" ${!item.hiddenEntries?.includes(entry.key)?'checked':''}>${esc(entry.label)}<input aria-label="Legend label ${esc(entry.label)}" data-entry-label="${esc(entry.key)}" value="${esc(item.entryLabels?.[entry.key]??entry.label)}"></label>`).join('')}`).join('')}</div><button data-command="fit-legend">Fit legend height</button>`;}
 
    body+='<button data-command="bring-front">Bring to front</button><button data-command="send-back">Send to back</button><button data-command="duplicate">Duplicate</button><button data-command="delete">Remove element</button><button data-command="page-settings">Page settings</button>';
   }else{
@@ -265,7 +276,7 @@ export async function openPrintEditor(context,{quick=false,temporary=false}={}){
   }
   if(command==='close')return close();if(command==='export')return exportPage();if(command==='export-all')return exportPage(true);if(command==='duplicate')return duplicate();
   if(command==='north'){const m=quick?activeMaps()[0]:page.items.find(i=>i.id===selected);if(m)m.bearing=0;}
-  if(command==='fit-legend'){const item=quick?page.items.find(i=>i.type==='legend'):page.items.find(i=>i.id===selected);if(item?.type==='legend'){const result=legendSVG(orderedPrintLayers(targetFor(item),context.layers),item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});item.h=Math.min(page.height-item.y,result.height/px);}}
+  if(command==='fit-legend'){const item=quick?page.items.find(i=>i.type==='legend'):page.items.find(i=>i.id===selected);if(item?.type==='legend'){const result=legendSVG(legendLayers(item),item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});item.h=Math.min(page.height-item.y,result.height/px);}}
   if(command==='page-settings'){select(null);return;}if(command==='delete'){removeElement(selected);return;}
   if(command==='orientation')resizePage(page,page.height,page.width);
   if(command==='delete-page'){

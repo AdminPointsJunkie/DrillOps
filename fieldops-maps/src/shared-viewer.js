@@ -16,7 +16,7 @@ import {workspaceIcon} from './workspace-layout.js';
 import {printIcon} from './print-toolbar.js';
 import {canCreateMap,installSharedLocation,sharedPrintContext} from './shared-tools.js';
 
-const $=s=>document.querySelector(s),token=location.hash.slice(1),map=L.map('map').setView([-25,134],4);
+const $=s=>document.querySelector(s),token=location.hash.slice(1),map=L.map('map',{zoomAnimation:false}).setView([-25,134],4);
 const baseSelect=document.createElement('select'),baseLabel=document.createElement('span'),basemaps=installBasemaps(L,map,baseSelect,baseLabel);
 let version=null,rendered=[],loading=false,currentProject=null;
 let editor=null,opening=false;
@@ -102,7 +102,7 @@ async function refresh(){
   const label=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=shown;checkbox.onchange=()=>checkbox.checked?layer.addTo(map):map.removeLayer(layer);label.append(checkbox,document.createTextNode(item.name));$('#shared-layers').prepend(label);
  }
   if(settings?.table?.enabled!==false&&settings?.table?.defaultLayer)table.open(settings.table.defaultLayer);
-  if(first&&all.isValid())map.fitBounds(all,{padding:[30,30],maxZoom:17});
+  if(first&&all.isValid())map.fitBounds(all,{padding:[30,30],maxZoom:17,animate:false});
  }catch(e){
   if(editor&&(!response||response.status>=500))return;
   clear();version=null;
