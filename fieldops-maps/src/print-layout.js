@@ -11,35 +11,43 @@ import {pointLabels} from './point-labels.js';
 import {bearing,rotatePoint,frameLatLng,footprint,legendSVG,fittedLegendSVG,legendEntries} from './print-cartography.js';
 import {pageSVG,vectorPDF,downloadBlob} from './print-vector.js';
 import {workspaceBranding} from './workspace-logo.js';
+import {applyMapConstraints} from './project-controls.js';
 import {installPrintSplitter} from './print-splitter.js';
 import {installPDFProgress} from './print-pdf-progress.js';
 import {readImages} from './image-import.js';
 const px=96/25.4,esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-export async function openPrintEditor(context,{quick=false}={}){
+export async function openPrintEditor(context,{quick=false,temporary=false}={}){
  const key=`${quick?'export':'pages'}:${context.userId||'guest'}:${context.projectId||'unsaved:'+(context.workspaceId||'personal')}`,templateKey=`templates:${context.userId||'guest'}`;
- const {logo:workspaceLogo}=await workspaceBranding(context);
- let previewScale=1,uploadPurpose='image';
- let pages=quick?[standardPage(context)]:await readPrintLayout(key)||[standardPage(context)],page=pages[0],selected=null,maps=new Map(),saving=Promise.resolve(),saveTimer,closed=false,editing=null,exporting=false;
+ // A public viewer must never load or overwrite the browser's private designs.
+ const workspaceLogo=temporary?null:(await workspaceBranding(context)).logo;
+ let previewScale=1,uploadPurpose='image',closeRequested=false;
+ let pages=quick||temporary?[standardPage(context)]:await readPrintLayout(key)||[standardPage(context)],page=pages[0],selected=null,maps=new Map(),saving=Promise.resolve(),saveTimer,closed=false,editing=null,exporting=false;
+ if(temporary&&context.viewSize){
+  // Preserve the visible area when the initial print frame is smaller than the viewer.
+  const frame=page.items.find(i=>i.type==='map'),[w,h]=context.viewSize;
+  const scale=Math.min(1,frame.w*px/w,frame.h*px/h);
+  frame.zoom=Math.max(context.constraints?.minZoom||0,context.zoom+Math.floor(Math.log2(scale)));
+ }
  if(quick){const [width,height]=context.viewSize||[1000,700];page.width=Math.max(96,Math.min(9600,width))/px;page.height=Math.max(96,Math.min(9600,height))/px;page.format='PNG';page.resolution=2;page.quality=.92;page.title=true;page.description=false;
   const m=page.items.find(i=>i.type==='map'),legend=page.items.find(i=>i.type==='legend');Object.assign(m,{x:0,y:0,w:page.width,h:page.height,north:false});Object.assign(legend,{x:Math.max(0,page.width-65),y:8,w:Math.min(60,page.width),h:Math.min(Math.max(25,18+context.layers.length*7),page.height-16)});page.items=[m,legend];legend.h=Math.min(page.height-legend.y,legendSVG(context.layers,legend,legend.w*px,100000,{title:context.title}).height/px);}
  for(const p of pages)placeCompanyLogo(p,workspaceLogo,{quick});
  const root=document.createElement('section');root.className='print-editor';root.setAttribute('aria-label',quick?'Export image':'Create Map');
- root.innerHTML=`${printToolbar(quick)}<div class="print-body"><div class="print-pages" role="region" aria-label="Pages and elements"></div><div class="print-stage"><div class="print-sheet"></div></div><div class="print-splitter" role="separator" aria-label="Resize settings panel" aria-orientation="vertical" aria-controls="print-settings" tabindex="0" title="Drag to resize settings. Double-click to reset."></div><div class="print-settings" id="print-settings" role="region" aria-label="Settings"></div></div><input class="print-image-input" type="file" accept="image/*,.heic,.heif" hidden>`;
+ root.innerHTML=`${printToolbar(quick,temporary)}<div class="print-body"><div class="print-pages" role="region" aria-label="Pages and elements"></div><div class="print-stage"><div class="print-sheet"></div></div><div class="print-splitter" role="separator" aria-label="Resize settings panel" aria-orientation="vertical" aria-controls="print-settings" tabindex="0" title="Drag to resize settings. Double-click to reset."></div><div class="print-settings" id="print-settings" role="region" aria-label="Settings"></div></div><input class="print-image-input" type="file" accept="image/*,.heic,.heif" hidden>`;
  installPrintToolbar(root);
  const pdfProgress=installPDFProgress(root);
  if(quick)root.classList.add('quick-export');
- root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');const previousFocus=document.activeElement;const app=document.querySelector('#app');if(app)app.inert=true;
+ root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');const previousFocus=document.activeElement;const app=document.querySelector(temporary?'#shared-app':'#app');if(app)app.inert=true;
  document.body.append(root);const sheet=root.querySelector('.print-sheet'),settings=root.querySelector('.print-settings'),sidebar=root.querySelector('.print-pages');
  const activeMaps=()=>page.items.filter(i=>i.type==='map');const targetFor=item=>activeMaps().find(m=>m.id===item.target)||activeMaps()[0];
  function status(message){const el=settings.querySelector('.print-status');if(el)el.textContent=message;}
- function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{const snapshot=structuredClone(pages);saving=saving.then(()=>writePrintLayout(key,snapshot)).catch(e=>status('Could not save layouts on this device: '+e.message));},250);}
+ function persist(){if(temporary)return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{const snapshot=structuredClone(pages);saving=saving.then(()=>writePrintLayout(key,snapshot)).catch(e=>status('Could not save layouts on this device: '+e.message));},250);}
  function stopEditing(){if(editing){const item=page.items.find(i=>i.id===editing),m=maps.get(editing);if(item&&m){m.stop();item.center=[m.getCenter().lat,m.getCenter().lng];item.zoom=m.getZoom();}}editing=null;root.querySelector('.print-edit-hint').hidden=true;for(const [id,m]of maps){if(quick){m._enablePrintEditing?.();continue;}m.dragging.disable();m.scrollWheelZoom.disable();root.querySelector(`[data-item="${id}"]`)?.classList.remove('editing');}}
  function cleanupMaps(){for(const m of maps.values())m.remove();maps.clear();}
  function select(id){page.items=page.items.filter(i=>i.id===id||i.type!=='text'||i.text.trim());selected=id;stopEditing();for(const el of sheet.querySelectorAll('.print-item'))el.classList.toggle('selected',el.dataset.item===id);renderPages();renderSettings();}
  function renderPages(){
   if(quick){sidebar.hidden=true;return;}
-  sidebar.innerHTML=`<div class="print-page-switcher"><select data-page-picker aria-label="Page">${pages.map(p=>`<option value="${p.id}" ${p===page?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button data-page-add title="Add page" aria-label="Add page">${printIcon('add')}</button><button data-command="delete-page" title="${pages.length===1?'Keep at least one page':'Delete page'}" aria-label="Delete page" ${pages.length===1?'disabled':''}>${printIcon('trash')}</button></div><div class="print-elements-heading"><span>Elements</span><small>${page.items.length}</small></div><div class="print-elements-list">${page.items.map(i=>{const label=i.label||(i.workspaceLogo?'Company logo':i.type==='text'?tokens(i.text,context):({map:'Map',locator:'Locator',legend:'Legend',image:'Image',section:'Section'})[i.type]||i.type);return `<button class="print-element-choice" data-select-item="${i.id}" aria-pressed="${i.id===selected}" title="${esc(label)}${i.hidden?' (hidden)':''}" aria-label="${esc(label)}${i.hidden?' (hidden)':''}">${printIcon(i.workspaceLogo?'brand':i.type)}<span>${esc(label)}</span>${i.hidden?'<small aria-hidden="true">○</small>':''}</button>`;}).join('')}</div><div class="print-element-actions"><button data-command="duplicate" title="Duplicate selected element" aria-label="Duplicate selected element" ${selected?'':'disabled'}>${printIcon('duplicate')}</button><button data-command="delete" title="Remove selected element" aria-label="Remove selected element" ${selected?'':'disabled'}>${printIcon('trash')}</button><button data-command="page-settings" title="Page settings" aria-label="Page settings">${printIcon('settings')}</button></div><small class="print-local-note" title="Layouts are saved in this browser on this device.">Saved on this device</small>`;
+  sidebar.innerHTML=`<div class="print-page-switcher"><select data-page-picker aria-label="Page">${pages.map(p=>`<option value="${p.id}" ${p===page?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button data-page-add title="Add page" aria-label="Add page">${printIcon('add')}</button><button data-command="delete-page" title="${pages.length===1?'Keep at least one page':'Delete page'}" aria-label="Delete page" ${pages.length===1?'disabled':''}>${printIcon('trash')}</button></div><div class="print-elements-heading"><span>Elements</span><small>${page.items.length}</small></div><div class="print-elements-list">${page.items.map(i=>{const label=i.label||(i.workspaceLogo?'Company logo':i.type==='text'?tokens(i.text,context):({map:'Map',locator:'Locator',legend:'Legend',image:'Image',section:'Section'})[i.type]||i.type);return `<button class="print-element-choice" data-select-item="${i.id}" aria-pressed="${i.id===selected}" title="${esc(label)}${i.hidden?' (hidden)':''}" aria-label="${esc(label)}${i.hidden?' (hidden)':''}">${printIcon(i.workspaceLogo?'brand':i.type)}<span>${esc(label)}</span>${i.hidden?'<small aria-hidden="true">○</small>':''}</button>`;}).join('')}</div><div class="print-element-actions"><button data-command="duplicate" title="Duplicate selected element" aria-label="Duplicate selected element" ${selected?'':'disabled'}>${printIcon('duplicate')}</button><button data-command="delete" title="Remove selected element" aria-label="Remove selected element" ${selected?'':'disabled'}>${printIcon('trash')}</button><button data-command="page-settings" title="Page settings" aria-label="Page settings">${printIcon('settings')}</button></div><small class="print-local-note" title="${temporary?'This layout closes with the editor.':'Layouts are saved in this browser on this device.'}">${temporary?'Export before closing':'Saved on this device'}</small>`;
   sidebar.querySelector('[data-page-picker]').onchange=e=>{stopEditing();page=pages.find(p=>p.id===e.target.value)||page;selected=null;render();};
  }
 
@@ -75,6 +83,7 @@ export async function openPrintEditor(context,{quick=false}={}){
   const width=content.clientWidth,height=content.clientHeight,angle=item.type==='map'?bearing(item.bearing):0,side=angle?Math.ceil(Math.hypot(width,height)):0;
   if(angle)container.style.cssText=`width:${side}px;height:${side}px;left:${(width-side)/2}px;top:${(height-side)/2}px;transform:rotate(${angle}deg)`;
   const m=L.map(container,{zoomControl:false,attributionControl:true,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false});maps.set(item.id,m);m._printFrame={width,height,bearing:angle};content.append(m.getContainer().querySelector('.leaflet-control-container'));
+  if(context.constraints)applyMapConstraints(m,{constraints:context.constraints});
   m.setView(target.center||context.center,Math.max(0,(target.zoom??context.zoom)-(item.type==='locator'?4:0)));
   const type=target.basemap||context.basemap||'street',settings=context.basemapSettings||{},esri='https://services.arcgisonline.com/ArcGIS/rest/services/';
   const url=type==='street'?'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png':type==='custom'?settings.custom?.url:esri+({light:'Canvas/World_Light_Gray_Base',dark:'Canvas/World_Dark_Gray_Base'}[type]||'World_Imagery')+'/MapServer/tile/{z}/{y}/{x}';
@@ -144,7 +153,7 @@ export async function openPrintEditor(context,{quick=false}={}){
    const unit=page.units||'mm',factor={mm:1,cm:10,in:25.4,px:25.4/96}[unit];body+=field(`Width (${unit})`,`<input type="number" data-dimension="width" value="${+(page.width/factor).toFixed(3)}" min="${25.4/factor}" max="${2540/factor}" step="any">`)+field(`Height (${unit})`,`<input type="number" data-dimension="height" value="${+(page.height/factor).toFixed(3)}" min="${25.4/factor}" max="${2540/factor}" step="any">`)+'<button data-command="orientation">Swap orientation</button>';
    body+=field('Format',`<select data-page-field="format">${['PDF','Vector PDF','SVG','PNG','JPG'].map(v=>`<option ${page.format===v?'selected':''}>${v}</option>`).join('')}</select>`)+field('DPI',`<select data-page-field="dpi">${[150,300,600].map(v=>`<option ${page.dpi===v?'selected':''}>${v}</option>`).join('')}</select>`)+`<button data-command="delete-page" ${pages.length===1?'disabled title="Keep at least one page"':''}>Delete page</button>`;
   }
-  const dimensions=quick?imageExportSize(Math.round(page.width*px),Math.round(page.height*px),page.resolution):exportSize(page.width,page.height,page.dpi);body+=`<p class="print-status" role="status">${dimensions.width} × ${dimensions.height} px${dimensions.reduced?` · Reduced to ${dimensions.dpi} DPI to stay within this browser’s 32-megapixel / 16,384-pixel limit.`:''}</p><button class="print-export" data-command="export">Export ${page.format}</button>${!quick?'<button class="print-export" data-command="export-all">Export all pages as PDF</button><label>Combined PDF content<select data-page-field="pdfContent"><option value="vector" '+(page.pdfContent!=='raster'?'selected':'')+'>Editable vectors</option><option value="raster" '+(page.pdfContent==='raster'?'selected':'')+'>Raster images</option></select></label>':''}<p class="print-help">SVG and Vector PDF keep geometry and text editable; imagery remains raster. PDF uses a raster page. Credits are retained. Layouts save on this device.</p>`;settings.innerHTML=body;
+  const dimensions=quick?imageExportSize(Math.round(page.width*px),Math.round(page.height*px),page.resolution):exportSize(page.width,page.height,page.dpi);body+=`<p class="print-status" role="status">${dimensions.width} × ${dimensions.height} px${dimensions.reduced?` · Reduced to ${dimensions.dpi} DPI to stay within this browser’s 32-megapixel / 16,384-pixel limit.`:''}</p><button class="print-export" data-command="export">Export ${page.format}</button>${!quick?'<button class="print-export" data-command="export-all">Export all pages as PDF</button><label>Combined PDF content<select data-page-field="pdfContent"><option value="vector" '+(page.pdfContent!=='raster'?'selected':'')+'>Editable vectors</option><option value="raster" '+(page.pdfContent==='raster'?'selected':'')+'>Raster images</option></select></label>':''}<p class="print-help">SVG and Vector PDF keep geometry and text editable; imagery remains raster. PDF uses a raster page. Credits are retained. ${temporary?'Export before closing. This layout is temporary.':'Layouts save on this device.'}</p>`;settings.innerHTML=body;
  }
  function render(){renderPages();renderSheet();renderSettings();if(!exporting)fitPage();}
  function add(type){if(type==='image'){uploadPurpose='image';root.querySelector('.print-image-input').click();return;}const item={id:crypto.randomUUID(),type,x:15,y:30,w:type==='map'?150:70,h:type==='map'?100:40};if(type==='map')Object.assign(item,{center:context.center,zoom:context.zoom,layers:context.layers.map(l=>l.id),north:true,scale:true,measurement:'metric'});if(type==='text')Object.assign(item,{text:'Enter your text',fontSize:20,h:15});if(type==='section')item.color='#e8eee9';if(['legend','locator'].includes(type))item.target=activeMaps()[0]?.id;if(type==='section')page.items.unshift(item);else page.items.push(item);selected=item.id;render();persist();if(type==='text'){const input=settings.querySelector('textarea');input?.focus();input?.select();}}
@@ -181,7 +190,8 @@ export async function openPrintEditor(context,{quick=false}={}){
  root.addEventListener('dblclick',e=>{if(exporting||quick)return;const id=e.target.closest('.print-item')?.dataset.item;if(editing&&id!==editing){e.preventDefault();e.stopPropagation();stopEditing();renderSheet();renderSettings();persist();status('Map view saved. Back to layout editing.');return;}if(id&&id!==editing)enterMapEditing(page.items.find(i=>i.id===id));},true);
  async function waitForMaps(signal){
   await document.fonts.ready;for(const m of maps.values())m.invalidateSize();
-  const start=Date.now();while([...maps.values()].some(m=>{let loading=false;m.eachLayer(l=>{if(l.isLoading?.())loading=true;});return loading;})){signal?.throwIfAborted();if(Date.now()-start>20000)throw Error('Some map tiles are still loading. Wait or choose another basemap, then retry.');await sleep(100);}
+  const start=Date.now();while(!closeRequested&&[...maps.values()].some(m=>{let loading=false;m.eachLayer(l=>{if(l.isLoading?.())loading=true;});return loading;})){signal?.throwIfAborted();if(Date.now()-start>20000)throw Error('Some map tiles are still loading. Wait or choose another basemap, then retry.');await sleep(100);}
+  if(closeRequested)return;
   await Promise.all([...sheet.querySelectorAll('img')].map(img=>img.decode?.().catch(()=>{})));
   if([...sheet.querySelectorAll('img')].some(i=>!i.complete||!i.naturalWidth))throw Error('Some map images could not load. Choose another basemap or remove the unavailable layer.');
  }
@@ -194,41 +204,48 @@ export async function openPrintEditor(context,{quick=false}={}){
   try{
    let pdf;const pdfOutput=all||page.format.includes('PDF');
    for(let index=0;index<selection.length;index++){
+    if(closeRequested)return;
     page=selection[index];
     pageLabel=`Page ${index+1} of ${selection.length} · ${page.name}`;
     if(all){pdfProgress.update(pageLabel);await sleep(16);signal.throwIfAborted();}
     render();busy();status(`Preparing page ${index+1} of ${selection.length}. Keep this tab visible…`);
     if(sheet.querySelector('[data-fitted-legend]'))fittedPages++;
-    await waitForMaps(signal);signal?.throwIfAborted();
+    await waitForMaps(signal);signal?.throwIfAborted();if(closeRequested)return;
     const dimensions=quick?imageExportSize(Math.round(page.width*px),Math.round(page.height*px),page.resolution):exportSize(page.width,page.height,page.dpi),ratio=dimensions.width/(page.width*px);
     if(pdfOutput){if(!pdf){const {jsPDF}=await import('jspdf');pdf=new jsPDF({orientation:page.width>page.height?'landscape':'portrait',unit:'mm',format:[page.width,page.height],compress:true});}else pdf.addPage([page.width,page.height],page.width>page.height?'landscape':'portrait');}
-    if(vector||(!all&&page.format==='SVG')){const svg=await pageSVG(page,context,maps,{quick,pixelRatio:ratio});signal?.throwIfAborted();if(pdfOutput)await vectorPDF(pdf,svg,page.width,page.height);else downloadBlob(new Blob([svg],{type:'image/svg+xml'}),filename(page)+'.svg');}
+    if(vector||(!all&&page.format==='SVG')){const svg=await pageSVG(page,context,maps,{quick,pixelRatio:ratio});signal?.throwIfAborted();if(closeRequested)return;if(pdfOutput)await vectorPDF(pdf,svg,page.width,page.height);else downloadBlob(new Blob([svg],{type:'image/svg+xml'}),filename(page)+'.svg');}
     else{const {toCanvas}=await import('html-to-image');const canvas=await toCanvas(sheet,{style:{margin:'0',boxShadow:'none',zoom:'1'},width:page.width*px,height:page.height*px,backgroundColor:'#ffffff',pixelRatio:ratio,skipAutoScale:true,filter:node=>!['resize','print-map-edit','print-zoom','leaflet-control-zoom'].some(c=>node.classList?.contains(c)),fontEmbedCSS:''});
-     signal?.throwIfAborted();
+     signal?.throwIfAborted();if(closeRequested)return;
      if(pdfOutput)pdf.addImage(canvas.toDataURL('image/png'),'PNG',0,0,page.width,page.height);
-     else{const blob=await new Promise(r=>canvas.toBlob(r,page.format==='JPG'?'image/jpeg':'image/png',page.quality??.95));if(!blob)throw Error('This browser could not encode the page. Choose a lower DPI.');downloadBlob(blob,filename(page)+(page.format==='JPG'?'.jpg':'.png'));}
+     else{const blob=await new Promise(r=>canvas.toBlob(r,page.format==='JPG'?'image/jpeg':'image/png',page.quality??.95));if(closeRequested)return;if(!blob)throw Error('This browser could not encode the page. Choose a lower DPI.');downloadBlob(blob,filename(page)+(page.format==='JPG'?'.jpg':'.png'));}
     }
    }
    if(all){
     signal.throwIfAborted();pdfProgress.update('Finishing PDF…');await sleep(16);signal.throwIfAborted();
     exportStatus=`PDF ready · ${selection.length} ${selection.length===1?'page':'pages'}`;
     if(fittedPages)exportStatus+=` · Legends resized on ${fittedPages} ${fittedPages===1?'page':'pages'}`;
+    if(closeRequested)return;
     pdfProgress.download(pdf.output('blob'),filename(null)+' — All pages.pdf',exportStatus);
    }else{
-    if(pdf)pdf.save(filename(page)+'.pdf');
+    if(pdf&&!closeRequested)pdf.save(filename(page)+'.pdf');
     exportStatus='Export complete.';
    }
   }catch(error){
    exportStatus=signal?.aborted?'Export cancelled.':(all?pageLabel+' · ':'')+'Export failed: '+(error.message||'Could not render the page.');
    if(all)pdfProgress.finish(exportStatus);
   }
-  finally{page=original;exporting=false;root.classList.remove('print-exporting');render();status(exportStatus);}
+  finally{page=original;exporting=false;root.classList.remove('print-exporting');if(closeRequested)close();else{render();status(exportStatus);}}
  }
  function filename(p){return (context.title+(!quick&&p?' — '+p.name:'')).replace(/[^\p{L}\p{N} ._-]/gu,'_');}
 
  function removeElement(id){const item=page.items.find(i=>i.id===id);if(!item)return;if(quick&&item.type==='map'){status('The image export needs its map.');return;}stopEditing();if(isCompanyLogo(item))page.logoRemoved=true;if(quick&&item.type==='legend')item.hidden=true;else page.items=page.items.filter(i=>i.id!==id);if(selected===id)selected=null;render();persist();status('Element removed.');}
  function duplicate(){const item=page.items.find(i=>i.id===selected);if(!item)return;const copy=structuredClone(item);copy.id=crypto.randomUUID();moveItem(copy,5,5,page);page.items.push(copy);selected=copy.id;render();persist();}
- async function close(){if(exporting)return;closed=true;clearTimeout(saveTimer);await saving;try{await writePrintLayout(key,pages);}catch{}pdfProgress.clear();observer.disconnect();cleanupMaps();document.removeEventListener('keydown',keyboard);root.remove();if(app)app.inert=false;previousFocus?.focus();context.onClose?.();}
+ async function close(discard=false){
+  if(closed)return;
+  if(exporting){if(temporary)closeRequested=true;return;}
+  closed=true;clearTimeout(saveTimer);
+  if(!temporary&&!discard){await saving;try{await writePrintLayout(key,pages);}catch{}}
+  pdfProgress.clear();observer.disconnect();cleanupMaps();document.removeEventListener('keydown',keyboard);root.remove();if(app)app.inert=false;previousFocus?.focus();context.onClose?.();}
  function keyboard(e){if(closed)return;if(!exporting&&!editing&&!e.target.closest('input,textarea,select,button')&&['Delete','Backspace'].includes(e.key)&&selected){e.preventDefault();removeElement(selected);return;}if(!exporting&&!editing&&!e.target.closest('input,textarea,select')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){const item=page.items.find(i=>i.id===selected);if(item){e.preventDefault();const step=e.shiftKey?5:1;moveItem(item,e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0,page);renderSheet();renderSettings();persist();}return;}if(exporting){if(e.key==='Escape'||((e.metaKey||e.ctrlKey)&&['p','d'].includes(e.key.toLowerCase())))e.preventDefault();return;}if(e.key==='Escape'){e.preventDefault();if(editing){stopEditing();renderSheet();persist();}else select(null);}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='p'){e.preventDefault();void exportPage();}}
  document.addEventListener('keydown',keyboard);
  root.addEventListener('click',async e=>{if(exporting)return;const addType=e.target.closest('[data-add]')?.dataset.add;if(addType){add(addType);return;}const pageId=e.target.closest('[data-page]')?.dataset.page;if(pageId){stopEditing();page=pages.find(p=>p.id===pageId);selected=null;render();return;}if(e.target.closest('[data-page-add]')){stopEditing();page=standardPage(context);placeCompanyLogo(page,workspaceLogo);let n=pages.length+1;while(pages.some(p=>p.name==='Page '+n))n++;page.name='Page '+n;pages.push(page);selected=null;render();persist();return;}
@@ -258,7 +275,7 @@ export async function openPrintEditor(context,{quick=false}={}){
    page=pages[Math.min(index,pages.length-1)];selected=null;
    render();persist();sidebar.querySelector('[data-page-picker]')?.focus();return;
   }
-  if(command==='save-template'){
+  if(command==='save-template'&&!temporary){
    const dialog=document.createElement('dialog');dialog.className='print-template-picker';
    dialog.innerHTML='<form><h2>Save custom layout</h2><p>Keep this page’s text boxes, logo, frames and arrangement for next time. Saved layouts are available in My layouts on this browser and device.</p><label>Layout name<input name="layoutName" required maxlength="100" autocomplete="off"></label><p role="status"></p><button type="button" data-dismiss>Cancel</button><button type="submit">Save custom layout</button></form>';
    root.append(dialog);dialog.showModal();const input=dialog.querySelector('input');input.value=page.name;input.focus();input.select();
@@ -267,12 +284,14 @@ export async function openPrintEditor(context,{quick=false}={}){
    input.oninput=()=>input.setCustomValidity('');return;
   }
   if(command==='templates'){
-   const saved=await readPrintLayout(templateKey)||[],templates=[...saved,...sampleLayouts({...context,workspaceLogo})],picker=document.createElement('dialog');picker.className='print-template-picker';
-   picker.innerHTML='<h2>My layouts</h2><p>Your custom layouts are saved in this browser on this device. Choose one to add a page using the current project’s map.</p>'+(!saved.length?'<p>No custom layouts yet. Use Save custom layout to keep your own design.</p>':'')+'<div class="print-template-grid">'+templates.map((t,index)=>`<button data-template="${index}"><span class="print-template-thumb" style="aspect-ratio:${t.page.width}/${t.page.height}">${t.page.items.map(item=>`<i style="left:${item.x/t.page.width*100}%;top:${item.y/t.page.height*100}%;width:${item.w/t.page.width*100}%;height:${item.h/t.page.height*100}%;background:${item.type==='map'?'#dce6ed':item.type==='text'?'#8896a2':'#edf0f3'}"></i>`).join('')}</span><strong>${esc(t.name)}</strong><small>${index<saved.length?'Custom layout':'Sample layout'}</small></button>`).join('')+'</div><button data-dismiss>Cancel</button>';
+   const saved=temporary?[]:await readPrintLayout(templateKey)||[],templates=[...saved,...sampleLayouts({...context,workspaceLogo})],picker=document.createElement('dialog');picker.className='print-template-picker';
+   picker.innerHTML=(temporary?'<h2>Sample layouts</h2><p>Choose a layout to add a page using this map.</p>':'<h2>My layouts</h2><p>Your custom layouts are saved in this browser on this device. Choose one to add a page using the current project’s map.</p>'+(!saved.length?'<p>No custom layouts yet. Use Save custom layout to keep your own design.</p>':''))+'<div class="print-template-grid">'+templates.map((t,index)=>`<button data-template="${index}"><span class="print-template-thumb" style="aspect-ratio:${t.page.width}/${t.page.height}">${t.page.items.map(item=>`<i style="left:${item.x/t.page.width*100}%;top:${item.y/t.page.height*100}%;width:${item.w/t.page.width*100}%;height:${item.h/t.page.height*100}%;background:${item.type==='map'?'#dce6ed':item.type==='text'?'#8896a2':'#edf0f3'}"></i>`).join('')}</span><strong>${esc(t.name)}</strong><small>${index<saved.length?'Custom layout':'Sample layout'}</small></button>`).join('')+'</div><button data-dismiss>Cancel</button>';
    root.append(picker);picker.showModal();picker.oncancel=()=>picker.remove();picker.querySelector('[data-dismiss]').onclick=()=>picker.remove();picker.querySelectorAll('[data-template]').forEach(button=>button.onclick=()=>{const template=templates[Number(button.dataset.template)],copy=structuredClone(template.page);copy.id=crypto.randomUUID();copy.name=template.name;for(const item of copy.items)if(item.type==='map'){item.center=context.center;item.zoom=context.zoom;if(template.projectId!==context.projectId&&!(item.layers||[]).some(id=>context.layers.some(l=>l.id===id))){item.layers=context.layers.map(l=>l.id);delete item.layerOrder;}else{item.layers=(item.layers||[]).filter(id=>context.layers.some(l=>l.id===id));item.layerOrder=orderedPrintLayers(item,context.layers,true).map(l=>l.id);}}placeCompanyLogo(copy,workspaceLogo);pages.push(copy);page=copy;selected=null;picker.remove();render();persist();});return;
   }
   render();persist();
  });
  const observer=installPrintSplitter(root,()=>{if(!exporting)fitPage();});
- render();return {close};
+ try{render();}catch(error){await close(true);throw error;}
+ if(temporary)root.querySelector('[data-command="close"]').focus();
+ return {close};
 }

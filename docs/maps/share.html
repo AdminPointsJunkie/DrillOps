@@ -1,10 +1,53 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Shared map · DrillOps FieldMaps</title>  <script type="module" crossorigin src="/maps/assets/share-DujzAYmb.js"></script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="/maps/favicon.svg" type="image/svg+xml">
+  <title>Shared map · DrillOps FieldMaps</title>
+  <script type="module" crossorigin src="/maps/assets/share-MpxfGWwH.js"></script>
   <link rel="modulepreload" crossorigin href="/maps/assets/modulepreload-polyfill-B5Qt9EMX.js">
   <link rel="modulepreload" crossorigin href="/maps/assets/preload-helper-DxdBigv2.js">
   <link rel="modulepreload" crossorigin href="/maps/assets/explore-dialogs-D_aLaPpz.js">
-  <link rel="modulepreload" crossorigin href="/maps/assets/point-labels-CE-WWnb_.js">
+  <link rel="modulepreload" crossorigin href="/maps/assets/workspace-layout-AkI7kC7y.js">
   <link rel="modulepreload" crossorigin href="/maps/assets/config-CQNjMoc1.js">
-  <link rel="stylesheet" crossorigin href="/maps/assets/point-labels-CIGW-MKW.css">
-  <link rel="stylesheet" crossorigin href="/maps/assets/share-39BE_QpD.css">
+  <link rel="modulepreload" crossorigin href="/maps/assets/print-toolbar-BrWXsPCt.js">
+  <link rel="stylesheet" crossorigin href="/maps/assets/workspace-layout-CIGW-MKW.css">
+  <link rel="stylesheet" crossorigin href="/maps/assets/share-wSZLJsbl.css">
   <link rel="stylesheet" crossorigin href="/maps/assets/ui-consistency-DT7Zemj0.css">
-</head><body><div id="shared-app"><header><strong id="title">DrillOps FieldMaps</strong><span>View only</span><small id="version"></small></header><main><aside><h2>Layers</h2><div id="shared-layers"></div><p id="message" role="status">Loading shared map…</p></aside><div id="map"></div></main></div></body></html>
+</head>
+<body>
+  <div id="shared-app">
+    <header class="shared-header">
+      <div class="shared-brand"><img src="/maps/favicon.svg" width="32" height="32" alt=""><strong>DrillOps <span>FieldMaps</span></strong></div>
+      <div class="shared-project"><strong id="title">Shared map</strong><span>View only</span></div>
+      <small id="version"></small>
+      <div class="shared-actions">
+        <button id="toggle-layers" aria-controls="shared-panel" aria-expanded="false">Layers</button>
+        <button id="locate" disabled>My location</button>
+        <button id="create-map" disabled>Create Map</button>
+      </div>
+    </header>
+    <div class="shared-notice" hidden>
+      <span id="location-status" role="status"></span>
+      <label hidden><input type="checkbox" id="include-location" autocomplete="off"> Include my marker in Create Map</label>
+      <button id="clear-location">Remove location</button>
+    </div>
+    <main>
+      <aside id="shared-panel" aria-label="Map layers and data">
+        <div class="shared-layer-tools">
+          <h2>Layers</h2>
+          <button id="open-table" hidden>Open table</button>
+          <button id="download-data" hidden>Download map data</button>
+        </div>
+        <div id="shared-layers"></div>
+        <p id="message" role="status">Loading shared map…</p>
+        <p id="description"></p>
+      </aside>
+      <div id="map"></div>
+    </main>
+  </div>
+</body>
+</html>

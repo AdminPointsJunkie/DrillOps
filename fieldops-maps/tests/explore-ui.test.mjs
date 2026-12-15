@@ -19,7 +19,8 @@ test('table, legend, filter, search and map selection stay linked; viewers never
  let writes=0,redraws=0,editable=true,info;
  try{
   const explorer=installMapExplorer({L,map,getLayers:()=>[layer],isVisible:()=>true,canEdit:()=>editable,redraw:()=>redraws++,saveStyle:async(l,k,v)=>{writes++;l.metadata.style[k]=v;},showInfo:(title,content)=>{info={title,content};}});
-  explorer.refresh();explorer.openTable();assert.equal(document.querySelectorAll('.attribute-table tbody tr').length,100);
+  explorer.refresh();assert.equal($('.layer-legend .legend-actions, .layer-legend [data-open-table], .layer-legend [data-open-filter], .layer-legend [data-save-default]'),null);
+  explorer.openTable();assert.equal(document.querySelectorAll('.attribute-table tbody tr').length,100);
   $('[data-page="1"]').click();assert.equal(document.querySelectorAll('.attribute-table tbody tr').length,40);
   const complete=$('[data-legend-key="string:Complete"]');complete.click();
   assert.equal(document.querySelectorAll('.attribute-table tbody tr').length,70);assert.equal(redraws,1);assert.equal(writes,1);
