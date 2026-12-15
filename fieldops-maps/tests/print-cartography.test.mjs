@@ -48,6 +48,53 @@ test('permit columns preserve legend entries and flag crowded sheets',()=>{
  assert.equal(legendSVG(layers,item,877,30).overflow,true);
  assert.doesNotMatch(legendSVG(layers,{...item,hiddenLayers:['line0']},877,106).markup,/>Service 0</);
 });
+test('wide permit legends fill columns within a single layer before reducing text',()=>{
+ const rehab=structuredClone(layer);
+ rehab.name='Rehabilitation';
+ rehab.metadata.style.rules.classes=Array.from({length:12},(_,i)=>({key:'string:'+i,label:'Stage '+i}));
+ rehab.fc.features=rehab.metadata.style.rules.classes.map((_,i)=>({properties:{status:String(i)},geometry:{type:'Point',coordinates:[1,2]}}));
+ const item={columns:1,fontSize:9,compact:true,showCounts:true};
+ const before=structuredClone(item);
+ const wide=fittedLegendSVG([rehab],item,877,106);
+ assert.equal(wide.scale,1);
+ assert.ok(wide.columns>=4);
+ assert.equal(wide.markup.match(/>Rehabilitation</g).length,1);
+ const groups=wide.markup.split('<g transform="translate(').slice(1);
+ assert.equal(groups.length,wide.columns);
+ assert.ok(parseFloat(groups.at(-1))>=877*.70);
+ assert.ok(groups.every(column=>column.includes('<circle')));
+ assert.deepEqual([...wide.markup.matchAll(/>Stage (\d+) \(1\)</g)].map(m=>Number(m[1])),Array.from({length:12},(_,i)=>i));
+ const narrow=fittedLegendSVG([rehab],item,210,106);
+ assert.ok(narrow.columns<wide.columns&&narrow.scale<1);
+ const fixed=fittedLegendSVG([rehab],{...item,autoColumns:false},877,106);
+ assert.equal(fixed.columns,1);assert.ok(fixed.scale<1);
+ assert.deepEqual(item,before);
+});
+
+test('automatic column breaks keep mixed layers, symbols and filtered labels in order',()=>{
+ const layers=Array.from({length:6},(_,i)=>({...layer,id:'survey'+i,name:'Survey '+i}));
+ const item={fontSize:9,compact:true,hiddenLayers:['survey1'],hiddenEntries:['survey2:1'],entryLabels:{'survey0:0':'Closed & checked'}};
+ for(const [w,h] of [[877,106],[400,100],[1180,80],[190,500]]){
+  const output=fittedLegendSVG(layers,item,w,h);
+  assert.ok(output.height<=h&&!output.overflow);
+  const labels=output.markup.replaceAll(/<[^>]*>/g,'').replaceAll(' ','');
+  assert.doesNotMatch(labels,/Survey1/);
+  assert.match(labels,/Survey0Closed&amp;checked/);
+  assert.equal(labels.match(/Planned/g).length,4);
+  assert.equal(labels.match(/Other\/missing/g).length,5);
+  assert.equal(output.markup.match(/<circle /g).length,5);
+  assert.equal(output.markup.match(/viewBox="0 0 24 24"/g).length,9);
+  for(const column of output.markup.split('<g transform="translate(').slice(1))assert.doesNotMatch(column,/>Survey \d<\/text><\/g>$/);
+ }
+});
+test('fixed columns stay stable as large manual legends scale to both dimensions',()=>{
+ const layers=Array.from({length:14},(_,i)=>({...layer,id:'point'+i,name:'Stage '+i+' long'.repeat((8+i)%10),metadata:{style:{pointSize:(288+i)%45+4}}}));
+ const result=fittedLegendSVG(layers,{fontSize:24,compact:true,autoColumns:false,columns:9},1244,292);
+ assert.equal(result.columns,9);
+ assert.ok(result.height<=292&&!result.overflow);
+ assert.equal(result.markup.match(/<circle /g).length,14);
+});
+
 test('polygon holes stay compound vector paths with even-odd fill',()=>{const svg=geometrySVG({type:'Polygon',coordinates:[[[0,0],[10,0],[10,10],[0,0]],[[2,2],[3,2],[2,3],[2,2]]]},c=>c,{color:'#000000'});assert.match(svg,/fill-rule="evenodd"/);assert.equal((svg.match(/Z/g)||[]).length,2);assert.doesNotMatch(svg,/<image/);});
 test('rotation and inverse map footprint agree at 90 degrees',()=>{assert.equal(bearing(-90),270);const map={_printFrame:{width:200,height:100,bearing:90},getSize:()=>({x:300,y:300}),latLngToContainerPoint:p=>({x:p[0],y:p[1]}),containerPointToLatLng:p=>p};const p=framePoint(map,[170,150]);assert.ok(Math.abs(p[0]-100)<1e-8);assert.ok(Math.abs(p[1]-70)<1e-8);assert.deepEqual(frameLatLng(map,...p),[170,150]);assert.ok(Math.abs(rotatePoint(1,0,90)[1]-1)<1e-8);});
 

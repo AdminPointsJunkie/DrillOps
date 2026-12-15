@@ -111,48 +111,179 @@ export function legendEntries(layer,collapsed=false){
 }
 export function wrapText(text,maxWidth,size=12){const result=[];for(const paragraph of String(text??'').split('\n')){let line='';for(const char of paragraph){if((line.length+1)*size*.56>maxWidth&&line){result.push(line);line='';}line+=char;}result.push(line);}return result;}
 export function textSVG(text,x,y,width,size=12,extra=''){return wrapText(text,width,size).map((line,i)=>`<text x="${x}" y="${y+i*size*1.25}" font-family="Arial" font-size="${size}" fill="#17382b" ${extra}>${xml(line)}</text>`).join('');}
-// Measure with legendSVG for the manual height control. Fit the same artwork in
-// the preview and exports without changing the saved box or hiding any entries.
-export function fittedLegendSVG(layers,item,width,height,options){
- const full=legendSVG(layers,item,width,height,options);
- if(!full.overflow)return {...full,scale:1};
- // A wider viewBox can unwrap long labels. Try a moderate reduction before
- // choosing a scale that is guaranteed to accommodate every row.
- let scale=Math.sqrt(height/full.height);
- let content=legendSVG(layers,item,width/scale,height/scale,options);
- if(content.overflow){
-  scale=height/(content.height+1);
-  content=legendSVG(layers,item,width/scale,height/scale,options);
- }
- scale=Math.min(scale,height/content.height);
- return {markup:`<g transform="scale(${scale})">${content.markup}</g>`,height:content.height*scale,overflow:false,scale};
-}
-export function legendSVG(layers,item,width,height,{title='Legend',description=''}={}){
- const columns=Math.max(1,Math.min(4,Math.floor(Number(item.columns)||1)));
- if(columns>1){
-  const visible=layers.filter(l=>!item.hiddenLayers?.includes(l.id)),count=Math.ceil(visible.length/columns),columnWidth=width/columns,heading=item.fontSize||12,top=heading+14;
-  let markup=`<rect width="${width}" height="${height}" fill="white"/>`+textSVG(item.title||title,8,heading+5,width-16,heading,'font-weight="bold"'),used=top;
-  for(let c=0;c<columns;c++){
-   const part=legendSVG(visible.slice(c*count,(c+1)*count),{...item,columns:1,title:'',hideTitle:true,gradientPrefix:'column-'+c+'-'},columnWidth,height-top,{title:'',description:c===0?description:''});
-   markup+=`<g transform="translate(${c*columnWidth} ${top})">${part.markup}</g>`;used=Math.max(used,top+part.height);
+// Build the visible rows once per render. Trying a different width must not
+// recount features or change the keys used for hidden entries and custom labels.
+function legendRows(layers,item){
+ const rows=[];
+ for(const layer of layers){
+  if(item.hiddenLayers?.includes(layer.id))continue;
+  const rules=layer.metadata?.style?.rules;
+  let heading=!item.collapsed&&rules&&rules.mode!=='single'?layer.name:'';
+  for(const entry of legendEntries(layer,item.collapsed)){
+   if(item.hiddenEntries?.includes(entry.key))continue;
+   const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:'');
+   rows.push({layer,entry,label,heading,index:rows.length});
+   heading='';
   }
-  return {markup,height:used,overflow:used>height};
  }
- title=item.title??title;
- const size=item.fontSize||12;let y=10+size,out=`<rect width="${width}" height="${height}" fill="white" fill-opacity=".94"/>`;
- if(!item.hideTitle){out+=textSVG(title,8,y,width-16,size,'font-weight="bold"');y+=wrapText(title,width-16,size).length*size*1.25+7;}else y=4;
- if(description){out+=textSVG(description,8,y,width-16,size);y+=wrapText(description,width-16,size).length*size*1.25+7;}
- for(const layer of layers){if(item.hiddenLayers?.includes(layer.id))continue;const entries=legendEntries(layer,item.collapsed).filter(e=>!item.hiddenEntries?.includes(e.key)),classified=!item.collapsed&&layer.metadata?.style?.rules&&layer.metadata.style.rules.mode!=='single';
-  if(!entries.length)continue;
-  if(classified){out+=textSVG(layer.name,8,y,width-16,size,'font-weight="bold"');y+=wrapText(layer.name,width-16,size).length*size*1.25+5;}
-  for(const entry of entries){if(entry.gradient){const id='gradient-'+(item.gradientPrefix||'')+layers.indexOf(layer);out+=`<defs><linearGradient id="${id}">${entry.gradient.map((c,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(c)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${y}" width="${width-16}" height="12" fill="url(#${id})"/>`;y+=27;out+=textSVG(entry.min,8,y,width/2-8,size)+`<text x="${width-8}" y="${y}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;y+=14;continue;}const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:''),lines=wrapText(label,width-72,size),row=Math.max(size*1.25*lines.length,entry.kinds.includes('point')?entry.pointSize+4:18),cy=y+row/2-size*.35;
-   if(entry.kinds.includes('point'))out+=symbolSVG(entry,34,cy);
-   else if(entry.kinds.includes('shape')||entry.kinds.includes('raster'))out+=`<rect x="10" y="${cy-6}" width="28" height="12" fill="${xml(entry.fillColor||entry.color)}" fill-opacity="${entry.kinds.includes('raster')?1:entry.fillOpacity}" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':'none'}"/>`;
-   else out+=`<path d="M10 ${cy}H38" fill="none" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':'none'}" opacity="${entry.opacity}"/>`;
-    out+=textSVG(label,66,y+size*.65,width-72,size);y+=row+(item.compact?0:5);
-   }y+=item.compact?0:5;
+ return rows;
+}
+
+// Split in reading order at the smallest height that can hold all the rows.
+// Each heading is part of its first row and each colour ramp is indivisible.
+function balanceRows(rows,count){
+ let total=0,tallest=0;
+ for(const row of rows){total+=row.h;tallest=Math.max(tallest,row.h);}
+ let low=Math.max(tallest,Math.ceil(total/count)),high=Math.ceil(total);
+ while(low<high){
+  const limit=Math.floor((low+high)/2);
+  let used=0,columns=1;
+  for(const row of rows){
+   if(used+row.h>limit){columns++;used=0;}
+   used+=row.h;
+  }
+  if(columns>count)low=limit+1;else high=limit;
  }
- return {markup:out,height:y+4,overflow:y+4>height};
+ // Reserve enough room for the last columns, then break near the average
+ // instead of packing every earlier column and leaving a single trailing row.
+ const earliest=[],columns=[];
+ let cursor=rows.length;
+ for(let i=count-1;i>=0;i--){
+  let space=low;
+  while(cursor&&rows[cursor-1].h<=space)space-=rows[--cursor].h;
+  earliest[i]=cursor;
+ }
+ cursor=0;
+ for(let c=0;c<count&&cursor<rows.length;c++){
+  const start=cursor,target=total/(count-c);
+  let height=rows[cursor++].h;
+  while(cursor<rows.length-(count-c-1)&&height+rows[cursor].h<=low){
+   if(cursor>=earliest[c+1]&&(height+rows[cursor].h/2>=target||rows[cursor].heading&&height>=target*.75))break;
+   height+=rows[cursor++].h;
+  }
+  columns.push({rows:rows.slice(start,cursor)});
+  total-=height;
+ }
+ return {columns,height:low};
+}
+
+function renderLegend(layers,item,width,height,{title='Legend',description=''}={},fit=false){
+ const rows=legendRows(layers,item),size=item.fontSize||12,line=size*1.25;
+ // One classified layer has a common heading above all its columns.
+ const common=rows.length&&rows.every(r=>r.layer===rows[0].layer)?rows[0].heading:'';
+ if(common)rows[0].heading='';
+ const auto=item.autoColumns!==false;
+ const symbolWidth=rows.reduce((w,{entry})=>entry.kinds.includes('point')?Math.max(w,entry.pointSize||12):w,30);
+ const labelX=symbolWidth+14;
+ // Allow for the slightly wider PDF font. Cache repeated measurements while
+ // comparing columns, including wrapped labels, in the same render.
+ const ctx=globalThis.document?.createElement('canvas').getContext('2d'),widths=new Map();
+ if(ctx)ctx.font=`${size}px Arial`;
+ function measure(text){
+  if(!widths.has(text))widths.set(text,ctx?ctx.measureText(text).width*1.12:text.length*size*.56);
+  return widths.get(text);
+ }
+ function wrap(text,space){
+  const lines=[];
+  for(let part of String(text).split('\n')){
+   while(part.length>1&&measure(part)>space){
+    let end=1,high=part.length;
+    while(end+1<high){
+     const mid=Math.floor((end+high)/2);
+     if(measure(part.slice(0,mid))<=space)end=mid;else high=mid;
+    }
+    const gap=part.lastIndexOf(' ',end);
+    if(gap>0)end=gap;
+    lines.push(part.slice(0,end));part=part.slice(end).trimStart();
+   }
+   lines.push(part);
+  }
+  return lines;
+ }
+ // Avoid squeezing short names and counts into tall slivers just to add
+ // another column. Longer labels can wrap at word boundaries.
+ const widest=rows.reduce((w,{label})=>Math.max(w,measure(label)),0);
+ const natural=labelX+6+Math.min(12*size,Math.max(5*size,widest));
+ // Keep the manual count stable throughout fitting. Recomputing it at each
+ // scale can introduce a narrower column and more rows as the text shrinks.
+ const fixed=Math.max(1,Math.min(16,rows.length,Math.floor(Number(item.columns)||1)));
+ const maxScale=auto?1:Math.min(1,width/(fixed*(labelX+size*5)));
+ function layout(scale){
+  const w=width/scale,h=height/scale;
+  const heading=item.hideTitle?[]:wrap(item.title??title,w-16);
+  const detail=description?wrap(description,w-16):[];
+  const subtitle=common?wrap(common,w-16):[];
+  const top=6+(heading.length+detail.length+subtitle.length)*line+(heading.length||detail.length?5:0);
+  const max=Math.max(1,Math.min(16,rows.length,Math.floor(w/natural)));
+  let best;
+  for(let count=auto?1:fixed;count<=(auto?max:fixed);count++){
+   const colWidth=w/count;
+   let wraps=0;
+   const cells=rows.map(row=>{
+    const {entry}=row;
+    const header=row.heading?wrap(row.heading,colWidth-16):[];
+    const lines=entry.gradient?[]:wrap(row.label,colWidth-labelX-6);
+    wraps+=Math.max(0,lines.length-1)+Math.max(0,header.length-1);
+    const markHeight=entry.kinds.includes('point')?(entry.pointSize||12)+4:18;
+    const body=entry.gradient?line+20:Math.max(lines.length*line,markHeight);
+    return {...row,header,lines,body,h:header.length*line+body+(item.compact?0:4)};
+   });
+   const balanced=balanceRows(cells,count);
+   const used=top+balanced.height+5;
+   // Prefer full-size text, then unbroken labels and a balanced use of both
+   // dimensions. Permit boxes can take more than four columns when crowded.
+   const overflow=used>h||w<(rows.length?labelX+size+6:16+size);
+   const score=overflow?1000+used/h:wraps+Math.max(balanced.height/Math.max(1,h-top-5),(labelX+size*10)/colWidth);
+   if(!best||score<best.score)best={w,h,scale,heading,detail,subtitle,top,colWidth,columns:balanced.columns,used,score,overflow};
+  }
+  return best;
+ }
+ let plan=layout(fit?maxScale:1);
+ if(fit&&plan.overflow){
+  // Re-evaluate both axes as the available width grows at a smaller scale.
+  let high=maxScale,low=Math.min(maxScale,height/plan.used,width/(labelX+size+6))*.99;
+  plan=layout(low);
+  for(let i=0;i<8;i++){
+   const trial=layout((low+high)/2);
+   if(trial.overflow)high=trial.scale;
+   else{low=trial.scale;plan=trial;}
+  }
+ }
+ const {w,h,scale,heading,detail,subtitle,top,colWidth,columns,used}=plan;
+ const text=(lines,x,y,bold=false)=>lines.map((value,i)=>`<text x="${x}" y="${y+i*line+size}" font-family="Arial" font-size="${size}" fill="#17382b"${bold?' font-weight="bold"':''}>${xml(value)}</text>`).join('');
+ let markup=`<rect width="${w}" height="${h}" fill="white" fill-opacity="${item.compact?1:.94}"/>`;
+ markup+=text(heading,8,6,true)+text(detail,8,6+heading.length*line);
+ markup+=text(subtitle,8,top-subtitle.length*line,true);
+ for(const [c,column] of columns.entries()){
+  markup+=`<g transform="translate(${c*colWidth} ${top})">`;
+  const gap=auto&&w>h?Math.min(line,Math.max(0,h-used)/(column.rows.length+1)):0;
+  let y=gap;
+  for(const {entry,header,lines,body,index,h:rowHeight} of column.rows){
+   markup+=text(header,8,y,true);
+   const start=y+header.length*line,cy=start+body/2,cx=6+symbolWidth/2;
+   if(entry.gradient){
+    const id='gradient-'+(item.gradientPrefix||'')+index;
+    markup+=`<defs><linearGradient id="${id}">${entry.gradient.map((v,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(v)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${start}" width="${colWidth-16}" height="12" fill="url(#${id})"/>`;
+    markup+=text([entry.min],8,start+16)+`<text x="${colWidth-8}" y="${start+16+size}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;
+   }else{
+    if(entry.kinds.includes('point'))markup+=symbolSVG(entry,cx,cy);
+    else if(entry.kinds.includes('shape')||entry.kinds.includes('raster'))markup+=`<rect x="${cx-14}" y="${cy-6}" width="28" height="12" fill="${xml(entry.fillColor||entry.color)}" fill-opacity="${entry.kinds.includes('raster')?1:entry.fillOpacity}" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':''}"/>`;
+    else markup+=`<path d="M${cx-14} ${cy}h28" fill="none" stroke="${xml(entry.color)}" stroke-width="${entry.lineWidth}" stroke-dasharray="${entry.lineStyle==='dashed'?'8 6':entry.lineStyle==='dotted'?'2 5':''}" opacity="${entry.opacity}"/>`;
+    markup+=text(lines,labelX,cy-lines.length*line/2);
+   }
+   y+=rowHeight+gap;
+  }
+  markup+='</g>';
+ }
+ if(scale<1)markup=`<g transform="scale(${scale})">${markup}</g>`;
+ return {markup,height:used*scale,overflow:plan.overflow,columns:columns.length,...(fit?{scale}:{})};
+}
+
+export function legendSVG(layers,item,width,height,options){
+ return renderLegend(layers,item,width,height,options);
+}
+export function fittedLegendSVG(layers,item,width,height,options){
+ return renderLegend(layers,item,width,height,options,true);
 }
 export function geometrySVG(geometry,project,style){
  if(!geometry)return '';const {type,coordinates:c}=geometry;if(type==='GeometryCollection')return geometry.geometries.map(g=>geometrySVG(g,project,style)).join('');
