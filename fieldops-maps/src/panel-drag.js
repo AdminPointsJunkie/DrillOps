@@ -15,7 +15,7 @@ export function installPanelDragging(doc=document){
  const heading=panel.querySelector('[data-panel-drag],.inspector-heading,.dialog-heading,.info-heading,.tools-heading,header,.table-toolbar,h2,h3');
  if(heading&&!heading.hasAttribute('data-panel-drag')){heading.dataset.panelDrag='';heading.title='Drag to move panel';}
  if(!heading){const b=doc.createElement('button');b.type='button';b.className='panel-drag-handle';b.dataset.panelDrag='';b.textContent='\u283f';b.setAttribute('aria-label','Move panel (drag or use arrow keys)');panel.prepend(b);}
- if(panel.matches('dialog[open]')&&!panel.dataset.dragPositioned){panel.dataset.dragPositioned='';const r=panel.getBoundingClientRect();place(panel,r.left,r.top);}
+ if(panel.matches('dialog[open]:not([data-center-on-open])')&&!panel.dataset.dragPositioned){panel.dataset.dragPositioned='';const r=panel.getBoundingClientRect();place(panel,r.left,r.top);}
  }}
  const observer=new win.MutationObserver(refresh);observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});refresh();return {refresh};
 }

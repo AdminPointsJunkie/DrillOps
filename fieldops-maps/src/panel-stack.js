@@ -11,6 +11,8 @@ export function installPanelStack(doc=document){
  function opened(p){return supported&&p.matches(':popover-open');}
  function register(p){if(states.has(p)||isModal(p))return;states.set(p,{positioned:false});order.push(p);p.dataset.panelStack='';if(supported)p.setAttribute('popover','manual');}
  function position(p){const state=states.get(p);if(state.positioned)return;
+  // Let CSS follow changes in the catalogue height until the user moves it.
+  if(p.hasAttribute('data-center-on-open')){state.positioned=true;return;}
   // Remove the closed-popover display rule briefly to measure the original box.
   if(supported)p.removeAttribute('popover');
   let rect=p.getBoundingClientRect();const css=win.getComputedStyle(p);

@@ -198,3 +198,15 @@ body.felt-workspace #app>header{height:44px;background:var(--felt-panel);color:v
 .felt-layer-control .label-field-row select{flex:1;min-width:0;max-width:none}
 .felt-layer-control .label-field-row button{flex:0 0 24px;padding:3px;font-size:17px}
 .felt-layer-control [data-label-add]{font-size:12px;padding:4px 0}
+
+/* Draw over the card background without changing the height of a drop target. */
+#layers.reordering{--drop-line:#1465da}
+[data-theme=dark] #layers.reordering{--drop-line:#72b5ff}
+#layers.reordering .drop-inside{outline:2px solid var(--drop-line);outline-offset:-2px}
+#layers.reordering :is(.drop-before,.drop-after){position:relative}
+#layers.reordering :is(.drop-before,.drop-after)::after{
+ content:"";pointer-events:none;position:absolute;z-index:2;left:5px;right:5px;height:3px;
+ border-radius:2px;background:var(--drop-line);box-shadow:0 0 0 1px var(--felt-panel,#fff)
+}
+#layers.reordering .drop-before::after{top:0}
+#layers.reordering .drop-after::after{bottom:0}

@@ -27,6 +27,7 @@ import './field-edit-conflicts.css';
 import './cad-references.css';
 import {createReferenceResolver} from './cad-reference-dialog.js';
 import {installLayerControl} from './layer-control.js';
+import {installLayerReorder} from './layer-reorder.js';
 import {installSocialAuth} from './social-auth.js';
 import {openLayerExport} from './layer-export.js';
 import {createLibraryFavourites} from './library-favourites.js';
@@ -424,38 +425,9 @@ $('#layers').addEventListener('click',e=>{
  arrangementChanged();
 });
 $('#layers').addEventListener('change',e=>{if(e.target.dataset.membership){if(busy||layers.some(l=>l.saving)){renderLayers();return;}moveNode(layerTree,e.target.dataset.membership,e.target.value,e.target.value?'inside':'after');arrangementChanged();}});
-let draggedNode=null;
-let pointerDrag=null;
-$('#layers').addEventListener('pointerdown',e=>{
- const handle=e.target.closest('[data-drag]');if(!handle||e.button!==0||busy||layers.some(l=>l.saving))return;
- pointerDrag={id:handle.dataset.drag,x:e.clientX,y:e.clientY,pointer:e.pointerId,handle,started:false};handle.setPointerCapture(e.pointerId);
+installLayerReorder($('#layers'),{
+ getTree:()=>layerTree,canMove:()=>!busy&&!layers.some(l=>l.saving),onChange:arrangementChanged
 });
-$('#layers').addEventListener('pointermove',e=>{
- if(!pointerDrag||pointerDrag.pointer!==e.pointerId)return;
- if(!pointerDrag.started&&Math.hypot(e.clientX-pointerDrag.x,e.clientY-pointerDrag.y)<5)return;
- pointerDrag.started=true;draggedNode=pointerDrag.id;e.preventDefault();$('#layers').classList.add('reordering');clearDropMarks();
- const target=dropTarget({target:document.elementFromPoint(e.clientX,e.clientY),clientY:e.clientY});if(target)target.el.classList.add('drop-'+target.position);
- const side=$('#sidebar'),rect=side.getBoundingClientRect();if(e.clientY<rect.top+35)side.scrollTop-=12;else if(e.clientY>rect.bottom-35)side.scrollTop+=12;
-});
-function finishPointerDrag(e){
- if(!pointerDrag)return;const drag=pointerDrag;pointerDrag=null;
- if(drag.handle.hasPointerCapture(e.pointerId))drag.handle.releasePointerCapture(e.pointerId);
- if(drag.started&&e.type==='pointerup'){const target=dropTarget({target:document.elementFromPoint(e.clientX,e.clientY),clientY:e.clientY});if(target&&moveNode(layerTree,drag.id,target.id,target.position))arrangementChanged();}
- draggedNode=null;clearDropMarks();$('#layers').classList.remove('reordering');
-}
-$('#layers').addEventListener('pointerup',finishPointerDrag);$('#layers').addEventListener('pointercancel',finishPointerDrag);
-$('#layers').addEventListener('dragstart',e=>{if(pointerDrag){e.preventDefault();}},true);
-$('#layers').addEventListener('dragstart',e=>{const handle=e.target.closest('[data-drag]');if(!handle)return;if(busy||layers.some(l=>l.saving)){e.preventDefault();return;}draggedNode=handle.dataset.drag;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',draggedNode);$('#layers').classList.add('reordering');});
-function clearDropMarks(){for(const el of $('#layers').querySelectorAll('.drop-before,.drop-after,.drop-inside'))el.classList.remove('drop-before','drop-after','drop-inside');}
-function dropTarget(e){
- if(!e.target)return;
- const card=e.target.closest('.layer-card');if(card)return {id:card.dataset.id,position:e.clientY<card.getBoundingClientRect().top+card.getBoundingClientRect().height/2?'before':'after',el:card};
- const group=e.target.closest('[data-group-drop]');if(group)return {id:group.dataset.groupDrop,position:'inside',el:group};
- const root=e.target.closest('[data-root-drop]');if(root)return {id:null,position:'after',el:root};
-}
-$('#layers').addEventListener('dragover',e=>{if(!draggedNode)return;e.preventDefault();e.dataTransfer.dropEffect='move';clearDropMarks();const target=dropTarget(e);if(target)target.el.classList.add('drop-'+target.position);});
-$('#layers').addEventListener('drop',e=>{if(!draggedNode)return;e.preventDefault();e.stopPropagation();const target=dropTarget(e);if(target&&moveNode(layerTree,draggedNode,target.id,target.position))arrangementChanged();draggedNode=null;clearDropMarks();$('#layers').classList.remove('reordering');});
-$('#layers').addEventListener('dragend',()=>{draggedNode=null;clearDropMarks();$('#layers').classList.remove('reordering');});
 const styleNumbers=new Set(['pointSize','lineWidth','fillOpacity','labelSize','labelHaloWidth','labelMinZoom']);
 const styleKeys=new Set(['symbol','pointSize','lineStyle','lineWidth','fillColor','fillOpacity','labelField','labelFields','labelSize','labelColor','labelWeight','labelHaloColor','labelHaloWidth','labelPlacement','labelMinZoom','labelAvoidOverlap','rules','view','popup','numberFormats','useKMLStyle']);
 const styleSaves=new Map();
