@@ -1,4 +1,22 @@
 export const sizes={A4:[210,297],A3:[297,420],Letter:[215.9,279.4],Tabloid:[279.4,431.8]};
+export const isCompanyLogo=item=>item.type==='image'&&(item.workspaceLogo||item.label==='Company logo');
+export function placeCompanyLogo(page,src,{quick=false,explicit=false}={}){
+ if(!src||(!explicit&&page.logoRemoved))return;
+ let logo=page.items.find(isCompanyLogo);
+ if(logo&&!explicit){
+  if(logo.useWorkspaceLogo)logo.src=src;
+  return logo;
+ }
+ if(!logo)logo=page.items.find(i=>i.label==='Company logo placeholder'&&i.text==='COMPANY LOGO');
+ if(!logo){
+  const w=Math.min(35,page.width*.35),h=Math.min(15,page.height*.25);
+  const margin=Math.min(12,page.width*.05);
+  logo={id:crypto.randomUUID(),x:quick?margin:page.width-w-margin,y:Math.min(8,page.height*.1),w,h,frame:false};
+  page.items.push(logo);
+ }
+ delete page.logoRemoved;
+ return Object.assign(logo,{type:'image',label:'Company logo',workspaceLogo:true,useWorkspaceLogo:true,src,hidden:false});
+}
 export function exportSize(width,height,dpi){
  if(![width,height,dpi].every(Number.isFinite)||width<25.4||height<25.4||width>2540||height>2540||![150,300,600].includes(dpi))throw Error('Choose a page between 1 and 100 inches and 150, 300 or 600 DPI.');
  const w=width/25.4*dpi,h=height/25.4*dpi,scale=Math.min(1,16384/w,16384/h,Math.sqrt(32000000/(w*h)));

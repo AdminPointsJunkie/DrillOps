@@ -1,7 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {standardPage,resizePage,exportSize,imageExportSize,tokens,moveItem} from '../src/print-model.js';
+import {standardPage,resizePage,exportSize,imageExportSize,tokens,moveItem,placeCompanyLogo,isCompanyLogo,sampleLayouts} from '../src/print-model.js';
+import {isArgoWorkspace} from '../src/workspace-logo.js';
 const context={title:'Exploration map',description:'Current plan',center:[-27,153],zoom:12,layers:[{id:'one'}]};
+test('the built-in logo is scoped to the Argo NR workspace',()=>{
+ assert.equal(isArgoWorkspace({workspaceId:'w',workspaceName:' ARGO NR '}),true);
+ assert.equal(isArgoWorkspace({workspaceId:'w',workspaceName:'Argo NR test'}),false);
+ assert.equal(isArgoWorkspace({workspaceName:'Argo NR'}),false);
+});
+test('saved pages and sample layouts get one logo, reusing the permit placeholder',()=>{
+ for(const page of [standardPage(context),...sampleLayouts(context).map(t=>t.page)]){
+  const logo=placeCompanyLogo(page,'saved');
+  assert.equal(placeCompanyLogo(page,'updated'),logo);
+  assert.equal(logo.src,'updated');
+  assert.equal(page.items.filter(isCompanyLogo).length,1);
+  assert.equal(page.items.some(i=>i.label==='Company logo placeholder'),false);
+  assert.ok(logo.x>=0&&logo.y>=0&&logo.x+logo.w<=page.width&&logo.y+logo.h<=page.height);
+  if(page.width===420)assert.deepEqual([logo.x,logo.y,logo.w,logo.h],[350,267,68,28]);
+ }
+});
+test('manual logos and intentional removals survive automatic placement until explicitly replaced',()=>{
+ const page=standardPage(context);
+ page.items.push({type:'image',label:'Company logo',src:'manual'});
+ assert.equal(placeCompanyLogo(page,'default').src,'manual');
+ page.items.pop();page.logoRemoved=true;
+ assert.equal(placeCompanyLogo(page,'default'),undefined);
+ const placed=placeCompanyLogo(page,'default',{explicit:true,quick:true});
+ assert.equal(placed.src,'default');assert.ok(placed.x<page.width/2);
+ assert.equal(page.logoRemoved,undefined);
+});
 test('standard layout includes linked map, legend and locator with printable furniture',()=>{const page=standardPage(context),map=page.items.find(i=>i.type==='map');assert.equal(map.north,true);assert.equal(map.scale,true);for(const item of page.items.filter(i=>['legend','locator'].includes(i.type)))assert.equal(item.target,map.id);assert.deepEqual(map.layers,['one']);});
 test('changing paper size scales all items; movement and resize stay on page',()=>{const page=standardPage(context),item=page.items[0],before=item.w;resizePage(page,594,420);assert.equal(item.w,before*2);moveItem(item,-1000,-1000,page);assert.equal(item.x,0);assert.equal(item.y,0);moveItem(item,10000,10000,page,true);assert.equal(item.w,page.width);assert.equal(item.h,page.height);});
 test('large posters respect pixel and memory ceilings without silently promising requested DPI',()=>{const dimensions=exportSize(2540,2540,600);assert.ok(dimensions.width<=16384);assert.ok(dimensions.width*dimensions.height<=32000000);assert.equal(dimensions.reduced,true);assert.throws(()=>exportSize(2541,300,300));assert.equal(exportSize(210,297,150).reduced,false);});

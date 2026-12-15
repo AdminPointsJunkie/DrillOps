@@ -1024,7 +1024,6 @@ quickAction('Toggle satellite',()=>chooseBasemap($('#basemap').value==='satellit
 quickAction('Rename map…',()=>$('#project-settings').click(),null,()=>canCreate()&&!!activeMap&&isAdmin());
 quickAction('New map',()=>$('#new-map').click(),null,()=>canCreate());
 quickAction('Go to home · Shift+⌘/Ctrl+H',()=>homeUI?.open(),'mod+shift+h');
-quickAction('Print…',()=>openPrint(false));
 quickAction('Export as image…',()=>openPrint(true));
 quickAction('Open in OpenStreetMap',()=>{const c=map.getCenter();window.open(`https://www.openstreetmap.org/#map=${Math.round(map.getZoom())}/${c.lat}/${c.lng}`,'_blank','noopener');});
 quickAction('Open in Google Maps',()=>{const c=map.getCenter();window.open(`https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}`,'_blank','noopener');});
@@ -1075,10 +1074,10 @@ async function openPrint(quick=false){
  if(busy)return toast('Wait for the current import to finish.');
  printEditorOpen=true;
  try{const {openPrintEditor}=await import('./print-layout.js');const center=map.getCenter(),size=map.getSize();
-  await openPrintEditor({workspaceId:currentWorkspace?.id,userId:user.id,projectId:activeMap?.id,title:activeMap?.name||'DrillOps FieldMaps',description:activeMap?.description||'',center:[center.lat,center.lng],zoom:map.getZoom(),viewSize:[size.x,size.y],basemap:$('#basemap').value,basemapSettings:basemapControl?.get(),layers:flattenTree(layerTree).map(id=>layers.find(l=>l.id===id)).filter(l=>l&&isVisible(l)).map(l=>l.kind==='vector'?{...l,fc:{...l.fc,features:l.fc.features.filter(f=>!explorer||explorer.acceptFeature(l,f))}}:l),onClose:()=>{printEditorOpen=false;}},{quick});
+  await openPrintEditor({workspaceId:currentWorkspace?.id,workspaceName:currentWorkspace?.name,userId:user.id,projectId:activeMap?.id,title:activeMap?.name||'DrillOps FieldMaps',description:activeMap?.description||'',center:[center.lat,center.lng],zoom:map.getZoom(),viewSize:[size.x,size.y],basemap:$('#basemap').value,basemapSettings:basemapControl?.get(),layers:flattenTree(layerTree).map(id=>layers.find(l=>l.id===id)).filter(l=>l&&isVisible(l)).map(l=>l.kind==='vector'?{...l,fc:{...l.fc,features:l.fc.features.filter(f=>!explorer||explorer.acceptFeature(l,f))}}:l),onClose:()=>{printEditorOpen=false;}},{quick});
  }catch(error){printEditorOpen=false;toast('Could not open export: '+errorText(error));}
 }
-for(const [label,quick] of [['Print layout',false],['Export image',true]]){const button=document.createElement('button');button.className='subtle';button.textContent=label;button.onclick=()=>openPrint(quick);toolMenus.addExport(button);}
+for(const [label,quick] of [['Create Map',false],['Export image',true]]){const button=document.createElement('button');button.className='subtle';button.textContent=label;button.onclick=()=>openPrint(quick);toolMenus.addExport(button);}
 document.addEventListener('keydown',e=>{if(e.defaultPrevented||e.isComposing||e.repeat||printEditorOpen||homeUI?.active||document.querySelector('dialog[open]')||e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]'))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='p'){e.preventDefault();openPrint(false);}if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='e'){e.preventDefault();openPrint(true);}});
 
 mapPresence=installMapPresence({db,getProject:()=>activeMap,getUser:()=>user,local:LOCAL_TESTING});

@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import {layerSVG,legendEntries,legendSVG,geometrySVG,rotatePoint,framePoint,frameLatLng,bearing} from '../src/print-cartography.js';
 const layer={id:'holes',name:'Holes',color:'#123456',opacity:1,metadata:{style:{rules:{mode:'categorized',field:'status',classes:[{key:'string:done',label:'Complete',color:'#00ff00',symbol:'square',pointSize:18},{key:'string:todo',label:'Planned',color:'#ff0000',symbol:'triangle',pointSize:10}]}}},fc:{features:[{properties:{status:'done'},geometry:{type:'Point',coordinates:[1,2]}},{properties:{status:null},geometry:{type:'Point',coordinates:[2,3]}}]}};
 test('classified legends retain symbols, sizes, zero-count classes and fallback',()=>{const rows=legendEntries(layer);assert.deepEqual(rows.map(r=>[r.label,r.count,r.symbol]),[['Complete',1,'square'],['Planned',0,'triangle'],['Other / missing',1,'circle']]);assert.equal(rows[0].pointSize,18);});
+test('collapsed legends show each visible layer once and restore category options on expansion',()=>{
+ const layers=[layer,{...layer,id:'hidden',name:'Hidden'},{...layer,id:'roads',name:'Roads',metadata:{}}];
+ const item={showCounts:true,hiddenLayers:['hidden'],hiddenEntries:['holes:1'],entryLabels:{'holes:0':'Drilled'}};
+ const expanded=legendSVG(layers,item,560,400);
+ for(const columns of [1,2]){
+  const collapsed=legendSVG(layers,{...item,columns,collapsed:true},560,400);
+  assert.equal(collapsed.markup.match(/Holes/g)?.length,1);
+  assert.match(collapsed.markup,/Holes \(2\)/);assert.match(collapsed.markup,/Roads \(2\)/);
+  assert.doesNotMatch(collapsed.markup,/Drilled|Planned|Other \/ missing|Hidden/);
+  assert.ok(collapsed.height<expanded.height);
+ }
+ assert.deepEqual(legendSVG(layers,{...item,collapsed:false},560,400),expanded);
+ assert.match(expanded.markup,/Drilled/);assert.doesNotMatch(expanded.markup,/Planned/);
+});
 test('numeric ranges include final upper boundary and missing data',()=>{const l=structuredClone(layer);l.metadata.style.rules={mode:'graduated',field:'n',classes:[{min:0,max:10},{min:10,max:20}]};l.fc.features=[0,10,20,null].map(n=>({properties:{n}}));assert.deepEqual(legendEntries(l).map(r=>r.count),[1,2,1]);});
 test('legend escapes labels, hides individual entries and reports overflow',()=>{const output=legendSVG([layer],{showCounts:true,entryLabels:{'holes:0':'<script>'},hiddenEntries:['holes:1']},180,25);assert.match(output.markup,/&lt;script&gt;/);assert.doesNotMatch(output.markup,/Planned/);assert.equal(output.overflow,true);});
 test('permit columns preserve legend entries and flag crowded sheets',()=>{

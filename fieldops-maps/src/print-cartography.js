@@ -13,10 +13,11 @@ export function symbolSVG(style,x,y){const size=style.pointSize||12,r=size/2,col
  const paths={square:'M2 2H22V22H2Z',triangle:'M12 2L22 22H2Z',diamond:'M12 1L23 12L12 23L1 12Z',cross:'M8 2H16V8H22V16H16V22H8V16H2V8H8Z'};
  return `<svg x="${n(x-r)}" y="${n(y-r)}" width="${size}" height="${size}" viewBox="0 0 24 24"><path d="${paths[style.symbol]||paths.square}" ${attrs}/></svg>`;
 }
-export function legendEntries(layer){
+export function legendEntries(layer,collapsed=false){
  const rules=layer.metadata?.style?.rules,features=layer.fc?.features||[],kinds=[...geometryKinds(layer.fc)],base=layerStyle(layer);
  const entry=(key,label,appearance,count)=>({...base,color:layer.color,...appearance,key:`${layer.id}:${key}`,label,count,kinds:kinds.length?kinds:['raster']});
  if(!rules||rules.mode==='single')return [entry('single',layer.name,{},features.length)];
+ if(collapsed)return [entry('summary',layer.name,{},features.length)];
  if(rules.mode==='continuous'){continuousScale(rules);return [{...entry('continuous',rules.field,{},features.length),gradient:continuousStops(rules),min:rules.min,max:rules.max}];}
  if(['categorized','graduated'].includes(rules.mode)){
   const classes=rules.classes||[],counts=classes.map(()=>0);let missing=0;
@@ -45,7 +46,7 @@ export function legendSVG(layers,item,width,height,{title='Legend',description='
  const size=item.fontSize||12;let y=10+size,out=`<rect width="${width}" height="${height}" fill="white" fill-opacity=".94"/>`;
  if(!item.hideTitle){out+=textSVG(title,8,y,width-16,size,'font-weight="bold"');y+=wrapText(title,width-16,size).length*size*1.25+7;}else y=4;
  if(description){out+=textSVG(description,8,y,width-16,size);y+=wrapText(description,width-16,size).length*size*1.25+7;}
- for(const layer of layers){if(item.hiddenLayers?.includes(layer.id))continue;const entries=legendEntries(layer).filter(e=>!item.hiddenEntries?.includes(e.key)),classified=layer.metadata?.style?.rules&&layer.metadata.style.rules.mode!=='single';
+ for(const layer of layers){if(item.hiddenLayers?.includes(layer.id))continue;const entries=legendEntries(layer,item.collapsed).filter(e=>!item.hiddenEntries?.includes(e.key)),classified=!item.collapsed&&layer.metadata?.style?.rules&&layer.metadata.style.rules.mode!=='single';
   if(classified){out+=textSVG(layer.name,8,y,width-16,size,'font-weight="bold"');y+=wrapText(layer.name,width-16,size).length*size*1.25+5;}
   for(const entry of entries){if(entry.gradient){const id='gradient-'+(item.gradientPrefix||'')+layers.indexOf(layer);out+=`<defs><linearGradient id="${id}">${entry.gradient.map((c,i)=>`<stop offset="${i/(entry.gradient.length-1)*100}%" stop-color="${xml(c)}"/>`).join('')}</linearGradient></defs><rect x="8" y="${y}" width="${width-16}" height="12" fill="url(#${id})"/>`;y+=27;out+=textSVG(entry.min,8,y,width/2-8,size)+`<text x="${width-8}" y="${y}" text-anchor="end" font-family="Arial" font-size="${size}">${xml(entry.max)}</text>`;y+=14;continue;}const label=(item.entryLabels?.[entry.key]??entry.label)+(item.showCounts?` (${entry.count})`:''),lines=wrapText(label,width-72,size),row=Math.max(size*1.25*lines.length,entry.kinds.includes('point')?entry.pointSize+4:18),cy=y+row/2-size*.35;
    if(entry.kinds.includes('point'))out+=symbolSVG(entry,34,cy);
