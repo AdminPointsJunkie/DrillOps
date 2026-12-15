@@ -102,3 +102,35 @@
  .print-pages-splitter{display:none}
 }
 @media(max-width:410px){.print-toolbar>strong{display:none}}
+
+/* Layout navigation is independent of the map inside each frame. */
+.print-editor:not(.quick-export) .print-stage{overflow:clip;padding:0;touch-action:none;cursor:grab}
+.print-editor:not(.quick-export) .print-paper{position:absolute;left:0;top:0;transform-origin:0 0}
+.print-exporting .print-paper{transform:none!important}
+.print-editor .print-stage.print-hand,.print-stage.print-hand *{cursor:grab!important}
+.print-editor .print-stage.print-panning,.print-stage.print-panning *{cursor:grabbing!important}
+.print-paper .print-item.selected{outline-width:calc(2px * var(--inverse-scale,1));outline-offset:0}
+.print-paper .print-item .resize{transform:scale(var(--inverse-scale,1))}
+.print-guide-x,.print-guide-y{position:absolute;z-index:2;pointer-events:none;background:#df1576;box-shadow:0 0 0 1px #fffc}
+.print-guide-x{top:0;height:100%;width:1.5px;transform:translateX(-50%) scaleX(var(--inverse-scale))}
+.print-guide-y{left:0;width:100%;height:1.5px;transform:translateY(-50%) scaleY(var(--inverse-scale))}
+.print-view-controls,.print-edit-hint{display:flex;align-items:center;gap:3px;font-size:13px;white-space:nowrap}
+.print-view-controls{border-left:1px solid #d9dfe5;padding-left:10px}
+.print-view-controls button{display:flex;align-items:center;justify-content:center;gap:6px;border-color:transparent;background:transparent;padding:7px;min-height:34px}
+.print-view-controls button:hover{background:#edf2f7}
+.print-view-controls button[aria-pressed=true]{background:#e1edf6;border-color:#bad1e3;color:#204f74}
+.print-view-controls button:disabled{cursor:default}
+.print-view-controls output{min-width:4ch;text-align:center;font-variant-numeric:tabular-nums}
+.print-toolbar .print-edit-hint{order:1;flex-basis:auto;gap:10px;padding:3px 6px}
+.print-toolbar .print-close-icon{order:2}
+.print-editing-map .print-view-controls{display:none}
+@media(max-width:930px){.print-view-controls button span{display:none}.print-toolbar{gap:5px}.print-view-controls{padding-left:5px;gap:1px}}
+@media(max-width:720px){
+ .print-editor:not(.quick-export) .print-toolbar{flex-wrap:wrap;max-height:none;row-gap:5px}
+ .print-view-controls,.print-toolbar .print-edit-hint{order:3;flex-basis:100%;justify-content:center;padding:0;border:0}
+ .print-view-controls [data-view=reset] span,.print-view-controls [data-view=snap] span{display:inline}
+}
+@media(max-width:390px){.print-view-controls [data-view=snap] span{display:none}.print-view-controls button{padding:5px}}
+.print-grid{position:absolute;inset:0;pointer-events:none;z-index:900;overflow:hidden}
+.print-paper .print-item.editing{outline-color:#d99420}
+.print-editor:not(.quick-export) .print-zoom{transform:scale(var(--inverse-scale));transform-origin:top left}

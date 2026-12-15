@@ -1,3 +1,4 @@
+import {mapGrid} from './print-grid.js';
 import {textBoxSVG} from './print-text.js';
 import {xml,textSVG,fittedLegendSVG,legendLayersInView,layerSVG,framePoint,footprint} from './print-cartography.js';
 import {itemFrame,orderedPrintLayers} from './print-model.js';
@@ -31,6 +32,10 @@ export async function pageSVG(page,context,maps,{quick=false,pixelRatio=2}={}){
     if(layer.kind==='raster'||layer.metadata?.xyz)out+=image(await capture(layer.id),w,h);else out+=`<g data-layer="${xml(layer.name)}">${layerSVG(layer,m)}</g>`;
    }
    else{const target=maps.get(targetFor(item)?.id);if(target){const d=footprint(target).map((ll,i)=>{const p=framePoint(m,ll);return `${i?'L':'M'}${p[0]} ${p[1]}`;}).join('')+'Z';out+=`<path d="${d}" fill="#cc3333" fill-opacity=".08" stroke="#cc3333" stroke-width="2"/>`;}}
+   if(item.type==='map'&&item.grid){
+    const {width,height}=m._printFrame;
+    out+=`<g transform="scale(${w/width} ${h/height})">${mapGrid(m,item).markup}</g>`;
+   }
    if(item.type==='map'&&item.north)out+=`<g transform="translate(${w-25} 30) rotate(${item.bearing||0})"><path d="M0 -12L-6 7L0 3L6 7Z" fill="#17382b"/>${textSVG('N',-4,-16,20,12)}</g>`;
    // Controls are recreated as vector text and lines, retaining every data attribution.
    const credit=m.getContainer().parentElement.parentElement.querySelector('.leaflet-control-attribution')?.textContent||'';
