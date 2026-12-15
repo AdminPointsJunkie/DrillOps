@@ -904,7 +904,11 @@ function removeHiddenPoints(layer){
  if(!canRemove())throw Error('Editing access required.');
  confirmRemoveHiddenPoints(layer,{
   getPlan:()=>explorer.hiddenPoints(layer),canRemove,notify:toast,
-  remove:targets=>{mapSelection?.reset();return deleteSelection(targets);}
+  waitForSave:async()=>{
+   await styleSaves.get(layer.id);
+   if(saves.state().failed)throw Error('Save failed. Retry saving before removing hidden points.');
+  },
+  remove:(targets,legend)=>{mapSelection?.reset();return deleteSelection(targets,false,legend);}
  });
 }
 layerControl=installLayerControl({onRemoveHiddenPoints:removeHiddenPoints,onDelete:trashSelectedLayers,onDeleteGroup:id=>{const group=findNode(layerTree,id);return group?trashSelectedLayers(flattenTree(group.children),id):null;},onUngroup:ungroupSelectedLayers,canUngroup:ids=>ids.some(id=>parentGroup(layerTree,id)),onRename:renameLayer,onGroup:groupSelectedLayers,onMerge:mergeSelectedLayers,onStyle:styleSelectedLayers,canShowList:()=>!isReadOnly(),getLayers:()=>layers,canEdit:canEditLayer,isBusy:()=>busy||syncing,onBasemap:()=>basemapControl?.open(),onCloudDEM:openSavedCloudDEM,onAddDEM:()=>openSavedCloudDEM(),canAddDEM:canCreate,onAddToLibrary:layer=>addLayerToLibrary({layer,library:workspaceLibrary,getScope:analysisScope,canSave:()=>canCreate()&&canEditLayer(layer)&&layers.includes(layer),notify:toast}),onTable:l=>{if(isPermissionReadOnly()&&activeMap?.map_settings?.table?.enabled===false)return toast('The map owner has disabled the viewer table.');explorer?.openTable(l.id);},onVisibility:async(l,visible)=>{if(!layers.includes(l))return;const hidden=ancestorGroups(layerTree,l.id).filter(g=>g.visible===false);if(visible&&hidden.length){hidden.forEach(g=>g.visible=true);await saveLayout();syncStack();}await setVisibility(l,visible,$('[data-id="'+l.id+'"]'));},onAttributes:l=>{const scope=analysisScope();editFeatureAttributes(l.fc?.features||[],async changes=>{if(scope!==analysisScope()||!layers.includes(l)||!canEditLayer(l))throw Error("Layer access changed.");const fc=structuredClone(l.fc);for(const f of fc.features)Object.assign(f.properties??={},changes);await replaceLayer(l,{...l,fc},true);});},onComponents:()=>mapComponents?.show(),onError:error=>toast(errorText(error)),onCopy:async layer=>{if(isPermissionReadOnly()&&activeMap?.map_settings?.allowDuplicate===false)throw Error('The map owner has disabled copying map data.');if(layer._load)await layer._load();if(!layers.includes(layer)||!layer.fc)throw Error('No feature data is available.');await navigator.clipboard.writeText(JSON.stringify(layer.fc));toast('Layer features copied as GeoJSON.');},onDuplicate:async layer=>{if(!canCreate()||!canEditLayer(layer))throw Error('Editing access required.');if(layer._load)await layer._load();if(!layers.includes(layer)||!canCreate()||!canEditLayer(layer))throw Error('Layer access changed.');const copy={...layer,id:crypto.randomUUID(),name:layer.name+' copy',metadata:structuredClone(layer.metadata||{}),fc:layer.fc?structuredClone(layer.fc):undefined,files:[...(layer.files||[])],original_paths:[...(layer.original_paths||[])],saved:false,saving:false,saveError:null};const copiedGroups=new Map();for(const feature of copy.fc?.features||[]){delete feature.id;const group=feature.properties?._fieldmaps_group;if(group?.id){if(!copiedGroups.has(group.id))copiedGroups.set(group.id,crypto.randomUUID());group.id=copiedGroups.get(group.id);}}delete copy._pane;delete copy._load;delete copy.sourceUpload;if(layer.saved&&layer.original_paths?.length)copy.sourceUpload={paths:[...layer.original_paths]};if(copy.blob)copy.url=URL.createObjectURL(copy.blob);else if(copy.url?.startsWith('blob:')){const blob=await fetch(copy.url).then(r=>r.blob());copy.blob=blob;copy.url=URL.createObjectURL(blob);}if(!layers.includes(layer)||!canCreate()||!canEditLayer(layer))throw Error('Layer access changed.');addLayer(copy);toast('Layer duplicated. Save to keep the copy.');}});
@@ -975,7 +979,17 @@ async function updateFeatureGroups(selected,group){
  mapSelection.refresh();
 }
 const selectionDeletion=createSelectionDeletion({getLayers:()=>layers,getScope:analysisScope,canEdit:canEditLayer,
- replace:(layer,values)=>replaceLayer(layer,{...layer,...values},true),
+ replace:async(layer,values)=>{
+  if(values.fc)return replaceLayer(layer,{...layer,...values},true);
+  // Cleaning up previously deleted categories must not rewrite any geometries.
+  if(layer.saved){
+   let update=db.from('layers').update(values).eq('id',layer.id);
+   if(!LOCAL_TESTING&&layer.metadata.data_revision)update=update.eq('metadata->>data_revision',layer.metadata.data_revision);
+   const {error}=await update.select('id').single();
+   if(error)throw error;
+  }
+  Object.assign(layer,values);
+ },
  remove:async layer=>{
   const parent=parentGroup(layerTree,layer.id),list=parent?.children||layerTree,location={ancestors:ancestorGroups(layerTree,layer.id).map(g=>({group:{...g,children:[]},index:(parentGroup(layerTree,g.id)?.children||layerTree).indexOf(g)})),index:list.findIndex(n=>nodeId(n)===layer.id)};
   if(layer.saved){const {error}=await db.rpc('maps_layer_bin',{p_workspace:currentWorkspace?.id,p_action:'trash',p_layer:layer.id});if(error)throw error;}
@@ -987,12 +1001,20 @@ const selectionDeletion=createSelectionDeletion({getLayers:()=>layers,getScope:a
   const ml=makeLayer(layer);rendered.set(layer.id,ml);if(isVisible(layer))ml.addTo(map);
  }
 });
-async function deleteSelection(selected,undo=false){
+async function deleteSelection(selected,undo=false,legend){
  if(!canCreate()||homeUI?.active||geometryEditor?.active||fieldTools?.pending||layoutPending||styleSaves.size||saves.state().pending||layers.some(l=>l.saving))throw Error('Finish the current edits and saves first.');
  setBusy(true,undo?'Restoring selected features…':'Deleting selected features…');
  try{
-  const result=await (undo?selectionDeletion.undo():selectionDeletion.delete(selected));
-  if(result.count){markSyncDirty();explorer?.reset();renderLayers();updateEmpty();await saveLayout();toast(`${result.count} feature${result.count===1?'':'s'} ${undo?'restored':'deleted'}.${undo?'':mapSelection?.active?' Undo with ⌘Z / Ctrl+Z.':' Use Select features → Undo delete to restore.'}`);}
+  const result=await (undo?selectionDeletion.undo():selectionDeletion.delete(selected,legend));
+  if(result.count||result.legendCount){
+   markSyncDirty();explorer?.reset();renderLayers();updateEmpty();await saveLayout();
+   const parts=[];
+   if(result.count)parts.push(result.count+' feature'+(result.count===1?'':'s'));
+   if(result.legendCount)parts.push(result.legendCount+' legend entr'+(result.legendCount===1?'y':'ies'));
+   const publish=!LOCAL_TESTING&&activeMap?' Done → SYNC to publish.':'';
+   const hint=undo?'':mapSelection?.active?' Undo with ⌘Z / Ctrl+Z.':' Select features → Undo delete to restore.';
+   toast(parts.join(' and ')+(undo?' restored.':' deleted.')+hint+publish);
+  }
   if(result.errors.length)throw Error(result.errors.join(' '));
  }finally{setBusy(false);}
 }

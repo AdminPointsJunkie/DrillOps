@@ -23,11 +23,24 @@ export function featureClass(layer,feature){
 export function matchesView(layer,feature,view={}){
  return matchesFilter(feature,view.filter)&&!(view.hiddenClasses||[]).includes(featureClass(layer,feature))&&(!view.search||Object.values(feature.properties||{}).some(v=>textValue(v).toLowerCase().includes(view.search.toLowerCase())));
 }
-export function legendItems(layer,view={}){
+export function isPointLayer(layer){
+ const features=layer?.fc?.features;
+ return layer?.kind==='vector'&&!layer.metadata?.annotation&&!layer.metadata?.cloud_dem&&
+  !!features?.length&&features.every(f=>['Point','MultiPoint'].includes(f.geometry?.type));
+}
+export function legendItems(layer,view={},componentFilter=()=>true){
  const rules=layer.metadata?.style?.rules,base={color:layer.color||'#147d72',symbol:layer.metadata?.style?.symbol||'circle',pointSize:layer.metadata?.style?.pointSize||12};
  const entries=rules&&['categorized','graduated'].includes(rules.mode)?[...(rules.classes||[]).map((c,i)=>({...base,...c,key:rules.mode==='categorized'?c.key:`range:${i}`,label:c.label??`${Number(c.min).toLocaleString()} – ${Number(c.max).toLocaleString()}`})),{...base,key:'other',label:'Other / missing values'}]:[{...base,key:'all',label:rules?.mode==='expression'?'Formula style':layer.name}];
- const counts=new Map();for(const f of layer.fc?.features||[])if(matchesFilter(f,view.filter)&&(!view.search||Object.values(f.properties||{}).some(v=>textValue(v).toLowerCase().includes(view.search.toLowerCase())))){const key=featureClass(layer,f);counts.set(key,(counts.get(key)||0)+1);}
- return entries.map(c=>({...c,count:counts.get(c.key)||0,visible:!(view.hiddenClasses||[]).includes(c.key)}));
+ // A search or component filter may temporarily reduce a class to zero.
+ // Only suppress empty point classes when the source itself has no members.
+ const counts=new Map();
+ for(const f of layer.fc?.features||[]){
+  const key=featureClass(layer,f);
+  if(!counts.has(key))counts.set(key,0);
+  if(componentFilter(layer,f)&&matchesFilter(f,view.filter)&&(!view.search||Object.values(f.properties||{}).some(v=>textValue(v).toLowerCase().includes(view.search.toLowerCase()))))counts.set(key,counts.get(key)+1);
+ }
+ const points=isPointLayer(layer);
+ return entries.filter(c=>!points||counts.has(c.key)).map(c=>({...c,count:counts.get(c.key)||0,visible:!(view.hiddenClasses||[]).includes(c.key)}));
 }
 export function featureBounds(feature){
  const bounds=[Infinity,Infinity,-Infinity,-Infinity];

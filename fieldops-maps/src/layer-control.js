@@ -1,4 +1,4 @@
-import {isPointLayer} from './hidden-points.js';
+import {isPointLayer,legendItems} from './explore-data.js';
 import {mergeableType} from './layer-merge.js';
 import {installFloatingInspectors} from './floating-inspectors.js';
 import {featureAppearance,continuousStops,continuousScale} from './attribute-style.js';
@@ -24,7 +24,8 @@ export function legendContents(layer){
  const rules=layer.metadata?.style?.rules;
  if(rules?.mode==='continuous'){try{continuousScale(rules);const stops=continuousStops(rules);return `<div class="legend-field">${esc(rules.field)}</div><div class="legend-gradient" role="img" aria-label="${esc(rules.field)}: ${esc(rules.min)} to ${esc(rules.max)}" style="background:linear-gradient(to right,${stops.join(',')})"></div><div class="legend-gradient-labels"><span>${esc(rules.min)}</span><span>${esc(rules.max)}</span></div>`;}catch{return '';}}
  if(!['categorized','graduated'].includes(rules?.mode)||!rules.classes?.length)return '';
- return `<div class="legend-field">${esc(rules.field)}</div>`+rules.classes.map(c=>`<div class="legend-entry"><span class="legend-symbol-cell">${legendSymbol(layer,c,true)}</span><span>${esc(c.label??`${c.min} – ${c.max}`)}</span></div>`).join('');
+ const classes=isPointLayer(layer)&&rules.classes.every(c=>rules.mode==='graduated'||c.key)?legendItems(layer):rules.classes;
+ return `<div class="legend-field">${esc(rules.field)}</div>`+classes.map(c=>`<div class="legend-entry"><span class="legend-symbol-cell">${legendSymbol(layer,c,true)}</span><span>${esc(c.label??`${c.min} – ${c.max}`)}</span></div>`).join('');
 }
 export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>true,onComponents=()=>{},onBasemap,onTable,onAttributes,onRemoveHiddenPoints,onCloudDEM,onAddDEM,canAddDEM=()=>false,onVisibility,onCopy,onDuplicate,onRename,onGroup,onMerge,onStyle,onDelete,onDeleteGroup,onUngroup,canUngroup=()=>false,onAddToLibrary,onError=()=>{},doc=document}){
  const root=doc.querySelector('#layers'),sidebar=doc.querySelector('#sidebar'),tabs=sidebar.querySelector('.tabs');
