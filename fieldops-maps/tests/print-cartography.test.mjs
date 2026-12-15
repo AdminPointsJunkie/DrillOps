@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {layerSVG,legendEntries,legendSVG,geometrySVG,rotatePoint,framePoint,frameLatLng,bearing} from '../src/print-cartography.js';
+import {layerSVG,legendEntries,legendSVG,fittedLegendSVG,geometrySVG,rotatePoint,framePoint,frameLatLng,bearing} from '../src/print-cartography.js';
 const layer={id:'holes',name:'Holes',color:'#123456',opacity:1,metadata:{style:{rules:{mode:'categorized',field:'status',classes:[{key:'string:done',label:'Complete',color:'#00ff00',symbol:'square',pointSize:18},{key:'string:todo',label:'Planned',color:'#ff0000',symbol:'triangle',pointSize:10}]}}},fc:{features:[{properties:{status:'done'},geometry:{type:'Point',coordinates:[1,2]}},{properties:{status:null},geometry:{type:'Point',coordinates:[2,3]}}]}};
 test('classified legends retain symbols, sizes, zero-count classes and fallback',()=>{const rows=legendEntries(layer);assert.deepEqual(rows.map(r=>[r.label,r.count,r.symbol]),[['Complete',1,'square'],['Planned',0,'triangle'],['Other / missing',1,'circle']]);assert.equal(rows[0].pointSize,18);});
 test('collapsed legends show each visible layer once and restore category options on expansion',()=>{
@@ -19,6 +19,26 @@ test('collapsed legends show each visible layer once and restore category option
 });
 test('numeric ranges include final upper boundary and missing data',()=>{const l=structuredClone(layer);l.metadata.style.rules={mode:'graduated',field:'n',classes:[{min:0,max:10},{min:10,max:20}]};l.fc.features=[0,10,20,null].map(n=>({properties:{n}}));assert.deepEqual(legendEntries(l).map(r=>r.count),[1,2,1]);});
 test('legend escapes labels, hides individual entries and reports overflow',()=>{const output=legendSVG([layer],{showCounts:true,entryLabels:{'holes:0':'<script>'},hiddenEntries:['holes:1']},180,25);assert.match(output.markup,/&lt;script&gt;/);assert.doesNotMatch(output.markup,/Planned/);assert.equal(output.overflow,true);});
+test('oversized legends fit in the export without changing saved dimensions, categories or labels',()=>{
+ for(const columns of [1,2,3]){
+  const layers=[layer,{...layer,id:'second',name:'Survey'},{...layer,id:'third',name:'Boundary'}];
+  const item={columns,w:150,h:15,hiddenEntries:['holes:1'],entryLabels:{'holes:0':'Drilled'},showCounts:true};
+  const before=structuredClone(item);
+  assert.equal(legendSVG(layers,item,560,55).overflow,true);
+  const fitted=fittedLegendSVG(layers,item,560,55);
+  assert.ok(fitted.scale>0&&fitted.scale<1);assert.ok(fitted.height<=55);
+  assert.match(fitted.markup,/Drilled \(1\)/);assert.match(fitted.markup,/Boundary/);
+  assert.equal(fitted.markup.match(/Planned/g).length,2);
+  assert.equal(fitted.markup.match(/Other \/ missing/g).length,3);
+  assert.deepEqual(item,before);
+ }
+});
+test('legends that already fit keep the same markup and size, including collapsed legends',()=>{
+ for(const collapsed of [false,true]){
+  const args=[[layer],{collapsed},320,500];
+  assert.deepEqual(fittedLegendSVG(...args),{...legendSVG(...args),scale:1});
+ }
+});
 test('permit columns preserve legend entries and flag crowded sheets',()=>{
  const layers=Array.from({length:12},(_,i)=>({id:'line'+i,name:'Service '+i,color:'#0000ff',metadata:{},fc:{features:[]}}));
  const item={columns:3,fontSize:9,compact:true,title:'Services'};

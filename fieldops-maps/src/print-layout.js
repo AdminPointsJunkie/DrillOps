@@ -8,10 +8,11 @@ import {readPrintLayout,writePrintLayout} from './print-storage.js';
 import {vectorStyle,pointMarker} from './layer-style.js';
 import {annotationLayer} from './field-tools.js';
 import {pointLabels} from './point-labels.js';
-import {bearing,rotatePoint,frameLatLng,footprint,legendSVG,legendEntries} from './print-cartography.js';
+import {bearing,rotatePoint,frameLatLng,footprint,legendSVG,fittedLegendSVG,legendEntries} from './print-cartography.js';
 import {pageSVG,vectorPDF,downloadBlob} from './print-vector.js';
 import {workspaceBranding} from './workspace-logo.js';
 import {installPrintSplitter} from './print-splitter.js';
+import {installPDFProgress} from './print-pdf-progress.js';
 import {readImages} from './image-import.js';
 const px=96/25.4,esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -26,6 +27,7 @@ export async function openPrintEditor(context,{quick=false}={}){
  const root=document.createElement('section');root.className='print-editor';root.setAttribute('aria-label',quick?'Export image':'Create Map');
  root.innerHTML=`${printToolbar(quick)}<div class="print-body"><div class="print-pages" role="region" aria-label="Pages and elements"></div><div class="print-stage"><div class="print-sheet"></div></div><div class="print-splitter" role="separator" aria-label="Resize settings panel" aria-orientation="vertical" aria-controls="print-settings" tabindex="0" title="Drag to resize settings. Double-click to reset."></div><div class="print-settings" id="print-settings" role="region" aria-label="Settings"></div></div><input class="print-image-input" type="file" accept="image/*,.heic,.heif" hidden>`;
  installPrintToolbar(root);
+ const pdfProgress=installPDFProgress(root);
  if(quick)root.classList.add('quick-export');
  root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');const previousFocus=document.activeElement;const app=document.querySelector('#app');if(app)app.inert=true;
  document.body.append(root);const sheet=root.querySelector('.print-sheet'),settings=root.querySelector('.print-settings'),sidebar=root.querySelector('.print-pages');
@@ -51,7 +53,15 @@ export async function openPrintEditor(context,{quick=false}={}){
    if(item.type==='text'){const text=document.createElement('div');text.className='print-formatted-text';text.innerHTML=renderText(item);content.append(text);}
    else if(item.type==='section'){content.style.background=item.color||'#e8eee9';}
    else if(item.type==='image'){const image=document.createElement('img');image.className='print-logo';image.src=item.src;image.alt=item.workspaceLogo?'Company logo':'Layout image';content.append(image);}
-   else if(item.type==='legend'){const target=targetFor(item),shown=orderedPrintLayers(target,context.layers),legend=legendSVG(shown,item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});content.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${item.w*px} ${item.h*px}">${legend.markup}</svg>`;if(legend.overflow){el.dataset.overflow='true';el.title='Legend contents exceed this box. Enlarge the legend before exporting.';}}
+   else if(item.type==='legend'){
+    const shown=orderedPrintLayers(targetFor(item),context.layers);
+    const legend=fittedLegendSVG(shown,item,item.w*px,item.h*px,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''});
+    content.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${item.w*px} ${item.h*px}">${legend.markup}</svg>`;
+    if(legend.scale<1){
+     el.dataset.fittedLegend='true';
+     el.title=`Legend scaled to ${Math.max(1,Math.round(legend.scale*100))}% to fit. Enlarge the box or use Fit legend height for larger text.`;
+    }
+   }
    else if(item.type==='map'||item.type==='locator'){renderMap(item,content);}
    const frame=itemFrame(item);if(frame.enabled){const border=document.createElement('div');border.className='print-neatline';border.style.borderColor=frame.color;border.style.borderWidth=frame.width+'px';content.append(border);}
   }
@@ -108,7 +118,11 @@ export async function openPrintEditor(context,{quick=false}={}){
    body+=field('Map rotation (° clockwise)',`<input type="number" data-quick="bearing" value="${bearing(m.bearing)}" min="0" max="360">`)+ '<button data-command="north">Point north</button><button data-command="fit-legend">Fit legend height</button>';
    body+=field('Scale units',`<select data-quick="measurement"><option value="metric">Metric</option><option value="us" ${m.measurement==='us'?'selected':''}>US</option></select>`)+'<p class="print-help">Drag or scroll inside the preview to pan and zoom. Drag the legend or its corner to move or resize it.</p>';
   }else if(item){body=`<h3>${esc(item.type[0].toUpperCase()+item.type.slice(1))}</h3>`;
-   if(item.type==='legend')body+=`<label><input type="checkbox" data-field="collapsed" ${item.collapsed?'checked':''}>Collapse legend</label><p class="print-help">Show one row per layer without its categories.</p>`;
+   if(item.type==='legend'){
+    body+=`<label><input type="checkbox" data-field="collapsed" ${item.collapsed?'checked':''}>Collapse legend</label><p class="print-help">Show one row per layer without its categories.</p>`;
+    const fitted=sheet.querySelector(`[data-item="${item.id}"][data-fitted-legend]`);
+    if(fitted)body+=`<p class="print-help">${esc(fitted.title)}</p>`;
+   }
    body+=number('X (mm)','x',item.x)+number('Y (mm)','y',item.y)+number('Width (mm)','w',item.w,5)+number('Height (mm)','h',item.h,5);
    const frame=itemFrame(item);body+='<fieldset><legend>Box frame</legend>'+`<label><input type="checkbox" data-field="frame" ${frame.enabled?'checked':''}>Show frame</label>`+field('Frame colour',`<input type="color" data-field="frameColor" value="${frame.color}">`)+number('Frame thickness (px)','frameWidth',frame.width,.25,10)+'</fieldset><p class="print-help">Drag the box to move it. Drag any corner to resize, or enter exact dimensions above. Arrow keys move the selected box; Shift moves it further.</p>';
    if(item.type==='image')body+='<button data-command="replace-image">Replace image / logo</button><p class="print-help">Images keep their proportions inside the box.</p>';
@@ -165,38 +179,56 @@ export async function openPrintEditor(context,{quick=false}={}){
  const finishDrag=()=>{if(!drag)return;const changed=['x','y','w','h'].some(key=>drag.item[key]!==drag.start[key]);drag=null;if(!changed)return;renderSheet();renderSettings();persist();};sheet.addEventListener('pointerup',finishDrag);sheet.addEventListener('pointercancel',finishDrag);
  function enterMapEditing(item){if(!item||item.type!=='map'||exporting)return;select(item.id);editing=item.id;maps.get(item.id)?._enablePrintEditing();sheet.querySelector(`[data-item="${item.id}"]`)?.classList.add('editing');root.querySelector('.print-edit-hint').hidden=false;status('Drag to pan; scroll or use + / − to zoom. Double-click outside the map box to finish.');}
  root.addEventListener('dblclick',e=>{if(exporting||quick)return;const id=e.target.closest('.print-item')?.dataset.item;if(editing&&id!==editing){e.preventDefault();e.stopPropagation();stopEditing();renderSheet();renderSettings();persist();status('Map view saved. Back to layout editing.');return;}if(id&&id!==editing)enterMapEditing(page.items.find(i=>i.id===id));},true);
- async function waitForMaps(){
+ async function waitForMaps(signal){
   await document.fonts.ready;for(const m of maps.values())m.invalidateSize();
-  const start=Date.now();while([...maps.values()].some(m=>{let loading=false;m.eachLayer(l=>{if(l.isLoading?.())loading=true;});return loading;})){if(Date.now()-start>20000)throw Error('Some map tiles are still loading. Wait or choose another basemap, then retry.');await sleep(100);}
+  const start=Date.now();while([...maps.values()].some(m=>{let loading=false;m.eachLayer(l=>{if(l.isLoading?.())loading=true;});return loading;})){signal?.throwIfAborted();if(Date.now()-start>20000)throw Error('Some map tiles are still loading. Wait or choose another basemap, then retry.');await sleep(100);}
   await Promise.all([...sheet.querySelectorAll('img')].map(img=>img.decode?.().catch(()=>{})));
   if([...sheet.querySelectorAll('img')].some(i=>!i.complete||!i.naturalWidth))throw Error('Some map images could not load. Choose another basemap or remove the unavailable layer.');
-  if(sheet.querySelector('[data-overflow]'))throw Error('A legend is clipped. Select it and use Fit legend height, enlarge it, or hide entries before exporting.');
  }
  async function exportPage(all=false){
   if(exporting)return;exporting=true;sheet.style.zoom=1;stopEditing();selected=null;let exportStatus='';const original=page,selection=all?[...pages]:[page],vector=all?page.pdfContent!=='raster':page.format==='Vector PDF';
+  pdfProgress.clear();
+  const signal=all?pdfProgress.start():null;
+  let pageLabel='',fittedPages=0;
   root.classList.add('print-exporting');const busy=()=>{for(const b of root.querySelectorAll('.print-body button,.print-body input,.print-body select,.print-body textarea'))b.disabled=true;};busy();
   try{
    let pdf;const pdfOutput=all||page.format.includes('PDF');
    for(let index=0;index<selection.length;index++){
-    page=selection[index];render();busy();status(`Preparing page ${index+1} of ${selection.length}. Keep this tab visible…`);await waitForMaps();
+    page=selection[index];
+    pageLabel=`Page ${index+1} of ${selection.length} · ${page.name}`;
+    if(all){pdfProgress.update(pageLabel);await sleep(16);signal.throwIfAborted();}
+    render();busy();status(`Preparing page ${index+1} of ${selection.length}. Keep this tab visible…`);
+    if(sheet.querySelector('[data-fitted-legend]'))fittedPages++;
+    await waitForMaps(signal);signal?.throwIfAborted();
     const dimensions=quick?imageExportSize(Math.round(page.width*px),Math.round(page.height*px),page.resolution):exportSize(page.width,page.height,page.dpi),ratio=dimensions.width/(page.width*px);
     if(pdfOutput){if(!pdf){const {jsPDF}=await import('jspdf');pdf=new jsPDF({orientation:page.width>page.height?'landscape':'portrait',unit:'mm',format:[page.width,page.height],compress:true});}else pdf.addPage([page.width,page.height],page.width>page.height?'landscape':'portrait');}
-    if(vector||(!all&&page.format==='SVG')){const svg=await pageSVG(page,context,maps,{quick,pixelRatio:ratio});if(pdfOutput)await vectorPDF(pdf,svg,page.width,page.height);else downloadBlob(new Blob([svg],{type:'image/svg+xml'}),filename(page)+'.svg');}
+    if(vector||(!all&&page.format==='SVG')){const svg=await pageSVG(page,context,maps,{quick,pixelRatio:ratio});signal?.throwIfAborted();if(pdfOutput)await vectorPDF(pdf,svg,page.width,page.height);else downloadBlob(new Blob([svg],{type:'image/svg+xml'}),filename(page)+'.svg');}
     else{const {toCanvas}=await import('html-to-image');const canvas=await toCanvas(sheet,{style:{margin:'0',boxShadow:'none',zoom:'1'},width:page.width*px,height:page.height*px,backgroundColor:'#ffffff',pixelRatio:ratio,skipAutoScale:true,filter:node=>!['resize','print-map-edit','print-zoom','leaflet-control-zoom'].some(c=>node.classList?.contains(c)),fontEmbedCSS:''});
+     signal?.throwIfAborted();
      if(pdfOutput)pdf.addImage(canvas.toDataURL('image/png'),'PNG',0,0,page.width,page.height);
      else{const blob=await new Promise(r=>canvas.toBlob(r,page.format==='JPG'?'image/jpeg':'image/png',page.quality??.95));if(!blob)throw Error('This browser could not encode the page. Choose a lower DPI.');downloadBlob(blob,filename(page)+(page.format==='JPG'?'.jpg':'.png'));}
     }
    }
-   if(pdf)pdf.save((all?filename(null)+' — All pages':filename(page))+'.pdf');
-   exportStatus=all?`Exported ${selection.length} pages in one PDF.`:'Export complete.';
-  }catch(error){exportStatus='Export failed: '+error.message;}
+   if(all){
+    signal.throwIfAborted();pdfProgress.update('Finishing PDF…');await sleep(16);signal.throwIfAborted();
+    exportStatus=`PDF ready · ${selection.length} ${selection.length===1?'page':'pages'}`;
+    if(fittedPages)exportStatus+=` · Legends resized on ${fittedPages} ${fittedPages===1?'page':'pages'}`;
+    pdfProgress.download(pdf.output('blob'),filename(null)+' — All pages.pdf',exportStatus);
+   }else{
+    if(pdf)pdf.save(filename(page)+'.pdf');
+    exportStatus='Export complete.';
+   }
+  }catch(error){
+   exportStatus=signal?.aborted?'Export cancelled.':(all?pageLabel+' · ':'')+'Export failed: '+(error.message||'Could not render the page.');
+   if(all)pdfProgress.finish(exportStatus);
+  }
   finally{page=original;exporting=false;root.classList.remove('print-exporting');render();status(exportStatus);}
  }
  function filename(p){return (context.title+(!quick&&p?' — '+p.name:'')).replace(/[^\p{L}\p{N} ._-]/gu,'_');}
 
  function removeElement(id){const item=page.items.find(i=>i.id===id);if(!item)return;if(quick&&item.type==='map'){status('The image export needs its map.');return;}stopEditing();if(isCompanyLogo(item))page.logoRemoved=true;if(quick&&item.type==='legend')item.hidden=true;else page.items=page.items.filter(i=>i.id!==id);if(selected===id)selected=null;render();persist();status('Element removed.');}
  function duplicate(){const item=page.items.find(i=>i.id===selected);if(!item)return;const copy=structuredClone(item);copy.id=crypto.randomUUID();moveItem(copy,5,5,page);page.items.push(copy);selected=copy.id;render();persist();}
- async function close(){if(exporting)return;closed=true;clearTimeout(saveTimer);await saving;try{await writePrintLayout(key,pages);}catch{}observer.disconnect();cleanupMaps();document.removeEventListener('keydown',keyboard);root.remove();if(app)app.inert=false;previousFocus?.focus();context.onClose?.();}
+ async function close(){if(exporting)return;closed=true;clearTimeout(saveTimer);await saving;try{await writePrintLayout(key,pages);}catch{}pdfProgress.clear();observer.disconnect();cleanupMaps();document.removeEventListener('keydown',keyboard);root.remove();if(app)app.inert=false;previousFocus?.focus();context.onClose?.();}
  function keyboard(e){if(closed)return;if(!exporting&&!editing&&!e.target.closest('input,textarea,select,button')&&['Delete','Backspace'].includes(e.key)&&selected){e.preventDefault();removeElement(selected);return;}if(!exporting&&!editing&&!e.target.closest('input,textarea,select')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){const item=page.items.find(i=>i.id===selected);if(item){e.preventDefault();const step=e.shiftKey?5:1;moveItem(item,e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0,page);renderSheet();renderSettings();persist();}return;}if(exporting){if(e.key==='Escape'||((e.metaKey||e.ctrlKey)&&['p','d'].includes(e.key.toLowerCase())))e.preventDefault();return;}if(e.key==='Escape'){e.preventDefault();if(editing){stopEditing();renderSheet();persist();}else select(null);}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='p'){e.preventDefault();void exportPage();}}
  document.addEventListener('keydown',keyboard);
  root.addEventListener('click',async e=>{if(exporting)return;const addType=e.target.closest('[data-add]')?.dataset.add;if(addType){add(addType);return;}const pageId=e.target.closest('[data-page]')?.dataset.page;if(pageId){stopEditing();page=pages.find(p=>p.id===pageId);selected=null;render();return;}if(e.target.closest('[data-page-add]')){stopEditing();page=standardPage(context);placeCompanyLogo(page,workspaceLogo);let n=pages.length+1;while(pages.some(p=>p.name==='Page '+n))n++;page.name='Page '+n;pages.push(page);selected=null;render();persist();return;}

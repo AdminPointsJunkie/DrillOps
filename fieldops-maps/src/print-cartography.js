@@ -31,6 +31,22 @@ export function legendEntries(layer,collapsed=false){
 }
 export function wrapText(text,maxWidth,size=12){const result=[];for(const paragraph of String(text??'').split('\n')){let line='';for(const char of paragraph){if((line.length+1)*size*.56>maxWidth&&line){result.push(line);line='';}line+=char;}result.push(line);}return result;}
 export function textSVG(text,x,y,width,size=12,extra=''){return wrapText(text,width,size).map((line,i)=>`<text x="${x}" y="${y+i*size*1.25}" font-family="Arial" font-size="${size}" fill="#17382b" ${extra}>${xml(line)}</text>`).join('');}
+// Measure with legendSVG for the manual height control. Fit the same artwork in
+// the preview and exports without changing the saved box or hiding any entries.
+export function fittedLegendSVG(layers,item,width,height,options){
+ const full=legendSVG(layers,item,width,height,options);
+ if(!full.overflow)return {...full,scale:1};
+ // A wider viewBox can unwrap long labels. Try a moderate reduction before
+ // choosing a scale that is guaranteed to accommodate every row.
+ let scale=Math.sqrt(height/full.height);
+ let content=legendSVG(layers,item,width/scale,height/scale,options);
+ if(content.overflow){
+  scale=height/(content.height+1);
+  content=legendSVG(layers,item,width/scale,height/scale,options);
+ }
+ scale=Math.min(scale,height/content.height);
+ return {markup:`<g transform="scale(${scale})">${content.markup}</g>`,height:content.height*scale,overflow:false,scale};
+}
 export function legendSVG(layers,item,width,height,{title='Legend',description=''}={}){
  const columns=Math.max(1,Math.min(4,Math.floor(Number(item.columns)||1)));
  if(columns>1){

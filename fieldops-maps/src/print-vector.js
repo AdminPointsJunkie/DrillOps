@@ -1,5 +1,5 @@
 import {textBoxSVG} from './print-text.js';
-import {xml,textSVG,legendSVG,layerSVG,framePoint,footprint} from './print-cartography.js';
+import {xml,textSVG,fittedLegendSVG,layerSVG,framePoint,footprint} from './print-cartography.js';
 import {itemFrame,orderedPrintLayers} from './print-model.js';
 const px=96/25.4;
 const image=(url,w,h)=>`<image width="${w}" height="${h}" href="${xml(url)}" preserveAspectRatio="none"/>`;
@@ -12,7 +12,7 @@ export async function pageSVG(page,context,maps,{quick=false,pixelRatio=2}={}){
   if(item.type==='section')out+=`<rect width="${w}" height="${h}" fill="${xml(item.color||'#e8eee9')}"/>`;
   else if(item.type==='text')out+=textBoxSVG(item,context,w,h);
   else if(item.type==='image')out+=`<image width="${w}" height="${h}" href="${xml(item.src)}" preserveAspectRatio="xMidYMid meet"/>`;
-  else if(item.type==='legend'){const target=targetFor(item);out+=legendSVG(orderedPrintLayers(target,context.layers),item,w,h,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''}).markup;}
+  else if(item.type==='legend'){const target=targetFor(item);out+=fittedLegendSVG(orderedPrintLayers(target,context.layers),item,w,h,{title:quick&&page.title?context.title:'Legend',description:quick&&page.description?context.description:''}).markup;}
   else if(item.type==='map'||item.type==='locator'){
    const m=maps.get(item.id);if(!m)throw Error('Map view could not be prepared.');const frame=m.getContainer().parentElement;
    const capture=async selected=>{
