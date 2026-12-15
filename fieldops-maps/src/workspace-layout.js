@@ -28,7 +28,7 @@ export function installWorkspaceLayout(doc=document){
  for(const id of ['open-drawing','open-annotation','open-measure','open-search','open-filter','open-table']){const b=$('#'+id);b.innerHTML=workspaceIcon(names[id][0])+`<span>${names[id][1]}</span>`;tools.append(b);}
  for(const [id,name] of Object.entries({'mobile-layers':'layers',fit:'fit',locate:'locate',identify:'info',help:'help','new-map':'plus',refresh:'refresh','new-group':'plus'})){
   const b=$('#'+id);b.innerHTML=workspaceIcon(name);if(!b.getAttribute('aria-label'))b.setAttribute('aria-label',b.title||id);}
- $('#dropzone').innerHTML=workspaceIcon('upload')+'<div><strong>Add data</strong><span>Drop files here or browse</span></div>';
+ $('#dropzone').innerHTML=workspaceIcon('upload')+'<div><strong>Upload files</strong><span>Drop files here or browse</span></div>';
  $('#add-xyz').innerHTML=workspaceIcon('layers')+'<span>Add tile layer</span>';
  $('.sidebar-bottom').className='sidebar-brand';$('.sidebar-brand').innerHTML='<a class="brand" href="/maps/" aria-label="DrillOps FieldMaps home"><span>DrillOps <span class="brand-maps">FieldMaps</span></span></a>';$('.map-area').append($('.sidebar-brand'));
 

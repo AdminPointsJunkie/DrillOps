@@ -27,7 +27,7 @@ export function legendContents(layer){
  const classes=isPointLayer(layer)&&rules.classes.every(c=>rules.mode==='graduated'||c.key)?legendItems(layer):rules.classes;
  return `<div class="legend-field">${esc(rules.field)}</div>`+classes.map(c=>`<div class="legend-entry"><span class="legend-symbol-cell">${legendSymbol(layer,c,true)}</span><span>${esc(c.label??`${c.min} – ${c.max}`)}</span></div>`).join('');
 }
-export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>true,onComponents=()=>{},onBasemap,onTable,onAttributes,onRemoveHiddenPoints,onCloudDEM,onAddDEM,canAddDEM=()=>false,onVisibility,onCopy,onDuplicate,onRename,onGroup,onMerge,onStyle,onDelete,onDeleteGroup,onUngroup,canUngroup=()=>false,onAddToLibrary,onError=()=>{},doc=document}){
+export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>true,onComponents=()=>{},onBasemap,onTable,onAttributes,onRemoveHiddenPoints,onCloudDEM,onVisibility,onCopy,onDuplicate,onRename,onGroup,onMerge,onStyle,onDelete,onDeleteGroup,onUngroup,canUngroup=()=>false,onAddToLibrary,onError=()=>{},doc=document}){
  const root=doc.querySelector('#layers'),sidebar=doc.querySelector('#sidebar'),tabs=sidebar.querySelector('.tabs');
  const dragging=installPanelDragging(doc);
  sidebar.classList.add('felt-layer-control');doc.body.classList.add('felt-workspace');
@@ -42,9 +42,6 @@ export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>tr
  const basemap=doc.querySelector('#basemap');
  if(basemap){const footer=doc.createElement('div');footer.className='felt-basemap';if(onBasemap){const b=doc.createElement('button');b.type='button';b.textContent='◉  Basemap';b.onclick=onBasemap;footer.append(b);}else{const picker=basemap.cloneNode(true);picker.id='layer-basemap';picker.setAttribute('aria-label','Layer panel basemap');picker.onchange=()=>{basemap.value=picker.value;basemap.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));};footer.append(picker);}const brand=sidebar.querySelector('.sidebar-brand');brand?brand.before(footer):sidebar.append(footer);}
 
-
- let addDEM;
- if(onAddDEM){addDEM=doc.createElement('button');addDEM.type='button';addDEM.className='dem-add-layer';addDEM.textContent='＋ DEM layer';addDEM.onclick=async()=>{if(!canAddDEM()||isBusy())return;try{await onAddDEM();}catch(error){onError(error);}};tabs.after(addDEM);}
  const menu=doc.createElement('div');menu.className='layer-context-menu';menu.hidden=true;menu.setAttribute('role','menu');menu.setAttribute('aria-label','Layer options');doc.body.append(menu);const floating=installFloatingInspectors(root,menu,doc);
  function close(focus=false){menu.hidden=true;returnFocus?.setAttribute('aria-expanded','false');if(focus&&returnFocus?.isConnected)returnFocus.focus();}
  const visibleCards=()=>[...root.querySelectorAll('.layer-card')].filter(row=>!row.closest('[hidden]')&&doc.defaultView.getComputedStyle(row).display!=='none');
@@ -138,7 +135,6 @@ if(more){const r=more.getBoundingClientRect();open(card,r.left,r.bottom+4,more);
  menu.onkeydown=e=>{const items=[...menu.querySelectorAll('button,summary')].filter(item=>item.tagName==='SUMMARY'||!item.closest('details')||item.closest('details').open),index=items.indexOf(doc.activeElement);if(e.key==='Escape'){e.preventDefault();close(true);}else if(e.key==='ArrowRight'&&doc.activeElement?.tagName==='SUMMARY'){e.preventDefault();doc.activeElement.parentElement.open=true;}else if(e.key==='ArrowLeft'&&doc.activeElement?.closest('details')){e.preventDefault();const group=doc.activeElement.closest('details');group.open=false;group.querySelector('summary').focus();}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}else if(e.key==='Tab')close();};
  doc.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close();});doc.defaultView.addEventListener('resize',()=>close());doc.addEventListener('scroll',e=>{if(!menu.contains(e.target))close();},true);
  function refresh(){
-  if(addDEM){addDEM.hidden=!canAddDEM();addDEM.disabled=isBusy();}
   const available=new Set(visibleCards().map(row=>row.dataset.id));selected=new Set([...selected].filter(id=>available.has(id)));if(!available.has(anchor))anchor=null;
   setMode(editView);
   close();
