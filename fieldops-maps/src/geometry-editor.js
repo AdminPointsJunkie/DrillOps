@@ -1,3 +1,4 @@
+import {sessionBusyMessage} from './session-lock.js';
 import {editPinLabel} from './pin-label.js';
 import {drawnPoint,pointFields,fillPointCoordinates} from './drawn-points.js';
 import {pointLabels} from './point-labels.js';
@@ -74,10 +75,20 @@ export function installGeometryEditor({L,map,getEngine,getLayers,isVisible,canEd
     if(!fc.features.length){if(!layer)throw Error('Draw at least one feature before saving this layer.');if(!window.confirm('All features have been deleted. Move this layer to Recently deleted?'))return;}fc.features.forEach(f=>validateGeometry(f.geometry));
     const bounds=fc.features.map(featureBounds).filter(Boolean),extent=[Math.min(...bounds.map(b=>b[0])),Math.min(...bounds.map(b=>b[1])),Math.max(...bounds.map(b=>b[2])),Math.max(...bounds.map(b=>b[3]))];
     saving=true;panel.inert=true;
-    const original=fc,next=structuredClone(fc);
-    await fillPointCoordinates(next,schema,getEngine);
-    if(panel.hidden||fc!==original||!canEdit(layer))throw Error('The drawing session changed.');
-    await save(layer,{name,fc:next,bounds:fc.features.length?extent:layer.bounds,...drawingValues()});saving=false;panel.inert=false;dirty=false;reset();notify('Layer saved. Use SYNC when ready to publish.');
+    const done=q('[data-save]');
+    q('[data-error]').textContent='';done.textContent='Saving…';
+    const wait=setTimeout(()=>{done.textContent='Still saving… Keep this tab open';},3500);
+    try{
+     const original=fc,next=structuredClone(fc);
+     await fillPointCoordinates(next,schema,getEngine);
+     if(panel.hidden||fc!==original||!canEdit(layer))throw Error('The drawing session changed.');
+     await save(layer,{name,fc:next,bounds:fc.features.length?extent:layer.bounds,...drawingValues()});
+    }catch(e){
+     if(e?.message?.includes(sessionBusyMessage))throw Error('Sign-in is busy in another tab. Your drawing is still here. Wait a moment, then click Done again.');
+     if(e?.name==='AbortError'||/^AbortError:/i.test(e?.message))throw Error('Saving was interrupted. Your drawing is still here. Check the layer list before trying again.');
+     throw e;
+    }finally{clearTimeout(wait);done.textContent='Done';saving=false;panel.inert=false;}
+    dirty=false;reset();notify('Layer saved. Use SYNC when ready to publish.');
    }
   }catch(e){saving=false;panel.inert=false;error(e);}
  });

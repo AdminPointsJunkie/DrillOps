@@ -115,6 +115,7 @@ import './layer-control.css';
 import './ui-consistency.css';
 import {installWorkspaceLayout} from './workspace-layout.js';
 import {createClient} from '@supabase/supabase-js';
+import {sessionLock} from './session-lock.js';
 import {SUPABASE_URL,SUPABASE_KEY,LOCAL_TESTING} from './config.js';
 import {xyzSettings,xyzLayer} from './xyz.js';
 import {createLocalWorkspace} from './local-workspace.js';
@@ -137,7 +138,7 @@ let mapPresence=null,projectControls=null,homeUI=null,toolMenus=null,mapComponen
 let mapContext=null,mapComparison=null,supportingFiles=null,scene3D=null,photoLocations=null;
 let authReady=false,mapEditing=false;
 const analyticsMeter=LOCAL_TESTING?null:createAnalyticsMeter({origin:SUPABASE_URL,context:()=>({userId:user?.id,workspaceId:currentWorkspace?.id})});
-const db=LOCAL_TESTING?createLocalWorkspace():createClient(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:analyticsMeter.fetch}});
+const db=LOCAL_TESTING?createLocalWorkspace():createClient(SUPABASE_URL,SUPABASE_KEY,{auth:navigator.locks?{lock:sessionLock}:{},global:{fetch:analyticsMeter.fetch}});
 const appearance=configureAppearance({root:document.documentElement,storage:localStorage,media:matchMedia('(prefers-color-scheme: dark)'),save:async(value,owner)=>{if(!owner||LOCAL_TESTING)return;const current=await db.auth.getUser();if(current.error||current.data.user?.id!==owner.id)throw Error('Sign-in changed');const {error}=await db.auth.updateUser({data:{appearance:value}});if(error)throw error;}});
 
 if(!LOCAL_TESTING){setInterval(()=>void analyticsMeter.flush(db),15000);document.addEventListener('visibilitychange',()=>{if(document.hidden)void analyticsMeter.flush(db);});}
