@@ -27,7 +27,7 @@ import psycopg2
 import psycopg2.extras
 from psycopg2.pool import ThreadedConnectionPool
 import httpx
-from fastapi import FastAPI, UploadFile, File, HTTPException, Query, Form, Request
+from fastapi import FastAPI, UploadFile, File, HTTPException, Query, Form, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from admin_api import create_admin_router
@@ -52,6 +52,7 @@ from qaqc_dashboard_api import create_qaqc_dashboard_router
 from borehole_grid import create_borehole_grid_router
 from borehole_export import create_borehole_export_router
 from borehole_collars import create_borehole_collars_router
+from eos_report_map import report_locations
 from borehole_reconciliation import create_borehole_reconciliation_router
 from borehole_export_receipts import ensure_export_receipt_schema
 from exploration_metres import summarize_exploration_metres
@@ -3427,6 +3428,7 @@ def root():
         "account_claim_reconciliation": "activity-validation-2026-11-23",
         "geophysical_reconciliation": "hole-reconciliation-2026-11-20",
         "business_platform": "workspace-campaign-v3",
+        "eos_report_map": "collars-20261216",
         "qaqc_dashboard": "qaqc-source-alignment-20261204",
         "cad_qaqc": "coal-seam-point-layers-v1.2.1",
         "contractors": [c[0] for c in CONTRACTORS],
@@ -6087,6 +6089,17 @@ def get_geophysical_reconciliation(contractor: str = Query(...)):
     with get_conn(read_only=True) as conn:
         with conn.cursor() as cur:
             return read_reconciliation(cur, contractor)
+
+
+@app.get("/eos/report-map")
+def get_eos_report_map(response: Response, contractor: str = Query(..., min_length=1)):
+    scope = current_business_scope.get()
+    if not scope:
+        raise HTTPException(403, "Workspace access required.")
+    response.headers["Cache-Control"] = "no-store"
+    with get_conn(read_only=True) as conn:
+        with conn.cursor() as cur:
+            return report_locations(cur, scope.workspace_id, contractor)
 
 
 @app.get("/activity-report-data")

@@ -76,6 +76,7 @@ function renderEosPeriodReport(){
  updateEosPrintHeader();
  const drilling=contractorCategory(contractorByName(activeContractor))==='Drilling';
  const worked=EosProduction.workedHoles(rows,eosPeriodCompletedBoreholes,eosPeriodRows),completedWorked=worked.filter(h=>h.completion).length;
+ if(typeof renderEosReportMap==='function')renderEosReportMap(drilling ? worked.filter(h=>h.completion) : [],eosPeriodRequest,activeContractor);
  productionSet('eos-period-narrative',rows.length?(drilling?n(s.metres)+' m · '+worked.length+' holes · ':n(s.hours)+' h · ')+s.reportCount+' plods · '+s.projects.length+' projects':'No records for these filters.');
  renderEosCostTimeInsights(s,rows,charges,drilling);
  const metrics=drilling?[['Cored',n(s.core),'m'],['Chipped / open hole',n(s.chip),'m'],['Holes worked',worked.length,completedWorked+' completed · '+(worked.length-completedWorked)+' incomplete'],[eosIncludeNonChargeableStandby?'Standby':'Chargeable standby',n(s.standbyHours),'h'],['Drilling time',n(s.drillingHours),'h'],['Source plods',s.reportCount,'']]:[['Recorded activity',n(s.hours),'h'],[eosIncludeNonChargeableStandby?'Standby':'Chargeable standby',n(s.standbyHours),'h'],['Source plods',s.reportCount,'']];

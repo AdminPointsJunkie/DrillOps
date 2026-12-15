@@ -113,3 +113,29 @@ body[data-workspace-area=eos]:not(.eos-raw-logs-enabled) :is(#activity-log-panel
 @media print{.eos-rig-availability{break-inside:auto!important}.eos-rig-availability-table{table-layout:fixed;min-width:0!important}.eos-rig-availability-table :is(th,td){font-size:8px;white-space:normal!important;padding:6px 4px}.eos-rig-events:not([open]),details.eos-other-activities:not([open]){display:none!important}.eos-rig-events[open],.eos-other-activities[open]{break-inside:auto}.eos-rig-events table{table-layout:fixed;width:100%;min-width:0}.eos-rig-events td{white-space:normal!important;overflow-wrap:anywhere}}
 
 .eos-chart-caption{flex-wrap:wrap;gap:10px;align-items:center}.eos-chart-period-toggle{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-weight:400;cursor:pointer}.eos-chart-period-toggle input{width:auto;margin:0}@media print{.eos-chart-period-toggle{display:none!important}}
+
+/* Completed boreholes and georeferenced DXF mine plans */
+#eos-map-status{margin:0 0 16px;overflow-wrap:anywhere}
+.eos-site-map{margin:0 0 18px;break-inside:avoid}
+.eos-site-map figcaption,.eos-map-key{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;font-size:11px;color:#53675f}
+.eos-site-map figcaption{margin:0 0 9px}
+.eos-site-map figcaption strong{font:600 14px var(--do-display);color:#1c352b}
+.eos-site-map figcaption button{margin-left:auto;font-size:11px}
+.eos-map-scroll{overflow:auto}
+.eos-map-frame{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:920/540;min-width:680px;background-color:#f4f7f5;background-image:linear-gradient(#dee7e480 1px,transparent 1px),linear-gradient(90deg,#dee7e480 1px,transparent 1px);background-size:5% 8.5185%;border:1px solid #d5e0da}
+.eos-map-frame img,.eos-map-frame svg{display:block;position:absolute;max-width:none;max-height:none;pointer-events:none}
+.eos-map-frame img{opacity:.48}
+.eos-map-frame svg{inset:0;width:100%;height:100%;font:600 15px Arial,sans-serif;fill:#183b33}
+.eos-map-frame circle{pointer-events:all}
+.eos-map-key{margin-top:9px}
+.eos-map-key span{display:flex;align-items:center;gap:6px}
+.eos-map-key span:first-child::before{content:"";width:10px;height:10px;border-radius:50%;background:#00665a}
+.eos-site-map:has(img) .eos-map-key span:last-child::before{content:"";width:20px;height:2px;background:#f67e79}
+.eos-map-extra{font-size:11px;overflow-wrap:anywhere}
+@media print{
+ body.eos-period-print #eos-map-section{break-inside:auto}
+ #eos-map-section h3,#eos-map-status{break-after:avoid}
+ .eos-site-map figcaption button{display:none}
+ .eos-map-scroll{overflow:visible}
+ .eos-map-frame{min-width:0}
+}
