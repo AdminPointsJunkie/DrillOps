@@ -18,6 +18,14 @@ Select **Linked** to check or change the mapping, pause or unlink. **Reconnect**
 
 Run the focused tests with `node --test tests/spreadsheet-link.test.mjs`.
 
+## Mobile sign-ins
+
+Authorised FieldMaps owners, admins and editors can keep one FieldMaps login and one FieldOps map login at the same time. FieldOps uses its FieldCamTracker client name. Phone browsers share the FieldMaps slot. A new login replaces only the previous login in that slot. Desktop sessions are unaffected.
+
+Operator accounts, app-only accounts and members with an active operator role in any active workspace keep the single mobile login rule. Existing app-only restrictions still apply. Login classification controls concurrency only. Entitlements, map assignments, workspace roles and upload grants are checked separately. Deployment never restores displaced sessions.
+
+Run tests/sql/per-app-sessions.sql alongside the existing single-session, mobile-sessions and operator-signup SQL tests. These use temporary fixtures and roll back.
+
 ## FieldOps account connection and manual edits
 
 FieldOps 1.1.3 connects using a separate FieldMaps account. Workspace administrators can enable **Allow uploads from FieldOps** for individual members in People & access; membership and project assignments still apply. All members are read-only from FieldOps until that permission is explicitly enabled.
