@@ -1,5 +1,17 @@
 # DrillOps Maps
 
+## Linked spreadsheets in FieldMaps Online
+
+In desktop Chrome or Edge, choose **Edit map**, then open the menu for a saved vector layer and choose **Link spreadsheet**. Pick an Excel workbook (.xlsx, .xlsm, .xls), CSV or TSV. For OneDrive and SharePoint, first sync the folder to File Explorer and select that local file. The browser uses read access only. There is no server-side Microsoft Graph connection.
+
+Choose a worksheet, match two unique ID columns and select each column to update. IDs match exactly after trimming spaces. Preview the changes and select **Link & update**. Only existing features are updated. The link ignores empty cells, rows without a matching ID and unselected fields. It leaves geometry, attachments and unmatched features in place. Duplicate nonempty IDs block the update.
+
+The file handle, mapping and comparison digest stay in this browser profile, scoped to the account, workspace, map and layer. Clearing site data removes links. Checks run when an authorised editor opens the map, returns to the tab and every 30 seconds while it is visible and idle. Changes are saved as draft edits. **SYNC** still publishes the project to operators.
+
+Select **Linked** to check or change the mapping, pause or unlink. **Reconnect** means the browser needs file access again. **Check link** shows why a check could not complete. If a mapped layer value changed independently, compare the proposed changes before updating. Unlinking leaves existing values in the map.
+
+Run the focused tests with `node --test tests/spreadsheet-link.test.mjs`.
+
 ## FieldOps account connection and manual edits
 
 FieldOps 1.1.3 connects using a separate FieldMaps account. Workspace administrators can enable **Allow uploads from FieldOps** for individual members in People & access; membership and project assignments still apply. All members are read-only from FieldOps until that permission is explicitly enabled.

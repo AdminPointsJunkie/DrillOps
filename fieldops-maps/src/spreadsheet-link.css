@@ -1,0 +1,25 @@
+#sidebar .layer-top .sheet-status{
+ display:flex;align-items:center;gap:5px;width:max-content;padding:1px 0;
+ border:0;background:none;color:var(--felt-muted);font-size:11px;line-height:16px;
+ min-height:18px;box-shadow:none;font-weight:500;cursor:pointer
+}
+#sidebar .sheet-status::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#sidebar .sheet-status[data-level=ok]::before{background:#269965}
+#sidebar .sheet-status[data-level=warning]::before{background:#dd8c15}
+#sidebar .sheet-status:hover{text-decoration:underline}
+dialog.sheet-dialog{width:min(480px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box}
+.sheet-dialog section{display:grid;gap:10px;min-width:0}
+.sheet-dialog form>*{min-width:0;overflow-wrap:anywhere}
+.sheet-dialog [data-layer]{font-weight:600}
+.sheet-dialog .sheet-note,.sheet-dialog [data-picker] p,.sheet-dialog [data-time]{opacity:.8;font-size:12px}
+.sheet-dialog .sheet-actions{display:flex;gap:6px;flex-wrap:wrap}
+.sheet-dialog [data-unlink]{margin-left:auto}
+.sheet-dialog [data-mappings]{display:grid;gap:6px}
+.sheet-dialog .sheet-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 30px;align-items:center;gap:8px;font-size:12px}
+.sheet-dialog .sheet-pair label{min-width:0}
+.sheet-dialog .sheet-pair button{padding:0;height:30px}
+.sheet-dialog [data-add],.sheet-dialog [data-choose]{justify-self:start}
+.sheet-dialog [data-preview]{font-weight:600}
+.sheet-dialog .error:empty{display:none}
+.sheet-dialog [data-current],.sheet-dialog [data-setup]{padding-block:12px;border-block:1px solid #8884}
+.sheet-dialog form[inert]{opacity:.7}

@@ -1,3 +1,4 @@
+import {linkable} from './spreadsheet-link.js';
 import {isPointLayer,legendItems} from './explore-data.js';
 import {mergeableType} from './layer-merge.js';
 import {installFloatingInspectors} from './floating-inspectors.js';
@@ -27,7 +28,7 @@ export function legendContents(layer){
  const classes=isPointLayer(layer)&&rules.classes.every(c=>rules.mode==='graduated'||c.key)?legendItems(layer):rules.classes;
  return `<div class="legend-field">${esc(rules.field)}</div>`+classes.map(c=>`<div class="legend-entry"><span class="legend-symbol-cell">${legendSymbol(layer,c,true)}</span><span>${esc(c.label??`${c.min} – ${c.max}`)}</span></div>`).join('');
 }
-export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>true,onComponents=()=>{},onBasemap,onTable,onAttributes,onRemoveHiddenPoints,onCloudDEM,onVisibility,onCopy,onDuplicate,onRename,onGroup,onMerge,onStyle,onDelete,onDeleteGroup,onUngroup,canUngroup=()=>false,onAddToLibrary,onError=()=>{},doc=document}){
+export function installLayerControl({spreadsheet=()=>null,getLayers,canEdit,isBusy,canShowList=()=>true,onComponents=()=>{},onBasemap,onTable,onAttributes,onRemoveHiddenPoints,onCloudDEM,onVisibility,onCopy,onDuplicate,onRename,onGroup,onMerge,onStyle,onDelete,onDeleteGroup,onUngroup,canUngroup=()=>false,onAddToLibrary,onError=()=>{},doc=document}){
  const root=doc.querySelector('#layers'),sidebar=doc.querySelector('#sidebar'),tabs=sidebar.querySelector('.tabs');
  const dragging=installPanelDragging(doc);
  sidebar.classList.add('felt-layer-control');doc.body.classList.add('felt-workspace');
@@ -91,6 +92,7 @@ export function installLayerControl({getLayers,canEdit,isBusy,canShowList=()=>tr
   custom(layer.visible===false?'Show':'Hide',()=>visibility('toggle'),{key:'H'});
   custom('Show only this',()=>visibility('only'));custom('Show others',()=>visibility('others'));separator();
   if(layer.kind==='vector'){custom('Open table',()=>onTable?onTable(layer):card.querySelector('[data-open-table]')?.click(),{key:'T'});if(onAttributes)custom('Edit attributes…',()=>onAttributes(layer),{edit:true});}
+  if(spreadsheet()&&linkable(layer))custom(spreadsheet().state(layer)?'Spreadsheet link…':'Link spreadsheet…',()=>spreadsheet().manage(layer),{edit:true});
   if(onRemoveHiddenPoints&&canEdit(layer)&&isPointLayer(layer))custom('Remove hidden points…',()=>onRemoveHiddenPoints(layer),{edit:true,danger:true});
   if(onAddToLibrary)custom('Add to library…',()=>onAddToLibrary(layer),{edit:true});
   action('Export…','[data-action="export"]');separator();
@@ -134,6 +136,24 @@ if(more){const r=more.getBoundingClientRect();open(card,r.left,r.bottom+4,more);
  root.addEventListener('keydown',e=>{const card=e.target.closest('.layer-card');if(!card||e.target.closest('input,textarea,select,[contenteditable=true],[data-layer-panel]')||e.altKey||e.shiftKey||selected.size>1)return;const layer=getLayers().find(l=>l.id===card.dataset.id);if(!layer||isBusy()||layer.saving)return;const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;let run;if(mod&&key==='c'&&onCopy&&layer.kind==='vector')run=()=>onCopy(layer);else if(mod&&key==='d'&&onDuplicate&&canEdit(layer))run=()=>onDuplicate(layer);else if(!mod&&key==='f')run=()=>card.querySelector('[data-action="zoom"]')?.click();else if(!mod&&key==='h')run=()=>onVisibility?onVisibility(layer,layer.visible===false):card.querySelector('[data-action="visibility"]')?.click();else if(!mod&&key==='t'&&onTable)run=()=>onTable(layer);else if(!mod&&['delete','backspace'].includes(key)&&canEdit(layer))run=()=>card.querySelector('[data-action="remove"]')?.click();if(run){e.preventDefault();e.stopPropagation();Promise.resolve().then(run).catch(onError);}});
  menu.onkeydown=e=>{const items=[...menu.querySelectorAll('button,summary')].filter(item=>item.tagName==='SUMMARY'||!item.closest('details')||item.closest('details').open),index=items.indexOf(doc.activeElement);if(e.key==='Escape'){e.preventDefault();close(true);}else if(e.key==='ArrowRight'&&doc.activeElement?.tagName==='SUMMARY'){e.preventDefault();doc.activeElement.parentElement.open=true;}else if(e.key==='ArrowLeft'&&doc.activeElement?.closest('details')){e.preventDefault();const group=doc.activeElement.closest('details');group.open=false;group.querySelector('summary').focus();}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}else if(e.key==='Tab')close();};
  doc.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close();});doc.defaultView.addEventListener('resize',()=>close());doc.addEventListener('scroll',e=>{if(!menu.contains(e.target))close();},true);
+ function paintLinks(){
+  const sync=spreadsheet();
+  if(!sync)return;
+  const byId=new Map(getLayers().map(l=>[l.id,l]));
+  for(const card of root.querySelectorAll('.layer-card')){
+   const layer=byId.get(card.dataset.id),state=layer&&sync.state(layer);
+   let badge=card.querySelector('.sheet-status');
+   if(!state){badge?.remove();continue;}
+   if(!badge){
+    badge=doc.createElement('button');badge.type='button';badge.className='sheet-status';
+    badge.onclick=e=>{e.stopPropagation();if(!isBusy()&&!layer.saving)sync.manage(layer).catch(onError);};
+    card.querySelector('.layer-top strong').after(badge);
+   }
+   badge.dataset.level=state.label==='Linked'?'ok':state.detail?'warning':'idle';
+   badge.textContent=state.label;badge.title=state.detail||state.link.handle.name;
+   badge.setAttribute('aria-label',layer.name+' spreadsheet · '+state.label);
+  }
+ }
  function refresh(){
   const available=new Set(visibleCards().map(row=>row.dataset.id));selected=new Set([...selected].filter(id=>available.has(id)));if(!available.has(anchor))anchor=null;
   setMode(editView);
@@ -162,7 +182,7 @@ if(more){const r=more.getBoundingClientRect();open(card,r.left,r.bottom+4,more);
    }
    const title=top.querySelector('strong');title.title=layer.name+' · Right-click for options';
   }
-  paintSelectionActions();dragging.refresh();floating.refresh();
+  paintLinks();paintSelectionActions();dragging.refresh();floating.refresh();
  }
- setMode(mode);refresh();return {refresh,setMode};
+ setMode(mode);refresh();return {refresh,setMode,paintLinks};
 }
