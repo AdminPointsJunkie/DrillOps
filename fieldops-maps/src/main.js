@@ -113,6 +113,7 @@ import './workspace-settings-page.css';
 import './tool-menus.css';
 import './account-settings-page.css';
 import './project-home.css';
+import './home-folders.css';
 import './map-workspace.css';
 import './appearance.css';
 import './layer-control.css';
@@ -783,7 +784,7 @@ const singleSession=LOCAL_TESTING?null:installSingleSession({db,onRevoked:async(
  clearMap();activeMap=null;queue=[];renderQueue();await releaseCache.clear();
 },onSignedOut:()=>location.replace('/maps/?session_replaced=1'),onError:()=>{if(sessionEndedDialog)sessionEndedDialog.querySelector('[role=status]').textContent='Reconnecting to finish signing out…';}});
 let maps=[];db.auth.onAuthStateChange((event,session)=>{const previousUser=user;user=session?.user||null;if(!LOCAL_TESTING&&user?.app_metadata?.fieldmaps_app_only===true){location.replace('/maps/operator.html');return;}singleSession?.onSession(session);appearance.setUser(user);if(previousUser?.id!==user?.id){analyticsMeter?.clear();if(previousUser?.id||!user)void releaseCache.clear();}authReady=true;if(!LOCAL_TESTING)setTimeout(()=>void socialAuth.finish(user).catch(e=>toast('Could not verify sign-in: '+errorText(e))),0);$('#account-profile').hidden=!user;if(previousUser?.id!==user?.id)accountProfile.close();if(user)setTimeout(()=>accountProfile.restore(),0);registration.restoreSession(user);if(!LOCAL_TESTING&&event!=='TOKEN_REFRESHED'&&event!=='USER_UPDATED')setTimeout(()=>void signupConsent.check(user),0);if(previousUser?.id!==user?.id)maps=[];if(previousUser?.id!==user?.id){storageUsage.close();platformAdmin.close();layerBin.close();accountUI.close();workspaceContext=null;currentWorkspace=null;}updateAccess();$('#coming-soon').hidden=LOCAL_TESTING||!!user;if(!user){registration.reset();platformAdmin.close();accountUI.close();workspaceContext=null;currentWorkspace=null;renderWorkspaces();}if(previousUser&&(previousUser.id!==user?.id||previousUser.app_metadata?.maps_role!==user?.app_metadata?.maps_role)){clearMap();activeMap=null;queue=[];renderQueue();syncProject();}if(!LOCAL_TESTING)setTimeout(()=>passwordSetup.onSession(event,session),0);$('#browser-projects').hidden=true;$('#account').innerHTML=user?'Sign out ↗':'Sign in ↗';homeUI?.refresh();$('#cloud-state').textContent=LOCAL_TESTING?'Testing · saved in this browser':user?(workspaceContext?.platform_admin?'Platform admin':currentWorkspace?currentWorkspace.name+' · '+currentWorkspace.role:'Cloud workspace'):'Sign in to save maps';refreshSaveStatus();if(user)setTimeout(async()=>{try{if(!LOCAL_TESTING&&db.rpc){await loadWorkspaces();updateAccess();}maps=await listMaps();homeUI?.refresh();}catch(e){toast(errorText(e));}},0);});
-let editingProject=false;
+let editingProject=false,newMapFolder=null;
 function syncProject(){
  document.title=activeMap?.name?activeMap.name+' — FieldMaps':'DrillOps FieldMaps';
  updateAccess();refreshEditMode();
@@ -805,12 +806,12 @@ function renderProjectCRS(){
  $('#project-crs-options').innerHTML=matches.map(c=>`<option value="${esc(c.code+' — '+c.name)}"></option>`).join('');
 }
 $('#project-crs').oninput=renderProjectCRS;
-function openProject(edit=false,fromImport=false){
+function openProject(edit=false,fromImport=false,destination=null){
  if(isPermissionReadOnly()||(edit&&!isAdmin()))return;
  if(geometryEditor?.pending||fieldTools?.pending||(busy&&!fromImport)||layoutPending||styleSaves.size||saves.state().failed||layers.some(l=>l.saving))return toast('Wait for the current import or save to finish.');
  if(!user){$('#auth').showModal();return;}
  if(!edit&&activeMap&&(layers.some(l=>!l.saved&&!isLocalGeoTIFF(l))||queue.length))return toast('Finish queued imports and save or remove unsaved layers before creating another map.');
- editingProject=edit;$('#name-form').reset();$('#project-error').textContent='';
+ editingProject=edit;newMapFolder=destination;$('#name-form').reset();$('#project-error').textContent='';
  $('#project-dialog-title').textContent=edit?'Map settings':'New map';
  $('#delete-project').hidden=!edit||!isAdmin();
  $('#new-name').value=edit?activeMap.name:'';
@@ -839,9 +840,15 @@ $('#name-form').onsubmit=async e=>{
   const payload={name,...projectCRS($('#project-crs').value,crsList)};if(!editingProject&&!LOCAL_TESTING){if(!currentWorkspace)throw Error('Select a workspace first.');payload.workspace_id=currentWorkspace.id;}
   const request=editingProject?db.from('maps').update(payload).eq('id',activeMap.id):db.from('maps').insert(payload);
   const {data,error}=await request.select().single();if(error)throw error;
+  let folderWarning='';
+  if(!editingProject&&newMapFolder){
+   try{await homeUI.assignFolder(newMapFolder,data.id);}
+   catch{folderWarning='Map created in All maps. The folder could not be updated.';}
+   newMapFolder=null;
+  }
   if(!editingProject&&activeMap)clearMap();
   activeMap=data;if(!editingProject)mapEditing=true;await saveLayout();syncProject();$('#name-dialog').close();
-  maps=await listMaps();homeUI?.visited(activeMap.id);homeUI?.close();toast(editingProject?'Map settings saved.':'Map created. Import layers or save your existing layers to this map.');
+  maps=await listMaps();homeUI?.visited(activeMap.id);homeUI?.close();toast(folderWarning||(editingProject?'Map settings saved.':'Map created. Import layers or save your existing layers to this map.'));
  }catch(e){$('#project-error').textContent=errorText(e);toast(errorText(e));}finally{button.disabled=false;}
 };
 async function ensureMap(){if(activeMap)return;if(!user){$('#auth').showModal();throw Error('Sign in, then select Save on the layer.');}openProject(false,true);throw Error('Create a map, then select Save on the layer.');}
@@ -1160,7 +1167,7 @@ const mapSettingsButton=document.createElement('button');mapSettingsButton.class
 homeUI=installProjectHome({previewDb:db,previewLocal:LOCAL_TESTING,onWorkspaceSettings:()=>signupConsent.openSettings(),onProfile:()=>accountProfile.open(),paintAvatar:(el)=>accountProfile.paintAvatar(el,user),getState:()=>({user,authReady,previewAccess:!isPermissionReadOnly(),workspace:currentWorkspace,workspaces:workspaceContext?.workspaces||[],projects:!user?[]:LOCAL_TESTING?maps:maps.filter(p=>p.workspace_id===currentWorkspace?.id),active:activeMap,admin:isAdmin(),platformAdmin:!!workspaceContext?.platform_admin,invitationCount:workspaceContext?.invitations?.length||0,canCreateProjects:!!user&&user.app_metadata?.fieldmaps_account_type!=='operator',canCreate:!!(LOCAL_TESTING||user)&&!isPermissionReadOnly()&&!busy&&!syncing}),
  onOpen:async id=>{if(activeMap?.id===id){setTimeout(checkSpreadsheets,0);return;}if(workspacePending())throw Error('Return to the current map and finish pending edits or saves before switching maps.');await loadMap(id);if(activeMap?.id!==id)throw Error('Could not open this map. Refresh the map list and try again.');},
  onMapSettings:async id=>{if(!isAdmin())throw Error('Only project administrators can change map settings.');if(workspacePending())throw Error('Return to the current map and finish pending edits or saves before opening map settings.');if(activeMap?.id!==id)await loadMap(id);if(activeMap?.id!==id)throw Error('Could not open this map. Refresh and try again.');openProject(true);},
- onNew:()=>{if(workspacePending())throw Error('Return to the current map and save or discard pending work before creating another map.');openProject();},
+ onNew:destination=>{if(workspacePending())throw Error('Return to the current map and save or discard pending work before creating another map.');openProject(false,false,destination);},
  onWorkspace:async id=>{if(workspacePending())throw Error('Return to the current map and finish pending work before switching project.');await $('#company-select').onchange({target:{value:id}});},
  onSettings:section=>{if(workspacePending())throw Error('Finish pending map edits before changing workspace settings.');if(currentWorkspace&&isAdmin())return accountUI.openWorkspace(currentWorkspace.id,section||'people');},
  onCreateWorkspace:()=>{if(workspacePending())throw Error('Finish pending map edits first.');return createProjectDialog({db,onCreated:async id=>{await refreshWorkspaces(id);homeUI.refresh();}});},onShareProject:()=>openProjectSharing({db,project:currentWorkspace,onChanged:async()=>{await loadWorkspaces();homeUI.refresh();}}),onInvitations:()=>accountUI.openInvitations(workspaceContext?.invitations||[]),

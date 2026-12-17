@@ -1,0 +1,30 @@
+[data-folders]{margin:22px 32px 0}
+.home-folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px 24px;padding-bottom:20px;border-bottom:1px solid #dededc}
+.home-folder{display:flex;align-items:center;gap:4px;border:1px solid #dcdcd8;background:#f7f7f4;border-radius:9px;min-width:0}
+.project-home .home-folder button,.project-home .home-folder-path button{display:flex;align-items:center;gap:12px;background:transparent;border:0;color:inherit;box-shadow:none;padding:12px 14px;text-align:left}
+.home-folder [data-folder-open]{flex:1;min-width:0}
+.home-folder [data-folder-open] span{display:grid;gap:2px;min-width:0}
+.home-folder strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.home-folder small{font-size:11px;color:#656565}
+.home-folder svg,.home-folder-path svg{flex:none;color:#66645a;fill:#e5e2d7}
+.project-home .home-folder [data-folder-edit]{margin-right:6px;padding:6px 8px;font-weight:bold;letter-spacing:1px}
+.home-folder:hover,.project-home .home-folder button:hover,.project-home .home-folder-path button:hover{background:#efefec}
+.home-folder-path{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;overflow-wrap:anywhere}
+.project-home .home-folder-path button{font-size:12px;border:1px solid #dededc;padding:7px 10px;border-radius:6px}
+.project-home .home-folder-path [data-folder-edit]{margin-left:auto}
+.project-home .home-map-card>.home-map-move{right:49px}
+.home-projects.list .home-map-card:has(.home-map-move) .home-project-copy{padding-right:92px}
+.project-home .folder-drop{outline:2px solid #428074;background:#e6f4ec!important}
+.home-folder-dialog{--tool-dialog-width:460px;box-sizing:border-box;max-height:88dvh;overflow:auto}
+.home-folder-dialog .folder-check-title{display:flex;gap:8px;justify-content:space-between;align-items:center;font-size:13px}
+.home-folder-dialog .folder-checks{display:grid;gap:2px;max-height:31vh;min-height:32px;overflow:auto;border:1px solid #8884;border-radius:6px;padding:4px}
+.home-folder-dialog .folder-checks label{padding:7px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+.home-folder-dialog .folder-checks label[hidden]{display:none!important}
+.home-folder-dialog .folder-checks label:hover{background:#8881}
+.home-folder-dialog .folder-checks small{display:block;opacity:.75}
+.home-folder-dialog [data-delete-folder]{justify-self:start;color:#ad3529;background:none;border:0;padding:4px 0}
+.home-folder-dialog .error:empty{display:none}
+.home-folder-dialog form[inert]{opacity:.7}
+@media(max-width:1050px){[data-folders]{margin:22px 22px 0}}
+@media(max-width:650px){[data-folders]{margin:18px 16px 0}.home-folder-grid{grid-template-columns:1fr;gap:8px}.home-projects.list .home-map-card:has(.home-map-move) .home-project-copy{padding-right:14px}.home-projects.list .home-map-card:has(.home-map-move) .home-map-settings{top:5px;left:5px;right:auto}.home-projects.list .home-map-card:has(.home-map-move) .home-map-move{left:45px}}
+@media(prefers-color-scheme:dark){body[data-theme=dark] .home-folder{background:#303330;border-color:#555;color:#eee}}

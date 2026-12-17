@@ -1,5 +1,11 @@
 # DrillOps Maps
 
+## Shared map folders
+
+In **All maps**, project admins can choose **New folder**, name it and tick several maps at once. Drag a map onto a folder or choose **Move to folder** on its card. The **…** menu lets admins rename a folder, change its contents or delete it. Deleting a folder returns its maps to **All maps**. Each map can belong to one folder in its project.
+
+Everyone sees the same organisation for the maps they can access. Folders leave map permissions, links and publication settings unchanged. Search from **All maps** to find maps across folders, or open a folder to search within it.
+
 ## Spreadsheet imports
 
 Drop a workbook on the map or select it in Upload. The picker lists worksheets and named Excel tables (.xlsx and .xlsm). Tick the entries to import and select each name to preview the first five records and configure its header row, layer name and placement. You can combine plain tables, XY points and joins to copies of existing layers in a single import. Multi-layer imports are grouped under the file name. Only selected data is saved. The workbook itself stays on the device.
