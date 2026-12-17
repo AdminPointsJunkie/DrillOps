@@ -14,8 +14,15 @@ export function layerColumns(layer){
  return [...names].filter(name=>!objects.has(name));
 }
 
-export async function readSheets(file){
- if(!/\.(xlsx|xlsm|xls|csv|tsv)$/i.test(file.name))throw Error('Choose an Excel, CSV or TSV file.');
+export async function readSheets(file,link){
+ if(link?.header){
+  const {workbookSources}=await import('./workbook.js');
+  const sources=await workbookSources(file);
+  const source=sources.find(s=>s.sheet===link.sheet&&s.table===link.table);
+  if(!source)throw Error('The linked sheet or table is missing. Choose another file.');
+  return [source.read(source.table?source.header:link.header)];
+ }
+ if(!/\.(xlsx|xlsm|xls|ods|csv|tsv)$/i.test(file.name))throw Error('Choose an Excel, CSV or TSV file.');
  if(file.size>50*1024*1024)throw Error('Choose a file under 50 MB.');
  const sheets=await readSpecial(file);
  if(!sheets.length||sheets.some(s=>s.rowIssues?.some(Boolean)))throw Error('Check the column count and quoting in the spreadsheet.');

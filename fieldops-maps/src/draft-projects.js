@@ -1,3 +1,4 @@
+import {restoreTable} from './workbook.js';
 import {releaseCache} from './release-cache.js';
 
 // Always recheck the accessible live layer list. Reuse only exact vector data
@@ -10,7 +11,8 @@ export async function draftLayers(db,project,{userId,cache=releaseCache,concurre
  try{
   const outcomes=await Promise.allSettled(Array.from({length:Math.min(concurrency,data.length)},async()=>{
    while(!failed&&next<data.length){const index=next++,{project_revision,...l}=data[index];try{
-    if(l.kind==='vector'){
+    if(l.metadata?.spreadsheet_table)restoreTable(l);
+    else if(l.kind==='vector'){
      const revision=l.metadata?.data_revision||(Number.isFinite(project_revision?.draft_revision)?`project:${project_revision.draft_revision}`:null),prior=previous?.layers?.[l.id];
      if(revision&&prior?.revision===revision)l.fc=structuredClone(prior.fc);
      else{const result=await db.rpc('layer_geojson',{p_layer_id:l.id});if(result.error)throw result.error;if(result.data?.type!=='FeatureCollection'||!Array.isArray(result.data.features))throw Error('The saved layer could not be read. Retry opening the project.');l.fc=result.data;}

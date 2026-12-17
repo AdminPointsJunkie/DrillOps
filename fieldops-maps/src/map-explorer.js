@@ -24,16 +24,17 @@ export function installMapExplorer({L,map,canOpenTable=()=>true,getLayers,isVisi
   showInfo(featureTitle(l,feature,index),renderInfo(l,feature));current=l.id;search.hidden=true;
   if(!table.hidden){const rows=currentRows(),position=rows.findIndex(r=>r.index===index);if(position>=0)page=Math.floor(position/100);renderTable();}
  }
- function currentRows(){const l=layer();if(!l)return [];let bounds=null;if(q('[data-extent]').checked){const b=map.getBounds();bounds=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];}return tableRows(l,view(l),{field:sortField,direction,bounds}).filter(r=>componentFilter(l,r.feature));}
+ function currentRows(){const l=layer();if(!l)return [];let bounds=null;if(!l.metadata?.spreadsheet_table&&q('[data-extent]').checked){const b=map.getBounds();bounds=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];}return tableRows(l,view(l),{field:sortField,direction,bounds}).filter(r=>componentFilter(l,r.feature));}
  function renderTable(){
   if(table.hidden)return;
   const list=vectors();if(!list.some(l=>l.id===current)){current=list[0]?.id||'';sortField='';page=0;}
   q('[data-table-layer]').innerHTML=list.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');q('[data-table-layer]').value=current;
   const l=layer(),fields=l?attributeFields(l.fc):[],rows=currentRows();page=Math.min(page,Math.max(0,Math.ceil(rows.length/100)-1));
   if(document.activeElement!==q('[data-table-search]'))q('[data-table-search]').value=l?view(l).search||'':'';
-  q('thead').innerHTML=`<tr><th>Show</th>${fields.map(f=>`<th><button data-sort="${esc(f)}">${esc(f)}${sortField===f?(direction===1?' ↑':' ↓'):''}</button></th>`).join('')}</tr>`;
-  q('tbody').innerHTML=rows.slice(page*100,page*100+100).map(({feature,index})=>`<tr data-feature="${index}" class="${selected?.id===current&&selected.index===index?'selected':''}" tabindex="0" aria-label="Show ${esc(featureTitle(l,feature,index))}"><td><button data-show="${index}" aria-label="Show feature on map">◎</button></td>${fields.map(f=>`<td>${esc(formatField(l,f,feature.properties?.[f]))}</td>`).join('')}</tr>`).join('');
-  q('[data-table-count]').textContent=l?`${rows.length.toLocaleString()} of ${l.fc.features.length.toLocaleString()} features${isVisible(l)?'':' · layer hidden'}`:'No vector layers';
+  q('[data-extent]').closest('label').hidden=!!l?.metadata?.spreadsheet_table;
+  q('thead').innerHTML=`<tr><th>${l?.metadata?.spreadsheet_table?'Row':'Show'}</th>${fields.map(f=>`<th><button data-sort="${esc(f)}">${esc(f)}${sortField===f?(direction===1?' ↑':' ↓'):''}</button></th>`).join('')}</tr>`;
+  q('tbody').innerHTML=rows.slice(page*100,page*100+100).map(({feature,index})=>`<tr data-feature="${index}" class="${selected?.id===current&&selected.index===index?'selected':''}" tabindex="0" aria-label="Show ${esc(featureTitle(l,feature,index))}"><td><button data-show="${index}" aria-label="${l.metadata?.spreadsheet_table?'Show row':'Show feature on map'}">${l.metadata?.spreadsheet_table?index+1:'◎'}</button></td>${fields.map(f=>`<td>${esc(formatField(l,f,feature.properties?.[f]))}</td>`).join('')}</tr>`).join('');
+  q('[data-table-count]').textContent=l?`${rows.length.toLocaleString()} of ${l.fc.features.length.toLocaleString()} ${l.metadata?.spreadsheet_table?'rows':'features'}${isVisible(l)?'':' · layer hidden'}`:'No vector layers';
   q('[data-page-label]').textContent=`Page ${page+1} of ${Math.max(1,Math.ceil(rows.length/100))}`;
   q('[data-page="-1"]').disabled=page===0;q('[data-page="1"]').disabled=(page+1)*100>=rows.length;
   for(const selector of ['[data-save-view]','[data-info-settings]'])q(selector).hidden=!l||!canEdit(l);

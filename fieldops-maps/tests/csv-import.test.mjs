@@ -36,10 +36,10 @@ test('direct imports require a project CRS and unambiguous columns',()=>{
  context.selectedCRS='';assert.equal(context.canImportDirectly(item),false);
  context.selectedCRS='EPSG:20355';context.activeMap=null;assert.equal(context.canImportDirectly(item),false);
 });
-test('file upload imports automatically without showing review and retains unresolved files',async()=>{
+test('file upload routes spreadsheets through the picker and auto-imports other recognised layers',async()=>{
  const elements=new Map();const $=s=>{if(!elements.has(s))elements.set(s,{value:'',textContent:'',insertAdjacentHTML(){}});return elements.get(s);};
- const first={name:'Known'},second={name:'Unknown'},reviews=[],imported=[];
- const context={analysisScope:()=>'scope',createReferenceResolver:()=>null,workspaceLibrary:null,busy:false,queue:[],reviewIndex:null,$,isReadOnly:()=>false,LOCAL_TESTING:true,CLOUD_FILE_LIMIT:1e8,setBusy(v){context.busy=v},importJob(){},toast(){},inspect:async()=>({items:[first,second],errors:[]}),renderQueue(){},canImportDirectly:item=>item===first,openReview(i,show=true){context.reviewIndex=i;reviews.push({name:context.queue[i].name,show});},async reviewAction(preview,direct){assert.equal(preview,false);assert.equal(direct,true);imported.push(context.queue.splice(context.reviewIndex,1)[0]);},errorText:e=>e.message,esc:String};
+ const first={name:'Known'},second={name:'Unknown'},reviews=[],imported=[],picked=[];
+ const context={analysisScope:()=>'scope',createReferenceResolver:()=>null,workspaceLibrary:null,busy:false,queue:[],reviewIndex:null,$,isReadOnly:()=>false,LOCAL_TESTING:true,CLOUD_FILE_LIMIT:1e8,setBusy(v){context.busy=v},importJob(){},toast(){},importWorkbook:async file=>picked.push(file.name),inspect:async(files,progress,{workbook})=>{await workbook(files[0]);return {items:[first,second],errors:[]};},renderQueue(){},canImportDirectly:item=>item===first,openReview(i,show=true){context.reviewIndex=i;reviews.push({name:context.queue[i].name,show});},async reviewAction(preview,direct){assert.equal(preview,false);assert.equal(direct,true);imported.push(context.queue.splice(context.reviewIndex,1)[0]);},errorText:e=>e.message,esc:String};
  vm.createContext(context);const start=main.indexOf('async function handleGISFiles('),end=main.indexOf("\n",start);vm.runInContext(main.slice(start,end),context);await context.handleGISFiles([{name:'a.csv',size:10}]);
- assert.deepEqual(imported,[first]);assert.deepEqual(context.queue,[second]);assert.deepEqual(reviews,[{name:'Known',show:false},{name:'Unknown',show:false},{name:'Unknown',show:true}]);
+ assert.deepEqual(picked,['a.csv']);assert.deepEqual(imported,[first]);assert.deepEqual(context.queue,[second]);assert.deepEqual(reviews,[{name:'Known',show:false},{name:'Unknown',show:false},{name:'Unknown',show:true}]);
 });

@@ -142,6 +142,7 @@ export function openLayerExport(layer,{engine,catalogue=[],project=null,onBusy=(
    ?'One row per feature with the stored attribute values and column names. Geometry is omitted. Existing coordinate columns are included.'
    :{geojson:'WGS 84 longitude/latitude with attributes.',kml:'WGS 84 longitude/latitude for Google Earth, with attributes.',shp:'Points, lines and polygons are separated when needed. Field names are shortened to 10 characters; a field-name guide is included.',dxf:'Geometry and CAD layer names. Other attributes and map styling are not included. Choose a projected CRS for easting/northing coordinates; EPSG:4326 uses degrees. DXF drawing units are marked unitless; coordinate values follow your chosen CRS.'}[format];
  };
+ if(layer.metadata?.spreadsheet_table){for(const opt of [...form.elements.format.options])if(!Object.hasOwn(tableTypes,opt.value))opt.remove();form.elements.format.value='csv';}
  form.elements.format.onchange=update;update();
  q('[aria-label="Close export"]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  form.onsubmit=async e=>{e.preventDefault();const button=q('[type=submit]');button.disabled=true;button.textContent='Preparing…';q('[role=alert]').textContent='';onBusy(true);

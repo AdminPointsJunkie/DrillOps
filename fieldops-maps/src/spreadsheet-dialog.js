@@ -52,7 +52,7 @@ export function openLinkDialog(layer,link,state,actions){
  dialog.oncancel=e=>{if(pending)e.preventDefault();};
  if(link){
   q('[data-current]').hidden=false;
-  q('[data-source]').textContent=[link.handle.name,link.sheet].filter(Boolean).join(' · ');
+  q('[data-source]').textContent=[link.handle.name,link.sheet,link.table].filter(Boolean).join(' · ');
   q('[data-time]').textContent=`${state?.label||'Linked'} · Last checked ${new Date(state?.checked||link.checked).toLocaleString()} · ${link.matched} matched · ${link.skipped} skipped`;
   q('[data-detail]').textContent=state?.detail||link.columns.map(([a,b])=>a===b?a:a+' → '+b).join(', ');
   q('[data-check]').textContent=state?.label==='Reconnect'?'Reconnect':'Check / edit';
@@ -75,7 +75,7 @@ export function openLinkDialog(layer,link,state,actions){
  });
  async function load(selected,previous){
   const file=await selected.getFile();
-  const data=await readSheets(file);
+  const data=await readSheets(file,selected===link?.handle?previous:null);
   handle=selected;stamp=fileStamp(file);sheets=data;
   q('[data-current]').hidden=true;
   q('[data-setup]').hidden=false;
@@ -119,7 +119,7 @@ export function openLinkDialog(layer,link,state,actions){
   mappings.append(row);
  }
  function options(){
-  return {handle,sheet:sheet.sheet,layerKey:layerKey.value,rowKey:rowKey.value,
+  return {handle,sheet:sheet.sheet,header:sheet.header,table:sheet.table,layerKey:layerKey.value,rowKey:rowKey.value,
    columns:[...mappings.children].map(r=>[...r.querySelectorAll('select')].map(s=>s.value))};
  }
  function preview(){

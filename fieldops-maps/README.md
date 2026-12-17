@@ -1,5 +1,11 @@
 # DrillOps Maps
 
+## Spreadsheet imports
+
+Drop a workbook on the map or select it in Upload. The picker lists worksheets and named Excel tables (.xlsx and .xlsm). Tick the entries to import and select each name to preview the first five records and configure its header row, layer name and placement. You can combine plain tables, XY points and joins to copies of existing layers in a single import. Multi-layer imports are grouped under the file name. Only selected data is saved. The workbook itself stays on the device.
+
+A table needs no coordinates. Open it from the layer list to search, sort, edit or export rows. A plain table uses a layer record containing ordered columns and rows, without database geometry or artificial map features. Linked updates and table edits check the saved table revision. The optional **Spreadsheet live link** checkbox uses an ID to update matching attributes on a saved map. It leaves row membership and geometry unchanged.
+
 ## Linked spreadsheets in FieldMaps Online
 
 In desktop Chrome or Edge, choose **Edit map**, then open the menu for a saved vector layer and choose **Link spreadsheet**. Pick an Excel workbook (.xlsx, .xlsm, .xls), CSV or TSV. For OneDrive and SharePoint, first sync the folder to File Explorer and select that local file. The browser uses read access only. There is no server-side Microsoft Graph connection.

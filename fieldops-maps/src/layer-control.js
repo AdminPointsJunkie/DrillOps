@@ -8,6 +8,7 @@ import {geometryKinds,layerStyle,lineStyles} from './layer-style.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colour=value=>/^#[0-9a-f]{6}$/i.test(value)?value:'#78958a';
 export function legendSymbol(layer,override={},sized=false){
+ if(layer.metadata?.spreadsheet_table)return '<svg aria-label="Table" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><rect x="1" y="2" width="14" height="12" rx="2"/><path d="M1 6h14M1 10h14M6 6v8"/></svg>';
  const sample=layer.fc?.features.find(f=>!f.properties?.Text)||layer.fc?.features[0];
  layer=featureAppearance(layer,sample);
  const style={...layerStyle(layer),...override},color=colour(override.color||layer.color),kinds=geometryKinds(layer.fc);
@@ -52,7 +53,7 @@ export function installLayerControl({spreadsheet=()=>null,getLayers,canEdit,isBu
   const ids=[...selected],items=ids.map(id=>getLayers().find(l=>l.id===id));
   if(ids.length<2||!canShowList()||mode!=='list'||items.some(l=>!l||!canEdit(l)))return;
   const bar=doc.createElement('div');bar.className='layer-selection-actions';bar.setAttribute('aria-label','Selected layer actions');const count=doc.createElement('span');count.textContent=ids.length+' layers selected';bar.append(count);
-  for(const [label,run] of [['Style',onStyle&&items.every(l=>l.kind==='vector'&&!l.metadata?.annotation)&&(()=>onStyle(ids))],['Delete',onDelete&&(()=>onDelete(ids))],['Ungroup',onUngroup&&canUngroup(ids)&&(()=>onUngroup(ids))]]){if(!run)continue;const b=doc.createElement('button');b.type='button';b.textContent=label;b.disabled=isBusy()||items.some(l=>l.saving);b.onclick=async()=>{if(isBusy()||items.some(l=>!getLayers().includes(l)||!canEdit(l)||l.saving))return;try{await run();refresh();}catch(error){onError(error);}};bar.append(b);}root.prepend(bar);
+  for(const [label,run] of [['Style',onStyle&&items.every(l=>l.kind==='vector'&&!l.metadata?.annotation&&!l.metadata?.spreadsheet_table)&&(()=>onStyle(ids))],['Delete',onDelete&&(()=>onDelete(ids))],['Ungroup',onUngroup&&canUngroup(ids)&&(()=>onUngroup(ids))]]){if(!run)continue;const b=doc.createElement('button');b.type='button';b.textContent=label;b.disabled=isBusy()||items.some(l=>l.saving);b.onclick=async()=>{if(isBusy()||items.some(l=>!getLayers().includes(l)||!canEdit(l)||l.saving))return;try{await run();refresh();}catch(error){onError(error);}};bar.append(b);}root.prepend(bar);
  }
  function select(card,event={}){
   const id=card.dataset.id,rows=visibleCards(),ids=rows.map(row=>row.dataset.id);
@@ -74,7 +75,7 @@ export function installLayerControl({spreadsheet=()=>null,getLayers,canEdit,isBu
   if(selected.size>1){
    const ids=[...root.querySelectorAll('.layer-card')].map(row=>row.dataset.id).filter(id=>selected.has(id));
    const editable=()=>canShowList()&&mode==='list'&&ids.every(id=>{const item=getLayers().find(l=>l.id===id);return item&&canEdit(item)&&!item.saving;});
-   if(onStyle&&editable()&&ids.every(id=>{const l=getLayers().find(l=>l.id===id);return l.kind==='vector'&&!l.metadata?.annotation;}))custom('Style selected layers',()=>{if(editable())return onStyle(ids);},{edit:true});
+   if(onStyle&&editable()&&ids.every(id=>{const l=getLayers().find(l=>l.id===id);return l.kind==='vector'&&!l.metadata?.annotation&&!l.metadata?.spreadsheet_table;}))custom('Style selected layers',()=>{if(editable())return onStyle(ids);},{edit:true});
    if(onGroup&&editable())custom('Group',async()=>{if(!editable())return;await onGroup(ids);},{edit:true});
    const mergeable=()=>editable()&&mergeableType(ids.map(id=>getLayers().find(l=>l.id===id)));
    if(onMerge&&mergeable())custom('Merge',async()=>{if(!mergeable())return;await onMerge(ids);},{edit:true});
@@ -85,6 +86,15 @@ export function installLayerControl({spreadsheet=()=>null,getLayers,canEdit,isBu
   const action=(label,selector,options={})=>{if(card.querySelector(selector))custom(label,()=>card.querySelector(selector)?.click(),options);};
   const separator=()=>menu.append(doc.createElement('hr'));
   const visibility=async(mode)=>{for(const other of [...getLayers()]){const visible=mode==='only'?other===layer:mode==='others'?other!==layer:other.visible===false;if(mode==='toggle'&&other!==layer)continue;if((other.visible!==false)===visible)continue;if(onVisibility)await onVisibility(other,visible);else root.querySelector(`[data-id="${other.id}"] [data-action="visibility"]`)?.click();}};
+  if(layer.metadata?.spreadsheet_table){
+   custom('Open table',()=>onTable(layer),{key:'T'});
+   if(onRename)custom('Rename',()=>onRename(layer),{edit:true});
+   if(spreadsheet()&&linkable(layer))custom(spreadsheet().state(layer)?'Spreadsheet link…':'Link spreadsheet…',()=>spreadsheet().manage(layer),{edit:true});
+   action('Export…','[data-action="export"]');
+   action('Save layer','[data-action="save"]',{edit:true});
+   action('Delete','[data-action="remove"]',{edit:true,danger:true});
+   showMenu(x,y);return;
+  }
   if(onRename)custom('Rename',()=>onRename(layer),{edit:true});
   if(layer.kind==='vector'&&!layer.metadata?.cloud_dem)action('Edit / add features…','[data-action="geometry"]',{edit:true});
   action('Zoom to fit','[data-action="zoom"]',{key:'F'});
@@ -106,7 +116,7 @@ export function installLayerControl({spreadsheet=()=>null,getLayers,canEdit,isBu
   if(more.children.length===1)more.remove();
   showMenu(x,y);
  }
- function editCard(card){const layer=getLayers().find(l=>l.id===card.dataset.id);if(!layer||!canEdit(layer)||isBusy()||layer.saving)return;const style=card.querySelector('[data-layer-options="style"]'),panel=card.querySelector('[data-layer-panel="style"]');if(style&&panel){for(const other of root.querySelectorAll('[data-layer-panel]'))other.hidden=other!==panel;for(const button of root.querySelectorAll('[data-layer-options]'))button.setAttribute('aria-expanded',String(button===style));const r=panel.getBoundingClientRect();if(r.right<40||r.left>doc.defaultView.innerWidth-40||r.bottom<40||r.top>doc.defaultView.innerHeight-40){panel.style.left='';panel.style.top='';panel.style.right='';}}else if(style)style.click();else card.querySelector('[data-action="settings"]')?.click();}
+ function editCard(card){const layer=getLayers().find(l=>l.id===card.dataset.id);if(layer?.metadata?.spreadsheet_table)return onTable?.(layer);if(!layer||!canEdit(layer)||isBusy()||layer.saving)return;const style=card.querySelector('[data-layer-options="style"]'),panel=card.querySelector('[data-layer-panel="style"]');if(style&&panel){for(const other of root.querySelectorAll('[data-layer-panel]'))other.hidden=other!==panel;for(const button of root.querySelectorAll('[data-layer-options]'))button.setAttribute('aria-expanded',String(button===style));const r=panel.getBoundingClientRect();if(r.right<40||r.left>doc.defaultView.innerWidth-40||r.bottom<40||r.top>doc.defaultView.innerHeight-40){panel.style.left='';panel.style.top='';panel.style.right='';}}else if(style)style.click();else card.querySelector('[data-action="settings"]')?.click();}
  // Modified clicks select rows even when the pointer is over a row button.
  root.addEventListener('click',e=>{
   if(!(e.shiftKey||e.ctrlKey||e.metaKey)||!canShowList()||mode!=='list'||isBusy()||e.target.closest('input,textarea,select,[data-layer-panel]'))return;
@@ -168,6 +178,7 @@ if(more){const r=more.getBoundingClientRect();open(card,r.left,r.bottom+4,more);
    card.tabIndex=0;card.setAttribute('aria-label',layer.name);card.classList.toggle('selected',selected.has(layer.id));card.setAttribute('aria-selected',String(selected.has(layer.id)));
    const top=card.querySelector('.layer-top'),symbol=top.querySelector('.geometry-symbol');symbol.innerHTML=legendSymbol(layer);
    if(!top.querySelector('.layer-more')){const b=doc.createElement('button');b.type='button';b.className='layer-more';b.textContent='⋯';b.setAttribute('aria-label','Options for '+layer.name);b.setAttribute('aria-haspopup','menu');b.setAttribute('aria-expanded','false');top.append(b);top.append(top.querySelector('.layer-visibility'));}
+   if(layer.metadata?.spreadsheet_table)top.querySelector('.layer-visibility').hidden=true;
    let legend=card.querySelector('.layer-key');if(!legend){legend=doc.createElement('div');legend.className='layer-key';card.append(legend);}legend.innerHTML=legendContents(layer);
    const panel=card.querySelector('[data-layer-panel="style"]');
    if(panel&&!panel.querySelector('.felt-inspector-tabs')){

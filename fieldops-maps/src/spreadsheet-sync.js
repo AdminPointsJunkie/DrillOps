@@ -41,7 +41,7 @@ export function createSpreadsheetSync({scope,layers,available,idle,save,paint,st
    }
    if(!idle(false))return;
    show(link,'Checking…');
-   const sheets=await readSheets(file);
+   const sheets=await readSheets(file,link);
    if(!current(layer,key,epoch))return;
    const sheet=sheets.find(s=>s.sheet===link.sheet);
    if(!sheet)throw Error('Worksheet missing. Choose a worksheet again.');
@@ -95,7 +95,17 @@ export function createSpreadsheetSync({scope,layers,available,idle,save,paint,st
    }
   });
  }
- return {state,reset,poll,manage};
+ async function connect(layer,options,data){
+  const key=scope(),epoch=generation;
+  if(!current(layer,key,epoch))throw Error('Save the layer before linking it.');
+  const plan=planUpdates(layer,data,options);
+  const link={...options,id:layer.id,checked:Date.now(),matched:plan.matched,skipped:plan.skipped,
+   version:crypto.randomUUID(),digest:await fingerprint(plan.baseline)};
+  if(!current(layer,key,epoch))return;
+  await store.save(key,layer.id,link);
+  if(current(layer,key,epoch))show(link,'Linked');
+ }
+ return {state,reset,poll,manage,connect};
 }
 
 export const fileStamp=file=>[file.name,file.size,file.lastModified].join('|');

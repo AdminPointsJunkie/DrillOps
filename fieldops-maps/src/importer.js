@@ -18,7 +18,7 @@ const id=()=>crypto.randomUUID().replaceAll('-','');
 // GDAL marks sheet/layout entities with PaperSpace=1; model-space entities are NULL or 0.
 // Filter before reprojection so sheet coordinates cannot distort extents or fail conversion.
 const modelSpaceFilter='PaperSpace IS NULL OR PaperSpace = 0';
-export async function inspect(files,progress=()=>{},{engine=gdal,unpack=unpackArchive,dwg=convertDWG,resolveReferences,cadImport}={}){
+export async function inspect(files,progress=()=>{},{engine=gdal,unpack=unpackArchive,dwg=convertDWG,resolveReferences,cadImport,workbook}={}){
  const sourceFilesForCAD=[...files],all=cadImport?.references?.length?[sourceFilesForCAD[0]]:[...files];if(all.length>25)throw Error('Select up to 25 files at a time.');
  if(all.some(f=>f.size>(/\.tiff?$/i.test(f.name)?250:50)*1024*1024))throw Error('GeoTIFF files must be 250 MB or smaller; other files must be 50 MB or smaller.');
  if(all.reduce((s,f)=>s+f.size,0)>300*1024*1024)throw Error('Import up to 300 MB per batch.');
@@ -46,6 +46,7 @@ export async function inspect(files,progress=()=>{},{engine=gdal,unpack=unpackAr
      validateCollection(fc);
      items.push({name:fileLayerName(group),kind:'vector',format:'KML',files:sourceFiles,fc,kml:details,source:'EPSG:4326',count:fc.features.length});continue;
     }
+    if(!originals&&workbook&&await workbook(primary))continue;
     const special=await readSpecial(primary,sourceFiles);if(special){items.push(...special);continue;}
     const cad=/\.dwg$/i.test(primary.name)?await readDWGReferences(primary,progress,{dwg,resolveReferences,saved:cadImport,sourceFiles:sourceFilesForCAD}):null;
     if(cad?.references?.length)sourceFiles=cad.originals;
