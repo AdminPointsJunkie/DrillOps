@@ -22,11 +22,24 @@ dialog.workbook-dialog{--tool-dialog-width:940px;width:min(960px,96vw);max-heigh
 .workbook-dialog .wb-pair,.workbook-dialog .wb-live{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:center}
 .workbook-dialog .wb-live{border-top:1px solid #8884;padding-top:10px}
 .workbook-dialog .error:empty,.workbook-dialog .wb-notice:empty{display:none}
+
+.workbook-dialog .wb-live[hidden]{display:none}
+.workbook-dialog .wb-join-info{font-size:12px;line-height:1.5;background:#39897714;border-left:3px solid #28826c;border-radius:4px;padding:7px 10px}
+.workbook-dialog .wb-columns{border:1px solid #8884;border-radius:6px;font-size:12px;padding:8px}
+.workbook-dialog .wb-columns summary{font-weight:600;cursor:pointer}
+.workbook-dialog .wb-columns .wb-head{margin:7px 0;flex-wrap:wrap}
+.workbook-dialog .wb-columns>div:last-child{max-height:150px;overflow:auto}
+.workbook-dialog .wb-columns label{display:flex;align-items:center;gap:6px;padding:4px}
+.workbook-dialog .wb-columns label span{overflow-wrap:anywhere}
+.workbook-dialog .wb-columns label small{margin-left:auto;opacity:.75}
+.workbook-dialog .wb-config p{line-height:1.4;margin:0}
+.workbook-dialog .wb-config select{min-width:0;max-width:100%}
+.workbook-dialog .dialog-actions{position:sticky;bottom:0;background:Canvas;z-index:2;padding-block:7px}
 @media(max-width:720px){
  .workbook-dialog .wb-body{grid-template-columns:minmax(0,1fr);gap:10px;padding-block:10px}
  .workbook-dialog .wb-browser{border:0;padding:0}
  .workbook-dialog .wb-list{max-height:140px}
  .workbook-dialog .wb-grid{max-height:105px}
  .workbook-dialog .wb-live,.workbook-dialog .wb-pair{grid-template-columns:1fr;gap:7px}
- .workbook-dialog .dialog-actions{position:sticky;bottom:0;background:Canvas;z-index:2;padding:7px 0}
+ .workbook-dialog .dialog-actions{padding:7px 0}
 }

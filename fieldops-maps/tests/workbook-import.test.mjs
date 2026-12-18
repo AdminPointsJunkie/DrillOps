@@ -4,6 +4,7 @@ import XLSX from 'xlsx';
 import {JSDOM} from 'jsdom';
 import {unzipSync,zipSync,strToU8} from 'fflate';
 import {workbookSources,guessPlacement,validateChoice,restoreTable,linkedColumns} from '../src/workbook.js';
+import {planJoin} from '../src/workbook-join.js';
 import {prepareLayer,rememberDrop} from '../src/workbook-import.js';
 import {readSheets} from '../src/spreadsheet-link.js';
 import {draftLayers} from '../src/draft-projects.js';
@@ -40,17 +41,18 @@ test('plain table survives a draft load with no coordinates and no original file
  assert.deepEqual(loaded.fc,fc);
  restoreTable(loaded);assert.deepEqual(loaded.fc,fc);
 });
-test('join creates a separate layer and live links only spreadsheet attributes',async()=>{
+test('join plans updates on the original features and live links only spreadsheet attributes',async()=>{
  const data={fields:['Hole_ID','State'],rows:[{Hole_ID:'A',State:'Done'}]};
  const features=[{id:17,type:'Feature',properties:{ID:'A',notes:'Keep',_fieldmaps_files:[{}]},geometry:{type:'Point',coordinates:[150,-27]}}];
  const layers=[{id:'one',fc:{type:'FeatureCollection',features}}];
  const options={mode:'join',target:'one',rowKey:'Hole_ID',featureKey:'ID',live:true,name:'Status'};
  validateChoice(data,options,layers);
- const result=await prepareLayer({data,options},layers);
- assert.equal(result.fc.features[0].properties.table_State,'Done');
- assert.equal(result.fc.features[0].properties._fieldmaps_files,undefined);
- assert.equal(features[0].properties.table_State,undefined);
- assert.deepEqual(linkedColumns(data,options),[['State','table_State']]);
+ const result=planJoin(layers[0],data,options);
+ assert.equal(result.fc.features[0].properties.State,'Done');
+ assert.deepEqual(result.fc.features[0].properties._fieldmaps_files,[{}]);
+ assert.equal(result.fc.features[0].id,17);
+ assert.equal(features[0].properties.State,undefined);
+ assert.deepEqual(result.columns,[['State','State']]);
 });
 test('ordinary copies accept repeated IDs, live mode rejects them, invalid points need explicit skipping',()=>{
  const data={fields:['ID','X','Y','Status'],rows:[{ID:'A',X:149,Y:-27},{ID:'A',X:'',Y:1}]};

@@ -105,7 +105,7 @@ export function createSpreadsheetSync({scope,layers,available,idle,save,paint,st
   await store.save(key,layer.id,link);
   if(current(layer,key,epoch))show(link,'Linked');
  }
- return {state,reset,poll,manage,connect};
+ return {state,reset,poll,manage,connect,linked:async layer=>!!await store.get(scope(),layer.id)};
 }
 
 export const fileStamp=file=>[file.name,file.size,file.lastModified].join('|');

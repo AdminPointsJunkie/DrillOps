@@ -75,7 +75,7 @@ export async function workbookSources(file){
 
 export function validateChoice(data,options,targets){
  const {mode,x,y,crs,skipInvalid,key,live}=options;
- if(!text(options.name))throw Error('Enter a layer name.');
+ if(mode!=='join'&&!text(options.name))throw Error('Enter a layer name.');
  if(data.rowIssues?.some(Boolean))throw Error('Fix the malformed spreadsheet rows before importing.');
  if(data.fields.some(f=>/^(_fieldmaps_|__proto__$|prototype$|constructor$)/i.test(f)))throw Error('Rename reserved column headings before importing.');
  if(mode==='coordinates'){
@@ -100,13 +100,13 @@ export function validateChoice(data,options,targets){
    const matches=targets.find(l=>l.id===options.target).fc.features.map(f=>text(f.properties?.[options.featureKey])).filter(Boolean);
    if(new Set(matches).size!==matches.length)throw Error('The layer match column must be unique for live links.');
   }
-  if(!linkedColumns(data,options).length)throw Error('Choose an ID with at least one other attribute to update.');
+  if(mode!=='join'&&!linkedColumns(data,options).length)throw Error('Choose an ID with at least one other attribute to update.');
  }
 }
 export function linkedColumns(data,options){
- const join=options.mode==='join',source=join?options.rowKey:options.key;
+ const source=options.key;
  return data.fields.filter(f=>f!==source&&!f.startsWith('_')&&(options.mode!=='coordinates'||(f!==options.x&&f!==options.y)))
-  .map(f=>[f,join?'table_'+f:f]);
+  .map(f=>[f,f]);
 }
 export function encodeTable(fc){
  const fields=[...new Set(fc.features.flatMap(f=>Object.keys(f.properties)))];

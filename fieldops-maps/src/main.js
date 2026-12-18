@@ -510,6 +510,16 @@ async function importWorkbook(file){
  $('#import-job').hidden=true;
  await openWorkbook(file,{project:activeMap,layers,catalogue:crsList,valid,convert,
   link:(layer,options,data)=>spreadsheetSync.connect(layer,options,data),
+  linked:layer=>spreadsheetSync.linked(layer),
+  async update(layer,fc,progress){
+   if(!valid()||!canEditLayer(layer)||!layers.includes(layer)||syncing||draftSaving||layer.saving||geometryEditor?.active||fieldTools?.pending)
+    throw Error('Finish the current edit or save, then try the join again.');
+   progress('Updating '+layer.name+'…');
+   layer.saving=true;
+   try{await replaceLayer(layer,{...layer,fc},true,true);}
+   finally{layer.saving=false;}
+   if(valid()){explorer?.refresh();refreshLabels();refreshSaveStatus();}
+  },
   async add(layer,group,progress){
    layer.color=colours[layers.length%colours.length];addLayer(layer);
    if(group){
@@ -519,10 +529,11 @@ async function importWorkbook(file){
    }
    if(user&&activeMap)await saveLayer(layer,progress);
   },
-  finish(imported,warnings){
+  finish(imported,warnings,updated){
    if(imported.some(l=>!l.metadata.spreadsheet_table))fit();
    else if(imported.length)explorer?.openTable(imported[0].id);
-   const summary=imported.length+' imported from '+file.name;
+   else if(updated.length)explorer?.openTable(updated[0].layer.id,[...updated[0].tables][0]);
+   const summary=[...updated.map(({layer,changed})=>layer.name+(changed?' updated':' already up to date')),imported.length?imported.length+' imported from '+file.name:''].filter(Boolean).join(' · ');
    if(warnings.length)importJob(summary,warnings.join(' · '),false);
    toast(warnings.length?warnings.join(' · '):summary+(activeMap?'':' · Save the map to keep these layers.'));
   }

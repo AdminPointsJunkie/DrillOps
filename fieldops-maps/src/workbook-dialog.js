@@ -1,3 +1,5 @@
+import {relatedTables} from './related-rows.js';
+import {inspectJoin,joinFields} from './workbook-join.js';
 import {workbookSources,guessPlacement,validateChoice} from './workbook.js';
 import {toolDialog,escapeHTML as esc} from './explore-dialogs.js';
 import {layerColumns} from './spreadsheet-link.js';
@@ -8,6 +10,26 @@ const rowCount=n=>n.toLocaleString()+(n===1?' row':' rows');
 const normal=s=>s.toLowerCase().replace(/[ _-]/g,'');
 const options=(names,value)=>names.map(n=>`<option ${n===value?'selected':''}>${esc(n)}</option>`).join('');
 const field=(label,name,names,value)=>`<label>${label}<select name="${name}">${options(names,value)}</select></label>`;
+const joinHint=prior=>(prior?'Replaces related rows for matched IDs in this table. ':'Each point keeps all its matching records. ')+'Use Filters to find points by these values. Locations stay fixed.';
+function joinControls(target,fields,match,data,o,info){
+ const {matched,matchedRows,repeated,records,duplicateTarget,prior}=info;
+ const choices=records?[]:joinFields(target,data,o),excluded=new Set(o.exclude||[]);
+ const counts=choices.filter(c=>!excluded.has(c.key));
+ const updates=counts.filter(c=>c.existing).length;
+ const columns=`<details class="wb-columns"><summary>Columns · ${counts.length-updates} to add · ${updates} to update</summary>
+  <div class="wb-head"><button type="button" data-cols="all">All</button><button type="button" data-cols="add">New only</button><button type="button" data-cols="update">Existing only</button><button type="button" data-cols="none">None</button></div>
+  <div>${choices.map(({key,existing})=>`<label><input type="checkbox" data-column="${esc(key)}" data-action="${existing?'update':'add'}" ${excluded.has(key)?'':'checked'}><span>${esc(key)}</span><small>${existing?'Update':'Add'}</small></label>`).join('')}</div></details>`;
+ const message=duplicateTarget?'Choose a unique ID on the layer.':!matched?'No matching IDs. Check both columns.':
+  `${matched.toLocaleString()} matching ${matched===1?'feature':'features'} · ${rowCount(matchedRows)} matched · ${data.rows.length-matchedRows} unmatched · ${repeated} repeated ${repeated===1?'ID':'IDs'}`;
+ return `<div class="wb-pair">${field('Spreadsheet ID','rowKey',fields,o.rowKey)}${field('Layer ID','featureKey',match,o.featureKey)}</div>
+  <div class="wb-join-info" role="status">${esc(message)}</div>
+  <div class="${records?'wb-pair':''}"><label>Join method<select name="joinMode">
+   <option value="fields" ${records?'':'selected'} ${repeated?'disabled':''}>Add or update columns</option>
+   <option value="records" ${records?'selected':''}>Keep all matching rows</option>
+  </select></label>
+  ${records?`<label>Related table name<input name="name" list="wb-existing-tables" maxlength="160" value="${esc(o.name)}"><datalist id="wb-existing-tables">${relatedTables(target.fc).map(t=>`<option value="${esc(t.name)}"></option>`).join('')}</datalist></label>`:''}</div>
+  ${records?`<p data-join-help>${joinHint(prior)}</p>`:columns}`;
+}
 export async function pickWorkbook(file,{project,layers,catalogue,handle,valid,importItems}){
  const sources=await workbookSources(file);
  if(!valid())throw Error('Map changed while reading the spreadsheet.');
@@ -50,14 +72,14 @@ export async function pickWorkbook(file,{project,layers,catalogue,handle,valid,i
   list.scrollTop=scroll;
   if(!list.children.length)list.textContent='No matching sheets or tables.';
   const selected=choices.filter(c=>c.checked).length;
-  submit.textContent=selected?'Import selected ('+selected+')':'Import selected';
+  submit.textContent=selected===1&&choices.some(c=>c.checked&&c.options?.mode==='join')?'Update existing layer':selected?'Import selected ('+selected+')':'Import selected';
   submit.disabled=!selected;
  }
  function prepare(item){
   if(item.data)return;
   const data=item.source.read(item.header);
   const fields=data.fields,placement=guessPlacement(fields,project);
-  const key=fields.find(f=>/^(holeid|boreholeid|id|siteid|assetid)$/.test(normal(f)))||fields[0];
+  const key=fields.find(f=>/^(holeid|boreholeid|borehole|holenumber)$/.test(normal(f)))||fields.find(f=>/^(id|siteid|assetid)$/.test(normal(f)))||fields[0];
   item.options={...placement,name:data.name,key,live:false,skipInvalid:false,target:targets[0]?.id,rowKey:key};
   item.data=data;
  }
@@ -76,19 +98,35 @@ export async function pickWorkbook(file,{project,layers,catalogue,handle,valid,i
   if(!match.includes(o.featureKey))o.featureKey=match.find(k=>normal(k)===normal(o.rowKey))||match[0];
   const modes=[['table','Table only (no geometry)'],['coordinates','Points from X / Y'],['join','Join to a map layer']];
   const xy=o.mode==='coordinates',join=o.mode==='join';
-  config.innerHTML=`<div class="wb-pair"><label>Layer name<input name="name" maxlength="160" value="${esc(o.name)}"></label>
+  const info=join&&target&&match.length?inspectJoin(target,data,o,match):null;
+  if(join&&(info?.records||!target?.saved))o.live=false;
+  config.innerHTML=`<div class="wb-pair">${join?`<label>Update existing layer<select name="target">${targets.map(l=>`<option value="${esc(l.id)}" ${o.target===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select></label>`:`<label>Layer name<input name="name" maxlength="160" value="${esc(o.name)}"></label>`}
    <label>Import as<select name="mode">${modes.map(([k,label])=>`<option value="${k}" ${o.mode===k?'selected':''} ${k==='join'&&!targets.length?'disabled':''}>${label}</option>`).join('')}</select></label></div>
    ${xy?`<div class="wb-pair">${field('X / Easting','x',fields,o.x)}${field('Y / Northing','y',fields,o.y)}</div>
    <label>Coordinate system<input name="crs" list="wb-crs" placeholder="Search name or EPSG code" value="${esc(o.crs)}" autocomplete="off"></label>
    <datalist id="wb-crs"></datalist>
    <label><input type="checkbox" name="skipInvalid" ${o.skipInvalid?'checked':''}> Skip invalid coordinate rows</label>`:''}
-   ${join?`<label>Join to a copy of<select name="target">${targets.map(l=>`<option value="${esc(l.id)}" ${o.target===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select></label>
-   <div class="wb-pair">${field('Spreadsheet ID','rowKey',fields,o.rowKey)}${field('Layer ID','featureKey',match,o.featureKey)}</div>`:''}
-   <div class="wb-live">
-    <label><input name="live" type="checkbox" ${o.live?'checked':''} ${!project||(!handle&&!window.showOpenFilePicker)?'disabled':''}> Spreadsheet live link</label>
+   ${join?(info?joinControls(target,fields,match,data,o,info):'<p>Choose a layer with an ID column.</p>'):''}
+   <div class="wb-live" ${info?.records?'hidden':''}>
+    <label><input name="live" type="checkbox" ${o.live?'checked':''} ${!project||(join&&!target?.saved)||(!handle&&!window.showOpenFilePicker)?'disabled':''}> Spreadsheet live link</label>
     ${o.live&&!join?field('Unique ID','key',fields,o.key):''}
    </div>
-   <p>${o.live?(handle?'':'Select the same file again to allow access. ')+'Updates matching fields when the map opens. Rows and locations stay fixed.':!project?'Save a map before using live links.':!handle&&!window.showOpenFilePicker?'For live links, use desktop Chrome or Edge.':'Imports a one-time copy. The original workbook stays on your device.'}</p>`;
+   <p>${info?.records?'Drop a new file with the same table name to refresh these records. Live links require unique IDs.':o.live?(handle?'':'Select the same file again to allow access. ')+'Updates matching fields when the map opens. Rows and locations stay fixed.':join?'Updates the existing table once. Blank cells, unmatched features and locations stay unchanged.':!project?'Save a map before using live links.':!handle&&!window.showOpenFilePicker?'For live links, use desktop Chrome or Edge.':'Imports a one-time copy. The original workbook stays on your device.'}</p>`;
+  if(info&&!info.records){
+   const inputs=[...config.querySelectorAll('[data-column]')],details=q('.wb-columns');
+   const update=()=>{
+    o.exclude=inputs.filter(el=>!el.checked).map(el=>el.dataset.column);
+    const count=inputs.filter(el=>el.checked).length,existing=inputs.filter(el=>el.checked&&el.dataset.action==='update').length;
+    details.querySelector('summary').textContent='Columns · '+(count-existing)+' to add · '+existing+' to update';
+    current.checked=true;paintList();
+   };
+   for(const input of inputs)input.onchange=update;
+   for(const button of config.querySelectorAll('[data-cols]'))button.onclick=()=>{
+    const action=button.dataset.cols;
+    for(const input of inputs)input.checked=action==='all'||input.dataset.action===action;
+    update();
+   };
+  }
   const crs=q('[name=crs]');
   if(crs){
    const fill=()=>{
@@ -103,10 +141,21 @@ export async function pickWorkbook(file,{project,layers,catalogue,handle,valid,i
   const el=e.target;
   if(!el.name)return;
   current.options[el.name]=el.type==='checkbox'?el.checked:el.value;
+  if(el.name==='name'&&current.options.mode==='join'){
+   const target=targets.find(l=>l.id===current.options.target);
+   const prior=relatedTables(target?.fc).some(t=>t.name===el.value.trim());
+   q('[data-join-help]').textContent=joinHint(prior);
+  }
   current.checked=true;paintList();error.textContent='';
  };
  config.onchange=e=>{
-  if(['mode','target','live'].includes(e.target.name))render();
+  const o=current.options,key=e.target.name;
+  if(['target','rowKey','featureKey'].includes(key)){
+   delete o.joinMode;delete o.exclude;
+   if(key==='rowKey'||key==='target')delete o.featureKey;
+  }
+  if(key==='name'&&o.mode==='join')o.joinMode='records';
+  if(['mode','target','live','rowKey','featureKey','joinMode'].includes(key))render();
  };
  q('[type=search]').oninput=paintList;
  q('[data-all]').onclick=()=>{for(const item of usable)item.checked=true;paintList();};

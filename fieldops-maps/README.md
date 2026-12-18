@@ -8,9 +8,17 @@ Everyone sees the same organisation for the maps they can access. Folders leave 
 
 ## Spreadsheet imports
 
-Drop a workbook on the map or select it in Upload. The picker lists worksheets and named Excel tables (.xlsx and .xlsm). Tick the entries to import and select each name to preview the first five records and configure its header row, layer name and placement. You can combine plain tables, XY points and joins to copies of existing layers in a single import. Multi-layer imports are grouped under the file name. Only selected data is saved. The workbook itself stays on the device.
+Drop a workbook on the map or select it in Upload. The picker lists worksheets and named Excel tables (.xlsx and .xlsm). Tick the entries to import and select each name to preview the first five records and configure its header row, layer name and placement. You can combine plain tables, XY points and joins to existing layers in a single import. Multi-layer imports are grouped under the file name. Only selected data is saved. The workbook itself stays on the device.
 
 A table needs no coordinates. Open it from the layer list to search, sort, edit or export rows. A plain table uses a layer record containing ordered columns and rows, without database geometry or artificial map features. Linked updates and table edits check the saved table revision. The optional **Spreadsheet live link** checkbox uses an ID to update matching attributes on a saved map. It leaves row membership and geometry unchanged.
+
+### Join sample data to existing points
+
+Drop a CSV or workbook and choose **Join to a map layer**. Pick the existing layer and the matching columns, for example **Borehole** on both sides. The layer ID must be unique. Review matched and unmatched rows, then choose **Update existing layer**. This saves the draft and leaves the points, IDs, styling and attachments in place. Use **SYNC** to publish.
+
+- With one row per ID, **Add or update columns** lets you select new columns and existing fields with identical names. Blank cells and unmatched features are skipped. A live link is optional.
+- With repeated IDs, **Keep all matching rows** stores every matching sample in a named related table on the point. Choose a short name such as **Coal quality**. In the layer table, switch between **Layer attributes** and **Coal quality**. Choose **Filters** and the columns under that table. With **All conditions**, one sample must satisfy every condition for that table. For example, ash below 10 and depth above 50 must occur in the same row.
+- Related rows are a snapshot. To refresh, drop the updated file and select the same related table name and ID columns. This replaces the full set of rows for each matched point. Other points retain their existing records. Unmatched spreadsheet rows are excluded.
 
 ## Linked spreadsheets in FieldMaps Online
 

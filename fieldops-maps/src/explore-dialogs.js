@@ -1,3 +1,4 @@
+import {relatedTables} from './related-rows.js';
 import {attributeFields,filterOperators} from './explore-data.js';
 export const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function toolDialog(title,body,{modal=false}={}){
@@ -5,12 +6,17 @@ export function toolDialog(title,body,{modal=false}={}){
  document.body.append(dialog);dialog.querySelectorAll('[data-dismiss]').forEach(b=>b.onclick=()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});modal?dialog.showModal():dialog.show();return dialog;
 }
 export function filterDialog(layer,view,onApply){
- const fields=attributeFields(layer.fc),conditions=structuredClone(view.filter?.conditions||[]);
- const d=toolDialog(`Filter · ${layer.name}`,`<p>Filters change the view, not the source data. The table and map use the same conditions.</p><label>Match<select name="match"><option value="all">All conditions</option><option value="any">Any condition</option></select></label><div class="filter-rows"></div><div><button type="button" data-add>＋ Condition</button><button type="button" data-clear>Clear filters</button></div>`),q=s=>d.querySelector(s);
+ const tables=relatedTables(layer.fc),fields=attributeFields(layer.fc),conditions=structuredClone(view.filter?.conditions||[]);
+ const d=toolDialog(`Filter · ${layer.name}`,`<p>Filters change the view, not the source data. The table and map use the same conditions.${tables.length?' For All conditions, the same related row must meet every condition for that table.':''}</p><label>Match<select name="match"><option value="all">All conditions</option><option value="any">Any condition</option></select></label><div class="filter-rows"></div><div><button type="button" data-add>＋ Condition</button><button type="button" data-clear>Clear filters</button></div>`),q=s=>d.querySelector(s);
+ if(tables.length){d.dataset.centerOnOpen='';d.style.setProperty('--tool-dialog-width','660px');Object.assign(d.style,{position:'fixed',inset:'0',margin:'auto',maxHeight:'90dvh',overflow:'auto'});}
  q('[name=match]').value=view.filter?.match||'all';
- const draw=()=>{q('.filter-rows').innerHTML=conditions.map((c,i)=>`<div data-condition="${i}"><select data-key="field" aria-label="Column ${i+1}">${fields.map(f=>`<option value="${escapeHTML(f)}" ${f===c.field?'selected':''}>${escapeHTML(f)}</option>`).join('')}</select><select data-key="op" aria-label="Condition ${i+1}">${Object.entries(filterOperators).map(([k,v])=>`<option value="${k}" ${c.op===k?'selected':''}>${v}</option>`).join('')}</select><input data-key="value" aria-label="Value ${i+1}" value="${escapeHTML(c.value)}" ${['empty','notempty'].includes(c.op)?'disabled':''}><button type="button" data-remove="${i}" aria-label="Remove condition ${i+1}">×</button></div>`).join('');};
+ const fieldOptions=c=>{
+  const option=(field,table='')=>`<option value="${escapeHTML(field)}" data-table="${escapeHTML(table)}" ${field===c.field&&table===(c.table||'')?'selected':''}>${escapeHTML(table?field+' · '+table:field)}</option>`;
+  return fields.map(f=>option(f)).join('')+tables.map(t=>`<optgroup label="${escapeHTML(t.name)}">${t.fields.map(f=>option(f,t.name)).join('')}</optgroup>`).join('');
+ };
+ const draw=()=>{q('.filter-rows').innerHTML=conditions.map((c,i)=>`<div data-condition="${i}"><select data-key="field" aria-label="Column ${i+1}">${fieldOptions(c)}</select><select data-key="op" aria-label="Condition ${i+1}">${Object.entries(filterOperators).map(([k,v])=>`<option value="${k}" ${c.op===k?'selected':''}>${v}</option>`).join('')}</select><input data-key="value" aria-label="Value ${i+1}" value="${escapeHTML(c.value)}" ${['empty','notempty'].includes(c.op)?'disabled':''}><button type="button" data-remove="${i}" aria-label="Remove condition ${i+1}">×</button></div>`).join('');};
  q('[data-add]').onclick=()=>{if(conditions.length>=20)return;conditions.push({field:fields[0],op:'eq',value:''});draw();};q('[data-clear]').onclick=()=>{conditions.length=0;draw();};
- q('.filter-rows').onchange=e=>{const row=e.target.closest('[data-condition]');if(!row||!e.target.dataset.key)return;conditions[Number(row.dataset.condition)][e.target.dataset.key]=e.target.value;if(e.target.dataset.key==='op')draw();};
+ q('.filter-rows').onchange=e=>{const row=e.target.closest('[data-condition]');if(!row||!e.target.dataset.key)return;const c=conditions[Number(row.dataset.condition)];c[e.target.dataset.key]=e.target.value;if(e.target.dataset.key==='field'){const table=e.target.selectedOptions[0].dataset.table;if(table)c.table=table;else delete c.table;}if(e.target.dataset.key==='op')draw();};
  q('.filter-rows').onclick=e=>{const b=e.target.closest('[data-remove]');if(b){conditions.splice(Number(b.dataset.remove),1);draw();}};
  q('form').onsubmit=async e=>{e.preventDefault();try{for(const c of conditions)if(['gt','gte','lt','lte'].includes(c.op)&&(c.value.trim()===''||!Number.isFinite(Number(c.value))))throw Error('Enter a number for numeric comparisons.');await onApply({match:q('[name=match]').value,conditions});d.close();}catch(error){q('.error').textContent=error.message;}};draw();return d;
 }
